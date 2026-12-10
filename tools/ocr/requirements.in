@@ -1,0 +1,7 @@
+numpy==1.26.4
+opencv-python==4.11.0.86
+onnxruntime==1.32.0
+pillow==13.0.0
+pymupdf==1.28.2
+rapid-latex-ocr==0.0.9
+requests==2.34.2

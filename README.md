@@ -38,3 +38,8 @@ bash setup-phase0.sh
 ## 配信基盤の開発前提
 
 将来の Cloudflare 配信基盤で使用する独自ドメインは `tshr-admin.com`。
+
+## 画像型PDFのOCR
+
+合成スキャンで検証した隔離環境の選定理由、セットアップ、実測結果を
+[OCR環境の記録](docs/ocr/README.md)にまとめています。

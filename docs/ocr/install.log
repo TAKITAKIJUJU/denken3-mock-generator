@@ -1,0 +1,83 @@
+tesseract 5.5.0
+Collecting anyio==4.16.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 1))
+  Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+Collecting certifi==2026.11.20 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 2))
+  Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+Collecting chardet==7.7.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 3))
+  Downloading chardet-7.7.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (1.7 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.7/1.7 MB 56.0 MB/s eta 0:00:00
+Collecting charset-normalizer==3.5.3 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 4))
+  Downloading charset_normalizer-3.5.3-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (257 kB)
+Collecting click==8.5.1 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 5))
+  Downloading click-8.5.1-py3-none-any.whl (126 kB)
+Collecting filelock==4.4.2 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 6))
+  Downloading filelock-4.4.2-py3-none-any.whl (248 kB)
+Collecting flatbuffers==25.12.19 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 7))
+  Downloading flatbuffers-25.12.19-py2.py3-none-any.whl (26 kB)
+Collecting fsspec==2026.9.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 8))
+  Downloading fsspec-2026.9.0-py3-none-any.whl (221 kB)
+Collecting h11==0.16.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 9))
+  Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting hf-xet==1.8.2 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 10))
+  Downloading hf_xet-1.8.2-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (4.4 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.4/4.4 MB 59.7 MB/s eta 0:00:00
+Collecting httpcore2==2.18.1 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 11))
+  Downloading httpcore2-2.18.1-py3-none-any.whl (87 kB)
+Collecting httpx2==2.18.1 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 12))
+  Downloading httpx2-2.18.1-py3-none-any.whl (99 kB)
+Collecting huggingface_hub==2.6.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 13))
+  Downloading huggingface_hub-2.6.0-py3-none-any.whl (867 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 867.1/867.1 kB 44.1 MB/s eta 0:00:00
+Collecting idna==3.21 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 14))
+  Downloading idna-3.21-py3-none-any.whl (69 kB)
+Collecting numpy==1.26.4 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 15))
+  Downloading numpy-1.26.4-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (18.0 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 18.0/18.0 MB 41.0 MB/s eta 0:00:00
+Collecting onnxruntime==1.32.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 16))
+  Downloading onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl (27.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 27.8/27.8 MB 53.6 MB/s eta 0:00:00
+Collecting opencv-python==4.11.0.86 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 17))
+  Downloading opencv_python-4.11.0.86-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (63.0 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 63.0/63.0 MB 56.2 MB/s eta 0:00:00
+Collecting packaging==26.4 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 18))
+  Downloading packaging-26.4-py3-none-any.whl (140 kB)
+Collecting pillow==13.0.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 19))
+  Downloading pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl (7.1 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7.1/7.1 MB 53.5 MB/s eta 0:00:00
+Collecting protobuf==7.37.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 20))
+  Downloading protobuf-7.37.0-cp310-abi3-manylinux2014_x86_64.whl (360 kB)
+Collecting pymupdf==1.28.2 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 21))
+  Downloading pymupdf-1.28.2-cp310-abi3-manylinux_2_28_x86_64.whl (25.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 25.8/25.8 MB 64.7 MB/s eta 0:00:00
+Collecting PyYAML==6.0.4 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 22))
+  Downloading pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (849 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 849.2/849.2 kB 65.6 MB/s eta 0:00:00
+Collecting rapid-latex-ocr==0.0.9 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 23))
+  Downloading rapid_latex_ocr-0.0.9-py3-none-any.whl (11 kB)
+Collecting requests==2.34.2 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 24))
+  Downloading requests-2.34.2-py3-none-any.whl (73 kB)
+Collecting tokenizers==0.23.3 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 25))
+  Downloading tokenizers-0.23.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (3.4 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.4/3.4 MB 51.5 MB/s eta 0:00:00
+Collecting tqdm==4.70.1 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 26))
+  Downloading tqdm-4.70.1-py3-none-any.whl (80 kB)
+Collecting truststore==0.10.5 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 27))
+  Downloading truststore-0.10.5-py3-none-any.whl (19 kB)
+Collecting typing_extensions==4.16.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 28))
+  Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Collecting urllib3==2.8.0 (from -r /workspace/denken3-mock-generator/tools/ocr/requirements.lock (line 29))
+  Downloading urllib3-2.8.0-py3-none-any.whl (135 kB)
+Installing collected packages: flatbuffers, urllib3, typing_extensions, truststore, tqdm, PyYAML, pymupdf, protobuf, pillow, packaging, numpy, idna, hf-xet, h11, fsspec, filelock, click, charset-normalizer, chardet, certifi, requests, opencv-python, onnxruntime, httpcore2, anyio, httpx2, huggingface_hub, tokenizers, rapid-latex-ocr
+Successfully installed PyYAML-6.0.4 anyio-4.16.0 certifi-2026.11.20 chardet-7.7.0 charset-normalizer-3.5.3 click-8.5.1 filelock-4.4.2 flatbuffers-25.12.19 fsspec-2026.9.0 h11-0.16.0 hf-xet-1.8.2 httpcore2-2.18.1 httpx2-2.18.1 huggingface_hub-2.6.0 idna-3.21 numpy-1.26.4 onnxruntime-1.32.0 opencv-python-4.11.0.86 packaging-26.4 pillow-13.0.0 protobuf-7.37.0 pymupdf-1.28.2 rapid-latex-ocr-0.0.9 requests-2.34.2 tokenizers-0.23.3 tqdm-4.70.1 truststore-0.10.5 typing_extensions-4.16.0 urllib3-2.8.0
+No broken requirements found.
+decoder.onnx: SHA-256 verified (50952726 bytes)
+encoder.onnx: SHA-256 verified (89008136 bytes)
+eng.traineddata: SHA-256 verified (4113088 bytes)
+image_resizer.onnx: SHA-256 verified (38967751 bytes)
+jpn.traineddata: SHA-256 verified (14330109 bytes)
+jpn_vert.traineddata: SHA-256 verified (3037480 bytes)
+tokenizer.json: SHA-256 verified (24174 bytes)
+List of available languages in "/workspace/denken3-mock-generator/tools/ocr/../../.ocr/models/" (3):
+eng
+jpn
+jpn_vert

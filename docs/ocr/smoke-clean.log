@@ -1,0 +1,181 @@
+decoder.onnx: SHA-256 verified (50952726 bytes)
+encoder.onnx: SHA-256 verified (89008136 bytes)
+eng.traineddata: SHA-256 verified (4113088 bytes)
+image_resizer.onnx: SHA-256 verified (38967751 bytes)
+jpn.traineddata: SHA-256 verified (14330109 bytes)
+jpn_vert.traineddata: SHA-256 verified (3037480 bytes)
+tokenizer.json: SHA-256 verified (24174 bytes)
+{
+  "synthetic": true,
+  "sha256": "06fab5541061d6f442a8ec843a10f038d12efb6f435faa069a34d5fdebaca8cd",
+  "page": 1,
+  "dpi": 200,
+  "status": "needs_human_review",
+  "image_only": true,
+  "blocks_pdf_points": [
+    [
+      41.04,
+      38.16,
+      219.6,
+      54.72
+    ],
+    [
+      40.32,
+      86.4,
+      292.68,
+      103.32
+    ],
+    [
+      45.36,
+      129.24,
+      102.6,
+      178.2
+    ],
+    [
+      45.36,
+      207.72,
+      188.28,
+      238.68
+    ],
+    [
+      45.36,
+      282.6,
+      155.16,
+      304.56
+    ],
+    [
+      45.36,
+      348.84,
+      108.72,
+      378.72
+    ]
+  ],
+  "figure_pdf_points": [
+    63.72,
+    452.88,
+    372.24,
+    559.08
+  ],
+  "figure_crop_pdf_points": [
+    26.64,
+    415.8,
+    409.32,
+    596.16
+  ],
+  "crop_contains_fixture_labels": true,
+  "circuit_wire_bbox_iou": 0.975,
+  "japanese": [
+    {
+      "text": "電験三種画像認識試験",
+      "confidence": [
+        92.983696,
+        70.768494,
+        95.601906,
+        95.601906,
+        95.587868,
+        94.814667
+      ],
+      "character_similarity": 1.0
+    },
+    {
+      "text": "交流回路の抵抗と電流を求めよ。",
+      "confidence": [
+        96.903786,
+        93.232704,
+        93.202827,
+        93.298042,
+        96.194336,
+        96.969543,
+        96.694107,
+        96.949219,
+        93.299835,
+        93.081894,
+        93.231735
+      ],
+      "character_similarity": 1.0
+    }
+  ],
+  "formulas": [
+    {
+      "expected": "x=\\frac{1}{2}",
+      "candidates": [
+        {
+          "height": 40,
+          "text": "x={\\frac{1}{2}}",
+          "seconds": 0.163
+        },
+        {
+          "height": 96,
+          "text": "x={\\frac{1}{2}}",
+          "seconds": 0.381
+        }
+      ],
+      "candidate_match": true,
+      "first_candidate_match": true
+    },
+    {
+      "expected": "y=\\sqrt{R^2+X^2}",
+      "candidates": [
+        {
+          "height": 40,
+          "text": "y=\\textstyle{\\sqrt{R^{2}}}+X^{2}",
+          "seconds": 0.325
+        },
+        {
+          "height": 96,
+          "text": "y=\\textstyle{\\sqrt{R^{2}+X^{2}}}",
+          "seconds": 0.549
+        }
+      ],
+      "candidate_match": true,
+      "first_candidate_match": false
+    },
+    {
+      "expected": "Z=3+4j",
+      "candidates": [
+        {
+          "height": 40,
+          "text": "Z=3+4j",
+          "seconds": 0.212
+        },
+        {
+          "height": 96,
+          "text": "\\begin{array}{l l l}{{\\mathcal{I}\\mathcal{J}}}&{{\\longrightarrow}}&{{\\mathsf{c}\\mathcal{D}}}\\\\ {{\\mathcal{M}}}&{{\\downarrow}}&{{\\downarrow}}\\\\ {{\\mathcal{M}}}&{{\\downarrow}}&{{\\downarrow}}\\\\ {{\\mathcal{M}}}&{{\\mathsf{L}\\longrightarrow}}&{{\\mathsf{C}\\mathsf{D}}}\\end{array}",
+          "seconds": 3.435
+        }
+      ],
+      "candidate_match": true,
+      "first_candidate_match": true
+    },
+    {
+      "expected": "I_1^2=9",
+      "candidates": [
+        {
+          "height": 40,
+          "text": "I_{1}^{2}=9",
+          "seconds": 0.187
+        },
+        {
+          "height": 96,
+          "text": "I_{1}^{2}=9",
+          "seconds": 0.304
+        }
+      ],
+      "candidate_match": true,
+      "first_candidate_match": true
+    }
+  ],
+  "timings": {
+    "render_and_regions_s": 0.073,
+    "japanese_s": 0.885,
+    "formula_model_load_s": 0.732
+  },
+  "peak_rss_kib": {
+    "python": 464608,
+    "largest_child": 211244
+  },
+  "total_s": 7.256,
+  "variant": "clean"
+}
+
+Network namespace isolated. Process exit: 0
