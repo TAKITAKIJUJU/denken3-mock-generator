@@ -47,9 +47,11 @@ def public_item(entry):
     return {
         "id": item.id, "stem": item.stem, "figure": trusted(entry.result["figure"], SVG, "svg"),
         "parts": [
-            {"id": p.id, "number": part_number(item, index), "prompt": p.prompt, "choices": [{
+            {"id": p.id, "number": part_number(item, index), "prompt": p.prompt, "columns": p.choice_columns, "choices": [{
                 "id": option_id(item.id, p.id, c.id),
-                "text": choice_label(c, p.places, numeric=item.kind == "numeric"),
+                "text": choice_label(c, p.places, numeric=item.kind == "numeric", significant=p.significant,
+                                     standard_units=item.recipe_version == THEORY_VERSION and item.revision >= 3),
+                "cells": c.text.split("｜") if p.choice_columns else None,
             } for c in p.choices]}
             for index, p in enumerate(item.parts)
         ],

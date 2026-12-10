@@ -13,6 +13,7 @@ main{max-width:45rem;margin:auto;padding:clamp(.75rem,4vw,2rem)}
 h1{font-size:clamp(1.4rem,5vw,2rem);margin:0}
 h2{font-size:1.2rem}
 p{overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse}th,td{padding:.25rem;border:1px solid #a4ada9;text-align:left}
 fieldset{margin:0 0 1rem;padding:.6rem;min-width:0;border:1px solid #b8c9c2;border-radius:.55rem}
 label{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.35rem;cursor:pointer}
 input{accent-color:#166453;flex-shrink:0}
@@ -52,9 +53,13 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 {% for p in q.parts %}
 <fieldset data-part="{{ p.id }}">
 <legend>{% if p.number %}{{ p.number }} {% endif %}{{ p.prompt }}</legend>
-{% for c in p.choices %}
+{% if p.columns %}
+<table><thead><tr><th scope="col">選択</th>{% for col in p.columns %}<th scope="col">{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for c in p.choices %}<tr><td><label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ loop.index }}</label></td>
+{% for cell in c.cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% else %}{% for c in p.choices %}
 <label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.text }}</label>
-{% endfor %}
+{% endfor %}{% endif %}
 </fieldset>
 {% endfor %}
 </article>
@@ -161,7 +166,7 @@ function grade(allowBlank) {
       const field = [...article.querySelectorAll("fieldset")].find(node => node.dataset.part === part);
       const answer = [...field.querySelectorAll("input")].find(node => node.value === rule.answer);
       message.textContent = (picked ? (correct ? "正解" : "不正解") : "未解答") +
-        "。正答: " + answer.parentElement.textContent.trim();
+        "。正答: " + (answer.closest("tr")?.innerText ?? answer.parentElement.textContent).trim();
       section.querySelector("h3").after(message);
     }
     review.append(solution);

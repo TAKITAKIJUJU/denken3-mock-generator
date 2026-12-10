@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <title>独立監査用</title>
-<style>body{max-width:48rem;margin:auto;padding:1rem;font:1rem/1.6 system-ui}svg{max-width:100%;height:auto}code{overflow-wrap:anywhere}</style>
+<style>body{max-width:48rem;margin:auto;padding:1rem;font:1rem/1.6 system-ui}svg{max-width:100%;height:auto}code{overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{padding:.3rem;border:1px solid #aaa;text-align:left}</style>
 <h1>独立監査用</h1>
 <p>各問を独立に解き、成立性・唯一性・図との一致を確認してください。回答に各問の番号と監査入力ハッシュを添えてください。</p>
 {% for q in questions %}
@@ -15,7 +15,10 @@
 {{ q.figure }}
 {% for p in q.parts %}
 <p>{% if p.number %}{{ p.number }} {% endif %}{{ p.prompt }}</p>
-<ol>{% for c in p.choices %}<li>{{ c.text }}</li>{% endfor %}</ol>
+{% if p.columns %}
+<table><thead><tr><th scope="col">番号</th>{% for col in p.columns %}<th scope="col">{{ col }}</th>{% endfor %}</tr></thead>
+<tbody>{% for c in p.choices %}<tr><th scope="row">{{ loop.index }}</th>{% for cell in c.cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+{% else %}<ol>{% for c in p.choices %}<li>{{ c.text }}</li>{% endfor %}</ol>{% endif %}
 {% endfor %}
 </section>
 {% endfor %}
