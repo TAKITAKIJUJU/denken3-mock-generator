@@ -28,26 +28,52 @@ ORDER = (*A, *B_REQUIRED, *B_CHOICE)
 SESSION = "2025-08-31"
 RULES = FixedRules(id="theory-r7-upper", title="理論 令和7年度上期形式",
                    mandatory=[*A, *B_REQUIRED], select_one=list(B_CHOICE), total_points=100)
+A2 = ("capacitor-energy", "charge-sharing-loss", "magnetic-force", "coupled-ramp-heat",
+      "loaded-source-inference", "bridge-rebalanced", "ac-compensation", "asymmetric-delta-line",
+      "rc-polarity-switch", "voltmeter-loading-error", "semiconductor-carriers", "diode-direction",
+      "logic-gate", "opamp-saturation-criterion")
+B2_REQUIRED = ("floating-star-fault", "separate-meter-adapters")
+B2_CHOICE = ("dielectric-two-boundaries", "opamp-inverting")
+RULES_V2 = FixedRules(id="theory-r7-upper-r2", title="理論 令和7年度上期形式 改訂候補",
+                      mandatory=[*A2, *B2_REQUIRED], select_one=list(B2_CHOICE), total_points=100)
+ACTIVE_REVISION = 2
+
+
+def rules_for(revision):
+    if revision not in (1, ACTIVE_REVISION):
+        raise ValueError("unsupported fixed campaign revision")
+    return RULES_V2 if revision == ACTIVE_REVISION else RULES
+
+
+def order_for(rules):
+    return (*rules.mandatory, *rules.select_one)
+
+
 AST = TypeAdapter(Expression)
 
 
 def check_blueprint(rules, entries):
     """Check the official scoring shape independently of the generic fixed assembler."""
-    if rules != RULES or set(entries) != set(ORDER):
+    if rules not in (RULES, RULES_V2) or set(entries) != set(order_for(rules)):
         raise ValueError("fixed set differs from the registered official blueprint")
+    expected_revision = ACTIVE_REVISION if rules == RULES_V2 else 1
     for item_id, entry in entries.items():
-        section = "A" if item_id in A else "B"
+        section = "A" if item_id in rules.mandatory[:14] else "B"
+        if entry.item.revision != expected_revision:
+            raise ValueError("problem revision differs from the fixed blueprint")
         if (entry.item.subject != "theory" or entry.item.section != section
                 or len(entry.item.parts) != (1 if section == "A" else 2)
                 or any(part.points != 5 for part in entry.item.parts)):
             raise ValueError("question type or subpart allocation conflicts with the official blueprint")
 
 
-def _plan(seed):
-    rules = RULES.model_dump()
+def _plan(seed, revision):
+    blueprint = rules_for(revision)
+    rules = blueprint.model_dump()
     for attempt in range(128):
         items = {name: generate(name, (seed + attempt*97 + slot*17) % 2**32)
-                 for slot, name in enumerate(ORDER)}
+                 .model_copy(update={"revision": revision})
+                 for slot, name in enumerate(order_for(blueprint))}
         entries = {name: VerifiedItem(item, {}) for name, item in items.items()}
         if not answer_position_warnings(rules, entries):
             return items, attempt
@@ -63,14 +89,11 @@ def _scope(signature):
     }) for key, unit in signature.numbers.items()]
 
 
-def _register(registry, item, lead, revision, *, day):
+def _register(registry, item, lead, revision, artifact_refs, *, day, rules):
     name = item.id
     atom_ref = Ref(id=f"atom-{name}", revision=revision)
     source_ref = Ref(id=f"source-{name}", revision=revision)
     recipe_ref = Ref(id=f"recipe-{name}", revision=revision)
-    artifact_refs = [Ref(id=key, revision=revision) for key in ("exam-html", "quality-gates", "logic-verifier")]
-    for ref in artifact_refs:
-        registry.register_artifact(ref, artifact(ref.id))
     registry.register_evidence(source_ref, Evidence(
         origin="catalog", title=f"理論分野索引 {lead.code}", sha256=lead.pointer.input_sha256, catalog=lead.pointer))
     signature = Signature(numbers=signature_for(name))
@@ -93,7 +116,8 @@ def _register(registry, item, lead, revision, *, day):
         input_constraints=scope, knowledge=[atom_ref], template=artifact_refs[0], verifiers=artifact_refs[1:],
     ))
     candidate_ref = Ref(id=f"candidate-{name}", revision=revision)
-    report, saved = registry.generate(candidate_ref, recipe_ref, seed=item.seed, knowledge_date=day, rules=RULES)
+    report, saved = registry.generate(candidate_ref, recipe_ref, seed=item.seed, knowledge_date=day, rules=rules,
+                                      presentation_revision=item.revision if item.revision != revision else None)
     if saved != item:
         raise ValueError("registered recipe generated a different presentation")
     return candidate_ref, report["verdict"]
@@ -103,23 +127,48 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
             day=date(2026, 12, 10)):
     if (catalog is None) != (registry_path is None):
         raise ValueError("catalog and registry paths must be provided together")
+    if registry_path and revision != ACTIVE_REVISION:
+        raise ValueError("only the active fixed revision can be registered")
     directory = Path(directory)
-    items, attempt = _plan(seed)
-    if revision != 1:
-        items = {name: item.model_copy(update={"revision": revision}) for name, item in items.items()}
-    rules = RULES.model_dump()
+    blueprint = rules_for(revision)
+    order = order_for(blueprint)
+    items, attempt = _plan(seed, revision)
+    rules = blueprint.model_dump()
     entries = {name: VerifiedItem(item, verify(item, rules)) for name, item in items.items()}
-    check_blueprint(RULES, entries)
+    check_blueprint(blueprint, entries)
     if any(entry.result["status"] != "audit_pending" for entry in entries.values()):
         raise ValueError("fixed candidate failed local verification")
-    pairs = [(a, b, compare(items[a], items[b])) for a, b in combinations(ORDER, 2)]
+    pairs = [(a, b, compare(items[a], items[b])) for a, b in combinations(order, 2)]
     if any(scores["class"] in ("exact", "variant") for _, _, scores in pairs):
         raise ValueError("fixed candidate contains a duplicate or numerical variant")
 
     registry = Registry(registry_path, catalog=catalog) if catalog else None
     analyzer = Analyzer(catalog) if catalog else None
+    artifact_refs = []
+    historical_ids = set()
+    if registry:
+        with registry.transaction(write=False) as db:
+            if revision == ACTIVE_REVISION:
+                historical_ids = {row["id"] for row in db.execute(
+                    """SELECT id FROM records WHERE kind='problem'
+                       AND json_extract(body, '$.rules_sha256')=?""",
+                    (digest(RULES.model_dump()),),
+                )}
+            prior_artifacts = {row["id"]: row for row in db.execute("""
+                SELECT r.id,r.revision,r.sha256 FROM heads h
+                JOIN records r USING (id,revision)
+                WHERE r.kind IN ('template','verifier')
+            """)}
+        for key in ("exam-html", "quality-gates", "logic-verifier"):
+            value = artifact(key)
+            prior = prior_artifacts.get(key)
+            number = 1 if not prior else prior["revision"] + (prior["sha256"] != digest(value.model_dump(mode="json")))
+            ref = Ref(id=key, revision=number)
+            registry.register_artifact(ref, value)
+            artifact_refs.append(ref)
+
     leads, decisions = [], {}
-    for slot, name in enumerate(ORDER, 1):
+    for slot, name in enumerate(order, 1):
         item = items[name]
         if analyzer:
             official_code = f"R7上-{item.section}{slot}"
@@ -127,7 +176,9 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
             if not selected:
                 raise ValueError(f"no original catalog reference for {item.topic}")
             leads.extend(lead.metadata(item) for lead in selected)
-            ref, status = _register(registry, item, selected[0], revision, day=day)
+            record_revision = 2 if f"candidate-{name}" in historical_ids else 1
+            ref, status = _register(registry, item, selected[0], record_revision, artifact_refs,
+                                    day=day, rules=blueprint)
             decisions[name] = {"ref": ref.model_dump(), "status": status}
         save_json(directory / "staged" / f"{name}.json", item.model_dump(mode="json"), immutable=True)
 
@@ -140,6 +191,7 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
         "kind_counts": Counter(item.kind for item in items.values()),
         "local_outcomes": Counter(entry.result["status"] for entry in entries.values()),
         "near_pairs": [{"a": a, "b": b, **scores} for a, b, scores in pairs if scores["class"] == "review"],
+        "replacement_count": sum(name not in ORDER for name in order),
         "source_candidates": len(leads), "review_decisions": Counter(value["status"] for value in decisions.values()),
     }
     manifest = {"summary": summary, "rules": rules, "sources": leads, "decisions": decisions,

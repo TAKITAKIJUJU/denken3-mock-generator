@@ -9,7 +9,7 @@ import sqlite3
 
 from ..catalog.adapt import strict_loads
 from ..models import FixedRules
-from ..theory.generate import IMPLEMENTATIONS, signature_for
+from ..theory.generate import HISTORICAL_ONLY, IMPLEMENTATIONS, signature_for
 from .legal import egov_article, source_bytes
 from .logic import Bindings
 from .models import (Artifact, Atom, Certification, Evidence, LegalContext, LegalVersion,
@@ -71,8 +71,11 @@ def main(argv=None):
             result = {name: artifact(name).model_dump(mode="json")
                       for name in ("exam-html", "quality-gates", "logic-verifier")}
             result["recipe_sha256"] = recipe_sha256()
-            result["theory_recipes"] = {name: {"sha256": recipe_sha256(name), "input_units": signature_for(name)}
-                                        for name in IMPLEMENTATIONS}
+            result["theory_recipes"] = {
+                name: {"sha256": recipe_sha256(name), "input_units": signature_for(name),
+                       "status": "historical-only" if name in HISTORICAL_ONLY else "available"}
+                for name in IMPLEMENTATIONS
+            }
         else:
             ref = Ref(id=args.id, revision=args.revision)
             result = run(db, ref, args)

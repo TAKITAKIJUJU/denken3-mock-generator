@@ -10,9 +10,13 @@ from ..circuits import SVG, validate_markup
 from ..models import Choice, Item, Part
 from ..recipes import build_numeric, decimal_string
 from .concepts import CONCEPTS, assess
-from .numeric import NUMERIC, figure, independent, parameters, values
+from .advanced import ADVANCED, UNITS, diagram as advanced_diagram, solve as solve_advanced
+from .numeric import NUMERIC as BASE_NUMERIC, figure, independent as solve_base, parameters, values
+
+NUMERIC = BASE_NUMERIC | ADVANCED
 
 VERSION = "theory-1"
+HISTORICAL_ONLY = {"meter-dual-range", "dielectric-insertion"}
 KNOWLEDGE_B = "logic-gate-b"
 LEGACY_B = {"rl-loop-b": "rl-loop", "series-parallel-b": "series-parallel"}
 IMPLEMENTATIONS = (*NUMERIC, *CONCEPTS, KNOWLEDGE_B, *LEGACY_B)
@@ -132,8 +136,8 @@ def verify_presentation(item, issue, supplied_svg=None):
         if item.kind == "numeric" and name in NUMERIC:
             model = NUMERIC[name]
             p = values(model, item.parameters)
-            svg = figure(model, item.parameters)
-            solutions = independent(name, p)
+            svg = advanced_diagram(name, item.parameters) if name in ADVANCED else figure(model, item.parameters)
+            solutions = solve_advanced(name, p) if name in ADVANCED else solve_base(name, p)
             for part, exact in zip(item.parts, solutions, strict=True):
                 if decimal_string(exact) != part.expected:
                     issue("E_IND_SOLVER_MISMATCH", part.id, "Independent physical model disagrees with the answer.")
@@ -180,6 +184,8 @@ def signature_for(name):
     """Units of recipe inputs as presented to the learner."""
     if name in CONCEPTS or name == KNOWLEDGE_B:
         return {}
+    if name in UNITS:
+        return UNITS[name]
     if name in LEGACY_B:
         return ({"v": "V", "r": "ohm", "l": "H", "f": "Hz"} if name == "rl-loop-b"
                 else {"v": "V", "r": "ohm", "p": "ohm", "q": "ohm", "s": "ohm"})

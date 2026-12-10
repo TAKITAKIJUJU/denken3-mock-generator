@@ -16,7 +16,7 @@ from ..knowledge.models import Ref
 from ..knowledge.workflow import Registry
 from ..models import ID, canonical, digest
 from ..verify import verify
-from .fixed import RULES, prepare
+from .fixed import ACTIVE_REVISION, prepare, rules_for
 from .release import Release, deliver, load_items, signing_statement
 
 
@@ -33,7 +33,7 @@ def intake(directory, responses):
         if entry is None or response.audit_input_hash != entry["audit_sha256"] or response.question in reports:
             raise ValueError("unexpected, duplicate or mismatched audit response")
         item = items[entry["item"]]
-        live = verify(item, RULES.model_dump())
+        live = verify(item, rules_for(workspace["summary"]["revision"]).model_dump())
         if (entry["input_sha256"] != digest(item.model_dump(mode="json")) or
                 live["status"] != "audit_pending" or audit_key(live["hashes"]) != entry["audit_sha256"]):
             raise ValueError("staged problem differs from its blind-review version")
@@ -55,7 +55,7 @@ def main():
     generate.add_argument("--catalog", type=Path)
     generate.add_argument("--registry", type=Path)
     generate.add_argument("--seed", type=int, default=20250831)
-    generate.add_argument("--revision", type=int, default=1)
+    generate.add_argument("--revision", type=int, default=ACTIVE_REVISION)
     generate.add_argument("--day", type=date.fromisoformat, default=date.today())
     audit = commands.add_parser("audit")
     audit.add_argument("directory", type=Path)

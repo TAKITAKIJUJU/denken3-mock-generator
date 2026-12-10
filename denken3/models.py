@@ -11,7 +11,7 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
 Number = Annotated[str, StringConstraints(pattern=r"^-?(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$")]
 Positive = Annotated[int, Field(gt=0, le=100)]
 Subject = Literal["theory", "power", "machines", "law"]
-Unit = Literal["A", "mA", "W", "mW", "ohm", "Hz", "V", "uJ", "ms", "mm", "N", "turn"]
+Unit = Literal["A", "mA", "mJ", "W", "mW", "ohm", "Hz", "V", "uJ", "ms", "mm", "N", "turn"]
 State = Literal["draft", "local_verified", "audit_pending", "approved", "rejected", "stale", "hold"]
 
 
@@ -171,6 +171,8 @@ def digest(value):
 
 def hashes(item, svg, rules):
     record = item.model_dump(mode="json", exclude={"revision", "parts", "circuit"})
+    if item.recipe_version == "theory-1" and item.revision >= 2:
+        record["revision"] = item.revision
     core = [
         part.model_dump(mode="json", exclude={"explanation"}) for part in item.parts
     ]

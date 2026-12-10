@@ -268,6 +268,7 @@ class Candidate(Contract):
     recipe: Ref
     seed: Annotated[int, Field(ge=0, le=2**32 - 1)]
     author: Nonblank
+    presentation_revision: Revision | None = Field(default=None, exclude_if=lambda value: value is None)
     knowledge_date: date
     legal_context: LegalContext | None = None
     input_sha256: Sha

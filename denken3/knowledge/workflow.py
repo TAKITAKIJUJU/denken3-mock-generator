@@ -11,7 +11,7 @@ from ..audit import audit_key
 from ..exam import ROOT
 from ..job import file_digest
 from ..models import FixedRules, digest
-from ..theory.generate import IMPLEMENTATIONS, registered_question, signature_for
+from ..theory.generate import HISTORICAL_ONLY, IMPLEMENTATIONS, registered_question, signature_for
 from .logic import Bindings, Not, prove
 from .models import (Artifact, Atom, Candidate, CausalRule, Certification, Evidence, LegalVersion,
                      LegalContext, NormRule, ProblemReview, Recipe, Ref, Review)
@@ -21,7 +21,8 @@ ARTIFACTS = {
     "exam-html": ("template", ("templates/exam.html.j2", "templates/blind.html.j2", "denken3/exam.py")),
     "quality-gates": ("verifier", ("denken3/verify.py", "denken3/circuits.py", "denken3/choices.py",
                                     "denken3/models.py", "denken3/audit.py", "denken3/theory/generate.py",
-                                    "denken3/theory/numeric.py", "denken3/theory/concepts.py", "requirements.lock")),
+                                    "denken3/theory/numeric.py", "denken3/theory/advanced.py",
+                                    "denken3/theory/concepts.py", "requirements.lock")),
     "logic-verifier": ("verifier", ("denken3/knowledge/logic.py", "denken3/knowledge/models.py",
                                      "denken3/knowledge/workflow.py", "denken3/theory/concepts.py",
                                      "requirements.lock")),
@@ -40,7 +41,7 @@ def recipe_sha256(implementation=None):
     recipe_code = file_digest(Path(recipes.__file__))
     if implementation not in IMPLEMENTATIONS:
         return recipe_code
-    files = ("generate.py", "numeric.py", "concepts.py")
+    files = ("generate.py", "numeric.py", "advanced.py", "concepts.py")
     return digest([recipe_code, {name: file_digest(ROOT / "denken3" / "theory" / name) for name in files}])
 
 
@@ -127,6 +128,8 @@ class Registry(KnowledgeStore):
 
     def register_recipe(self, ref: Ref, payload: Recipe):
         payload = Recipe.model_validate(payload)
+        if payload.implementation in HISTORICAL_ONLY:
+            raise ValueError("the audited recipe has been superseded")
         check_recipe(payload)
         links = [(atom, "atom") for atom in payload.knowledge]
         links += [(payload.template, "template"), *((v, "verifier") for v in payload.verifiers)]
@@ -200,7 +203,8 @@ class Registry(KnowledgeStore):
 
     @validate_call
     def generate(self, ref: Ref, recipe: Ref, *, seed: Annotated[int, Field(strict=True, ge=0, le=2**32-1)],
-                 knowledge_date: date, rules: FixedRules, legal_context: LegalContext | None = None):
+                 knowledge_date: date, rules: FixedRules, legal_context: LegalContext | None = None,
+                 presentation_revision: Annotated[int, Field(strict=True, ge=1, le=100)] | None = None):
         """Run the installed recipe, SMT checks and independent local verifier on one candidate."""
         with self.transaction(write=False) as db:
             chain = self._validate_chain(db, recipe, knowledge_date, legal_context)
@@ -216,7 +220,7 @@ class Registry(KnowledgeStore):
 
         item = registered_question(definition.implementation, seed)
         if definition.implementation in IMPLEMENTATIONS:
-            item = item.model_copy(update={"revision": ref.revision})
+            item = item.model_copy(update={"revision": presentation_revision or ref.revision})
         bindings = Bindings(numbers=item.parameters)
         recipe_checks = _scope(definition.signature, definition.input_constraints, definition.forbidden, bindings)
         knowledge_checks = [{"ref": atom_ref.model_dump(), "knowledge_status": status,
@@ -231,6 +235,7 @@ class Registry(KnowledgeStore):
                     "local_diagnostics": verification["diagnostics"],
                     "audit_input_sha256": audit_key(verification["hashes"])}
         payload = Candidate(recipe=recipe, seed=seed, author=definition.author, knowledge_date=knowledge_date,
+                            presentation_revision=presentation_revision,
                             legal_context=legal_context, input_sha256=digest(item.model_dump(mode="json")),
                             rules_sha256=digest(rules.model_dump(mode="json")), local_hashes=verification["hashes"],
                             audit_input_sha256=evidence["audit_input_sha256"], verdict=verdict)
@@ -302,7 +307,7 @@ class Registry(KnowledgeStore):
         recipe = self._payload(self._active(db, candidate.recipe, kind="recipe"))
         item = registered_question(recipe.implementation, candidate.seed)
         if recipe.implementation in IMPLEMENTATIONS:
-            item = item.model_copy(update={"revision": ref.revision})
+            item = item.model_copy(update={"revision": candidate.presentation_revision or ref.revision})
         if digest(item.model_dump(mode="json")) != candidate.input_sha256:
             raise ValueError("regenerated problem differs from locally verified input")
         expected = [next(index for index, choice in enumerate(part.choices, 1) if choice.id == part.answer)

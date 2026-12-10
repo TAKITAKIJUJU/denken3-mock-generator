@@ -1,6 +1,7 @@
 """Fail-closed delivery using a live Wave 0 ledger and an independent release signature."""
 
 from datetime import date
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,7 +15,7 @@ from ..knowledge.models import Ref
 from ..knowledge.workflow import Registry
 from ..models import ID, Item, Model, canonical, digest
 from ..verify import verify
-from .fixed import ORDER, RULES, SESSION, check_blueprint
+from .fixed import ACTIVE_REVISION, RULES_V2, SESSION, check_blueprint, order_for, rules_for
 from .source import ANSWER, PAPER
 
 
@@ -24,8 +25,13 @@ class Release(Model):
 
 
 def load_items(directory):
-    return {name: Item.model_validate_json((Path(directory) / "staged" / f"{name}.json").read_bytes())
-            for name in ORDER}
+    path = Path(directory)
+    workspace = json.loads((path / "review-workspace.json").read_text())
+    blueprint = rules_for(workspace["summary"]["revision"])
+    if workspace["rules"] != blueprint.model_dump():
+        raise ValueError("workspace rules differ from the official blueprint")
+    return {name: Item.model_validate_json((path / "staged" / f"{name}.json").read_bytes())
+            for name in order_for(blueprint)}
 
 
 def _verify_signature(statement, signature):
@@ -55,12 +61,12 @@ def _statement(registry, db, entries, references, rules):
     if references.keys() != entries.keys() or len({ref.key() for ref in references.values()}) != len(entries):
         raise ValueError("one distinct candidate approval is required per item")
     approvals = []
-    for name in ORDER:
+    for name in order_for(RULES_V2):
         entry, ref = entries[name], references[name]
         row = registry._active(db, ref, kind="problem")
         candidate = registry._payload(row)
         if (row["status"] != "approved" or candidate.verdict != "audit_pending"
-                or ref.revision != entry.item.revision
+                or (candidate.presentation_revision or ref.revision) != entry.item.revision
                 or candidate.input_sha256 != digest(entry.item.model_dump(mode="json"))
                 or candidate.rules_sha256 != digest(rules)
                 or candidate.local_hashes != entry.result["hashes"]):
@@ -72,14 +78,16 @@ def _statement(registry, db, entries, references, rules):
             raise ValueError(f"missing independent approval event: {name}")
         approvals.append({"question": name, "ref": ref.model_dump(), "candidate": row["sha256"],
                           "review": digest(review["payload"])})
-    return {"purpose": "theory-fixed-release-v1", "session": SESSION, "paper": PAPER, "answers": ANSWER,
+    return {"purpose": "theory-fixed-release-v2", "session": SESSION, "paper": PAPER, "answers": ANSWER,
             "rules_sha256": digest(rules), "approvals": approvals}
 
 
 def _verified_entries(items):
-    rules = RULES.model_dump()
+    if any(item.revision != ACTIVE_REVISION for item in items.values()):
+        raise ValueError("fixed revision has been superseded; generate or review the current revision")
+    rules = RULES_V2.model_dump()
     entries = {name: VerifiedItem(item, verify(item, rules)) for name, item in items.items()}
-    check_blueprint(RULES, entries)
+    check_blueprint(RULES_V2, entries)
     return rules, entries
 
 

@@ -18,7 +18,7 @@ from denken3.knowledge.models import Atom, Evidence, Period, ProblemReview, Reci
 from denken3.knowledge.workflow import Registry, artifact, recipe_sha256
 from denken3.models import canonical, digest
 from denken3.theory.__main__ import intake
-from denken3.theory.fixed import A, B_CHOICE, ORDER, RULES, check_blueprint, prepare
+from denken3.theory.fixed import A, B_CHOICE, ORDER, RULES, RULES_V2, check_blueprint, order_for, prepare
 from denken3.theory.generate import IMPLEMENTATIONS, generate, signature_for
 from denken3.theory.release import Release, deliver, load_items, signing_statement
 from denken3.theory.similarity import circuit_match, compare
@@ -151,7 +151,7 @@ def test_fixed_blind_projection_and_audit_intake(prepared):
 
 
 def _review(store, ref, item, fingerprint):
-    result = verify(item, RULES_DICT)
+    result = verify(item, RULES_V2.model_dump())
     store.review(ref, ProblemReview(
         reviewer="Fixture reviewer", evidence="Synthetic proof of gate behavior only",
         subject_sha256=fingerprint, decision="pass", method="human_specialist",
@@ -166,10 +166,15 @@ def _review(store, ref, item, fingerprint):
 
 
 def test_release_requires_live_approval_and_independent_signature(prepared, tmp_path, monkeypatch):
-    root, _ = prepared
+    historical, _ = prepared
+    root = tmp_path / "r2"
+    prepare(root, revision=2)
     items = load_items(root)
     registry = Registry(tmp_path / "integration.sqlite3")
-    references = {name: Ref(id=f"candidate-{name}", revision=1) for name in ORDER}
+    order = order_for(RULES_V2)
+    references = {name: Ref(id=f"candidate-{name}", revision=1) for name in order}
+    with pytest.raises(ValueError, match="superseded"):
+        signing_statement(registry, load_items(historical), references)
     output = tmp_path / "released.html"
     raw = b"<!doctype html><html>isolated fixture</html>"
     evidence = Ref(id="source", revision=1)
@@ -189,7 +194,7 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
                                  evidence="Synthetic professional-review stand-in for gate test only"))
 
     placeholder = Release(references=references, signature="0"*128)
-    for name in ORDER:
+    for name in order:
         recipe_ref = Ref(id=f"recipe-{name}", revision=1)
         registry.register_recipe(recipe_ref, Recipe(
             implementation=name, implementation_sha256=recipe_sha256(name),
@@ -198,9 +203,9 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
             verifiers=[templates["quality-gates"], templates["logic-verifier"]],
         ))
         report, rebuilt = registry.generate(references[name], recipe_ref, seed=items[name].seed,
-                                            knowledge_date=DAY, rules=RULES)
+                                            knowledge_date=DAY, rules=RULES_V2, presentation_revision=2)
         assert rebuilt == items[name]
-        if name == ORDER[0]:
+        if name == order[0]:
             with pytest.raises(ValueError, match="unapproved"):
                 deliver(registry, items, placeholder, output)
             assert not output.exists()
@@ -262,3 +267,63 @@ def test_parameter_boundaries_have_matching_independent_solutions():
             inputs = values(recipe, {key: str(boundary(pool)) for key, pool in recipe.pool.items()})
             assert all(sp.simplify(forward-confirmed).equals(0) for forward, confirmed in
                        zip(recipe.forward(**inputs), independent(name, inputs), strict=True)), name
+
+
+def test_revised_pack_requires_new_audit_even_for_retained_recipe(tmp_path, prepared):
+    original, _ = prepared
+    revised = tmp_path / "r2"
+    summary = prepare(revised, revision=2)
+    items = load_items(revised)
+    assert summary["replacement_count"] == 12
+    assert all(item.revision == 2 for item in items.values())
+    old = load_items(original)["capacitor-energy"]
+    identical_presentation = old.model_copy(update={"revision": 2})
+    assert audit_key(verify(old, RULES_DICT)["hashes"]) != audit_key(
+        verify(identical_presentation, RULES_V2.model_dump())["hashes"])
+    stale = BlindResponse(question="Q1", audit_input_hash=audit_key(verify(old, RULES_DICT)["hashes"]),
+                          independent_answer=[1], reasoning="Historical fixture.", defects=[], confidence="high")
+    with pytest.raises(ValueError, match="mismatched audit response"):
+        intake(revised, [stale])
+    assert set(intake(original, [stale])) == {"Q1"}
+
+
+def test_new_models_solve_at_bounds_and_across_saturation_regimes():
+    import sympy as sp
+    from denken3.theory.advanced import ADVANCED, solve
+    from denken3.theory.numeric import values
+
+    for name, recipe in ADVANCED.items():
+        for boundary in (min, max):
+            p = values(recipe, {key: str(boundary(pool)) for key, pool in recipe.pool.items()})
+            assert all(sp.simplify(answer - separate) == 0
+                       for answer, separate in zip(recipe.forward(**p), solve(name, p), strict=True)), name
+    name = "opamp-saturation-criterion"
+    unsaturated = {"v": 2, "g": 4, "f": 5, "l": 12}
+    saturated = {"v": 6, "g": 2, "f": 9, "l": 5}
+    for scenario in (unsaturated, saturated):
+        p = {key: sp.Integer(value) for key, value in scenario.items()}
+        assert solve(name, p) == ADVANCED[name].forward(**p)
+
+
+@pytest.mark.parametrize("name", ("separate-meter-adapters", "dielectric-two-boundaries"))
+def test_audit_condition_cannot_be_removed_without_rejection(name):
+    candidate = generate(name, 17)
+    original = candidate.stem
+    candidate.stem = original.replace("別々に1個ずつ", "1個だけ").replace("真空（比誘電率1）", "媒質")
+    assert candidate.stem != original
+    result = verify(candidate, RULES_V2.model_dump())
+    assert result["status"] == "rejected"
+    assert any(record["code"] == "E_THEORY_PRESENTATION" for record in result["diagnostics"])
+
+
+def test_flagged_audit_recipes_cannot_be_registered_for_new_use(tmp_path):
+    registry = Registry(tmp_path / "retired.sqlite3")
+    for name in ("meter-dual-range", "dielectric-insertion"):
+        with pytest.raises(ValueError, match="superseded"):
+            registry.register_recipe(Ref(id=name, revision=1), Recipe(
+                implementation=name, implementation_sha256=recipe_sha256(name),
+                author="Test workflow", scope="Historical recipe only",
+                signature=Signature(numbers=signature_for(name)), input_constraints=[YES],
+                knowledge=[Ref(id="atom", revision=1)], template=Ref(id="template", revision=1),
+                verifiers=[Ref(id="quality", revision=1), Ref(id="logic", revision=1)],
+            ))
