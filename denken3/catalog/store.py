@@ -16,6 +16,8 @@ from .schema import CatalogDocument, Sha, Nonempty, Number
 from ..models import Model
 
 IMPORTER_VERSION = "1.0.0"
+POWER_V3_IMPORTER_VERSION = "1.1.0"
+POWER_V3_PUBLISHED_ANSWER_IMPORTER_VERSION = "1.1.1"
 V2_IMPORTER_VERSION = "1.0.2"
 # Keep existing item fingerprints when an adapter update leaves the item and findings intact.
 V2_ITEM_HASH_VERSION = "1.0.1"
@@ -165,6 +167,10 @@ class Catalog:
         source = doc.source.model_dump(mode="json")
         is_v2 = doc.source.input_version == "2"
         importer_version = V2_IMPORTER_VERSION if is_v2 else IMPORTER_VERSION
+        if doc.subject == "power" and doc.source.input_version == "3" and "source_pdf" in raw:
+            importer_version = POWER_V3_IMPORTER_VERSION
+            if any("published_answer" in p.source_verbatim for p in doc.problems):
+                importer_version = POWER_V3_PUBLISHED_ANSWER_IMPORTER_VERSION
         item_hash_version = V2_ITEM_HASH_VERSION if is_v2 else IMPORTER_VERSION
         input_hash = digest([raw, source, importer_version])
         document = digest([doc.subject, doc.topic, doc.source.filename])
@@ -190,12 +196,13 @@ class Catalog:
                 body = item.model_dump(mode="json")
                 checks = findings(item)
                 fingerprint = digest([body, source, [f.model_dump() for f in checks], item_hash_version])
-                current = db.execute("""SELECT i.current_rev, v.content_hash FROM items i JOIN versions v
+                current = db.execute("""SELECT i.current_rev, i.active, v.content_hash FROM items i JOIN versions v
                     ON v.item=i.id AND v.revision=i.current_rev WHERE i.id=?""", (ident,)).fetchone()
                 if current and current["content_hash"] == fingerprint:
-                    db.execute("UPDATE items SET active=1 WHERE id=?", (ident,))
+                    if not current["active"]:
+                        db.execute("UPDATE items SET active=1 WHERE id=?", (ident,))
+                        self._index(db, ident, item)
                     changes["unchanged"] += 1
-                    self._index(db, ident, item)
                     continue
                 revision = 1 if not current else current["current_rev"] + 1
                 db.execute("""INSERT INTO items VALUES(?,?,?,?,?)
@@ -234,8 +241,13 @@ class Catalog:
                        [(*prefix, f.code, f.path, f.blocking) for f in checks])
 
     def _index(self, db, ident, item):
+        knowledge_material = [
+            value for target in item.targets if target.knowledge is not None for choice in target.choices
+            for value in text_fields([choice.rationale, choice.knowledge_evidence.model_dump(mode="json")
+                                      if choice.knowledge_evidence else None])
+        ]
         text = "\n".join([item.stem, *text_fields(item.ai_analysis.model_dump(mode="json")),
-                          *(value for t in item.targets for value in text_fields(t.solution))])
+                          *(value for t in item.targets for value in text_fields(t.solution)), *knowledge_material])
         db.execute("INSERT OR REPLACE INTO search_text VALUES(?,?)", (ident, text))
         if self.trigram:
             db.execute("DELETE FROM terms WHERE item=?", (ident,))

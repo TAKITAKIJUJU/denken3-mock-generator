@@ -1,0 +1,386 @@
+{
+  "expected_total": {
+    "documents": 18,
+    "pages_reported": 1914,
+    "items": 929,
+    "targets": 1090,
+    "choices": 5450,
+    "occurrences": 1091
+  },
+  "expected_power": {
+    "documents": 9,
+    "pages_reported": 900,
+    "items": 453,
+    "targets": 521,
+    "choices": 2605,
+    "occurrences": 529
+  },
+  "expected_power_batch2": {
+    "documents": 4,
+    "pages_reported": 434,
+    "items": 218,
+    "targets": 251,
+    "choices": 1255,
+    "occurrences": 256
+  },
+  "observed_combined": {
+    "documents": 18,
+    "pages_reported": 1914,
+    "items": 929,
+    "targets": 1090,
+    "choices": 5450,
+    "occurrences": 1091
+  },
+  "observed_power": {
+    "documents": 9,
+    "pages_reported": 900,
+    "items": 453,
+    "targets": 521,
+    "choices": 2605,
+    "occurrences": 529
+  },
+  "observed_power_batch2": {
+    "documents": 4,
+    "pages_reported": 434,
+    "items": 218,
+    "targets": 251,
+    "choices": 1255,
+    "occurrences": 256
+  },
+  "by_topic": [
+    {
+      "subject": "theory",
+      "topic": "電気計測",
+      "input_sha256": "00bffc342aa38a19e20c4224871ee3490c31c46c7003a33675e8813e74d47aee",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 115,
+        "items": 51,
+        "targets": 72,
+        "choices": 360,
+        "occurrences": 55
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子回路",
+      "input_sha256": "72e020d85b7665d2bacfc9cda56c7541d24f203399663cbf90adad9fc45a4872",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 155,
+        "items": 58,
+        "targets": 83,
+        "choices": 415,
+        "occurrences": 64
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子理論",
+      "input_sha256": "135c63238e65b68df234d6688b50b966f8ab395a4c438b9a8de71ff14b84c536",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 97,
+        "items": 46,
+        "targets": 46,
+        "choices": 230,
+        "occurrences": 57
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "過渡現象",
+      "input_sha256": "0b44b957fecf67180ef6871c068726d14fbdb321373fa2d423d58ba1ca2522fe",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 38,
+        "items": 19,
+        "targets": 20,
+        "choices": 100,
+        "occurrences": 20
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "単相交流",
+      "input_sha256": "70a92cf3253dcb1a8395ace2bddbd05649bbb2f7bb51525a2033d1133f4f1822",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 141,
+        "items": 72,
+        "targets": 78,
+        "choices": 390,
+        "occurrences": 85
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "三相交流",
+      "input_sha256": "63b393c5bbf00ca6ebdf550b26e20c892101a488f8ea8bf84ca75a7a29bcbe0c",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 59,
+        "items": 26,
+        "targets": 43,
+        "choices": 215,
+        "occurrences": 31
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "静電気",
+      "input_sha256": "c9d5adb0df71687cd70de1c9f50dcd278916642f08680a89bad7d66646c7e34d",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 154,
+        "items": 76,
+        "targets": 92,
+        "choices": 460,
+        "occurrences": 94
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "直流回路",
+      "input_sha256": "b91f89d2c5bd47f90ae1c5f924fc6e41b7d7929f5773fe7134340f43c1e00e2f",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 144,
+        "items": 72,
+        "targets": 77,
+        "choices": 385,
+        "occurrences": 88
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電磁気",
+      "input_sha256": "822a675a702e7cd75ea74f43b5fb8643251eed6f940a2cb28b3e65b784b27144",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 111,
+        "items": 56,
+        "targets": 58,
+        "choices": 290,
+        "occurrences": 68
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "送電",
+      "input_sha256": "35de7d54bd139d04d56209368759b62e6608279718fa186c510ff77325caaca3",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 158,
+        "items": 80,
+        "targets": 91,
+        "choices": 455,
+        "occurrences": 96
+      },
+      "batch": 2
+    },
+    {
+      "subject": "power",
+      "topic": "地中送電",
+      "input_sha256": "970514a1a5025e1593722b8e40ffd888e6b12a70b9472fe8f62a9ca58a90438c",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 62,
+        "items": 30,
+        "targets": 31,
+        "choices": 155,
+        "occurrences": 35
+      },
+      "batch": 2
+    },
+    {
+      "subject": "power",
+      "topic": "電気材料",
+      "input_sha256": "05543b030622757f315fe08aff09aa1d40f7ab12518c387b913b90e848cd4ab3",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 60,
+        "items": 31,
+        "targets": 31,
+        "choices": 155,
+        "occurrences": 34
+      },
+      "batch": 2
+    },
+    {
+      "subject": "power",
+      "topic": "配電",
+      "input_sha256": "fd885a187a3e5a515e7a526285f987b0d3b04c97e142f7f9143668252e0185ec",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 154,
+        "items": 77,
+        "targets": 98,
+        "choices": 490,
+        "occurrences": 91
+      },
+      "batch": 2
+    },
+    {
+      "subject": "power",
+      "topic": "水力発電",
+      "input_sha256": "cb1e157d45470949eeef90d8ef1677e4e2c830ef14d84c9a067cc9c90dfb2e87",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 86,
+        "items": 44,
+        "targets": 51,
+        "choices": 255,
+        "occurrences": 50
+      },
+      "batch": 1
+    },
+    {
+      "subject": "power",
+      "topic": "変電設備",
+      "input_sha256": "34e435d1739cd55a7f4ff600096b5c3933fe4dd7186b90b965f41a2770c9c539",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 134,
+        "items": 67,
+        "targets": 76,
+        "choices": 380,
+        "occurrences": 82
+      },
+      "batch": 1
+    },
+    {
+      "subject": "power",
+      "topic": "原子力発電",
+      "input_sha256": "4788df2f62295156109c9ef935085d5b3a2b472de72ac542fdcb70f38f2b2f0f",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 56,
+        "items": 29,
+        "targets": 29,
+        "choices": 145,
+        "occurrences": 33
+      },
+      "batch": 1
+    },
+    {
+      "subject": "power",
+      "topic": "汽力発電",
+      "input_sha256": "3847ccf12b6231fed2f03cec36d4b6327c8111b38135494b86a276967815a730",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 146,
+        "items": 73,
+        "targets": 92,
+        "choices": 460,
+        "occurrences": 82
+      },
+      "batch": 1
+    },
+    {
+      "subject": "power",
+      "topic": "新エネルギー",
+      "input_sha256": "23d1a2002bc56dbc0f15fd244c9f9e0a6ca56b50c4dc0f3d153124e70debf42b",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 44,
+        "items": 22,
+        "targets": 22,
+        "choices": 110,
+        "occurrences": 26
+      },
+      "batch": 1
+    }
+  ],
+  "raw_power_checks": {
+    "problems_without_independent_choices": 371,
+    "b_single_target_items": 9,
+    "problems_with_authoring_and_reference": 453,
+    "knowledge_targets": 313,
+    "ast_literal_answer": 0,
+    "targets_without_independent_choices": 439,
+    "numeric_targets": 208,
+    "endpoints": 500,
+    "unresolved_endpoints": 0,
+    "coincident_elements": 11,
+    "different_sources_targets": 7,
+    "different_sources_choices": 33
+  },
+  "raw_batch1_checks": {
+    "problems_without_independent_choices": 184,
+    "b_single_target_items": 6,
+    "problems_with_authoring_and_reference": 235,
+    "knowledge_targets": 165,
+    "ast_literal_answer": 0,
+    "targets_without_independent_choices": 219,
+    "numeric_targets": 105,
+    "endpoints": 50,
+    "unresolved_endpoints": 0,
+    "coincident_elements": 4,
+    "different_sources_targets": 4,
+    "different_sources_choices": 20
+  },
+  "raw_batch2_checks": {
+    "problems_without_independent_choices": 187,
+    "b_single_target_items": 3,
+    "problems_with_authoring_and_reference": 218,
+    "knowledge_targets": 148,
+    "ast_literal_answer": 0,
+    "targets_without_independent_choices": 220,
+    "numeric_targets": 103,
+    "endpoints": 450,
+    "unresolved_endpoints": 0,
+    "coincident_elements": 7,
+    "different_sources_targets": 3,
+    "different_sources_choices": 13
+  },
+  "power_sqlite_states": {
+    "ingested": 453,
+    "structure_verified": 453,
+    "held": 453,
+    "specialist_verified": 0,
+    "official_verified": 0,
+    "production_eligible": 0
+  },
+  "power_sqlite_findings": {
+    "answer_pages_unspecified": 453,
+    "knowledge_statement_truth_unconfirmed": 171,
+    "occurrence_fields_normalized": 529,
+    "power_knowledge_claim_requires_review": 313,
+    "power_occurrence_code_reconstructed": 33,
+    "knowledge_format_unconfirmed": 17,
+    "source_choices_not_transcribed": 439,
+    "power_circuit_coincident_endpoints": 11,
+    "source_choice_text_disagrees": 7
+  },
+  "power_knowledge_formats": {
+    "combination": 113,
+    "false": 163,
+    "true": 8,
+    "undetermined": 17,
+    "fill_blank": 12
+  },
+  "power_batch1_knowledge_formats": {
+    "combination": 73,
+    "false": 72,
+    "true": 8,
+    "undetermined": 5,
+    "fill_blank": 7
+  },
+  "legacy_truth_flags_reclassified": 825,
+  "current_power_answer_match_flags": 1565,
+  "revised_prior_power_items": 165,
+  "unchanged_prior_power_items": 70,
+  "unchanged_theory_items": 476,
+  "theory_static_review": {
+    "targets": 569,
+    "unknown_kind": 569,
+    "non_null_truth_choices": 0,
+    "selection_wording_candidates": 230
+  },
+  "official_queue_total": 1091,
+  "power_original_pdf_verified": 0,
+  "official_connect_status": "proxy_http_403",
+  "sqlite_integrity": "ok",
+  "sqlite_fk_violations": 0
+}

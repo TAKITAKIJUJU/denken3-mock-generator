@@ -154,7 +154,32 @@
             }
           ],
           "default": null,
+          "description": "Technical truth of the statement itself",
           "title": "Truth"
+        },
+        "answer_match": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Claim of whether this option answers the question as asked",
+          "title": "Answer Match"
+        },
+        "knowledge_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChoiceKnowledgeEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -162,6 +187,41 @@
         "text"
       ],
       "title": "Choice",
+      "type": "object"
+    },
+    "ChoiceKnowledgeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "key_principle_or_error": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key Principle Or Error"
+        },
+        "conditions": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "exceptions": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "correction_candidate": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "references": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "title": "ChoiceKnowledgeEvidence",
       "type": "object"
     },
     "Circuit": {
@@ -306,6 +366,58 @@
       "type": "object"
     },
     "JsonValue": {},
+    "KnowledgeQuestion": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "enum": [
+            "statement_selection",
+            "fill_blank",
+            "combination",
+            "undetermined"
+          ],
+          "title": "Format",
+          "type": "string"
+        },
+        "statement_polarity": {
+          "anyOf": [
+            {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Statement Polarity"
+        },
+        "wording_source": {
+          "anyOf": [
+            {
+              "enum": [
+                "prompt",
+                "stem"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wording Source"
+        }
+      },
+      "required": [
+        "format"
+      ],
+      "title": "KnowledgeQuestion",
+      "type": "object"
+    },
     "LawBasis": {
       "additionalProperties": false,
       "properties": {
@@ -879,6 +991,17 @@
           },
           "title": "Pages",
           "type": "array"
+        },
+        "knowledge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [

@@ -298,6 +298,13 @@ def load_document(raw):
         doc = CatalogDocument.model_validate_json(json.dumps(raw, ensure_ascii=False))
         if doc.source.pdf_hash_verified:
             raise ValueError("local PDF verification cannot be declared by imported data")
+        if doc.subject == "power" and doc.source.input_version == "3" and any(
+            isinstance(p.input_trace.get("independent_calculation"), dict)
+            and "answer_targets" in p.input_trace["independent_calculation"]
+            and t.kind == "knowledge" and t.knowledge is None and any(c.truth is not None for c in t.choices)
+            for p in doc.problems for t in p.targets
+        ):
+            raise ValueError("legacy power choice truth may represent answer matching; reimport the original v3 extract")
         return doc
     if ("metadata" not in raw and SUBJECTS.get(raw.get("subject")) == "power"
             and str(raw.get("schema_version")).split(".")[0] == "3"):

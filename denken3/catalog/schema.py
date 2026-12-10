@@ -33,13 +33,38 @@ class Occurrence(Model):
     reported: dict[str, JsonValue] = Field(default_factory=dict)
 
 
+class ChoiceKnowledgeEvidence(Model):
+    key_principle_or_error: str | None = None
+    conditions: JsonValue = None
+    exceptions: JsonValue = None
+    correction_candidate: JsonValue = None
+    references: JsonValue = None
+
+
+class KnowledgeQuestion(Model):
+    format: Literal["statement_selection", "fill_blank", "combination", "undetermined"]
+    statement_polarity: Literal["true", "false"] | None = None
+    wording_source: Literal["prompt", "stem"] | None = None
+
+    @model_validator(mode="after")
+    def statement_contract(self):
+        if self.statement_polarity is not None and self.format != "statement_selection":
+            raise ValueError("statement polarity applies to simple statement selection")
+        return self
+
+
 class Choice(Model):
     number: Number
     text: Nonempty
     quantity: str | None = None
     unit: str | None = None
     rationale: str | None = None
-    truth: bool | None = None
+    truth: bool | None = Field(default=None, description="Technical truth of the statement itself")
+    answer_match: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Claim of whether this option answers the question as asked",
+    )
+    knowledge_evidence: ChoiceKnowledgeEvidence | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def quantity_contract(self):
@@ -59,6 +84,7 @@ class Target(Model):
     formulas: list[str] = Field(default_factory=list)
     solution: JsonValue = None
     pages: list[Page] = Field(default_factory=list)
+    knowledge: KnowledgeQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def unique_choices(self):

@@ -25,6 +25,33 @@ UNIT_NAMES = {
 SCALES = {key: UNITS.Quantity(Decimal(1), val).to_base_units() for key, val in UNIT_NAMES.items()}
 
 
+def check_knowledge(target, path, emit):
+    if any(not choice.rationale for choice in target.choices):
+        emit("choice_rationale_missing", path)
+    format_info = target.knowledge
+    if format_info is None or format_info.format == "undetermined":
+        emit("knowledge_format_unconfirmed", path)
+        return
+    if format_info.format == "statement_selection":
+        if format_info.statement_polarity is None or any(c.truth is None for c in target.choices):
+            emit("knowledge_statement_truth_unconfirmed", path)
+            return
+        desired = format_info.statement_polarity == "true"
+        if any(c.answer_match is not None and c.answer_match != (c.truth == desired) for c in target.choices):
+            emit("knowledge_truth_and_answer_match_disagree", path)
+        selected = {c.number for c in target.choices if c.truth == desired}
+    else:
+        if any(c.answer_match is None for c in target.choices):
+            emit("knowledge_answer_match_unconfirmed", path)
+            return
+        selected = {c.number for c in target.choices if c.answer_match}
+    if len(selected) != 1:
+        emit("knowledge_answer_not_unique", path)
+    elif any(set(claim) != selected for claim in
+             (target.printed_answer, target.explanation_answer, target.suggested_answer) if claim):
+        emit("knowledge_selection_disagrees", path)
+
+
 def findings(problem):
     result = list(problem.findings)
 
@@ -76,10 +103,7 @@ def findings(problem):
         if len({frozenset(a) for a in answers if a}) > 1:
             emit("answer_claims_disagree", path)
         if t.kind == "knowledge":
-            if any(not c.rationale or c.truth is None for c in t.choices):
-                emit("choice_rationale_missing", path)
-            elif sum(c.truth is True for c in t.choices) != 1:
-                emit("knowledge_answer_not_unique", path)
+            check_knowledge(t, path, emit)
     analysis = problem.ai_analysis.original_question_generation
     if analysis is None or any(not getattr(analysis, k) for k in AUTHORING_FIELDS):
         emit("authoring_analysis_incomplete", "ai_analysis", False)

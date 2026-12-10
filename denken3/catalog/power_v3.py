@@ -22,6 +22,13 @@ KINDS = {"knowledge_evidence_verification": "knowledge", "numerical_computation"
 ERA = re.compile(r"[HSR]\d{1,2}[上下]?")
 SLOT = re.compile(r"問\s*([1-9]\d*)")
 NUMBERED_CHOICE = re.compile(r"^\s*[（(]\s*([1-5])\s*[）)]\s*")
+PUBLISHED_PART = re.compile(r"\(([ab])\)\s*\(([1-5])\)")
+COMBINATION = re.compile(r"組(?:み)?合(?:わ)?せ(?:を|は|として|のうち|[。？?]|$)")
+TRUE_DIRECTIVE = re.compile(r"正しい(?:もの|記述|説明|文|のは|のを|[。？?]|$)")
+FALSE_DIRECTIVE = re.compile(
+    r"(?:誤っている|誤った|正しくない)(?:もの|記述|説明|文|のは|のを|[。？?]|$)"
+    r"|誤り(?:のある|を選|はどれ|の選択|[。？?]|$)"
+)
 
 
 def power_occurrence(raw, group, findings, index):
@@ -59,7 +66,38 @@ def choice_pairs(rows):
             yield row["choice_number"], row.get("text", row.get("choice_text"))
 
 
-def power_target(raw, original, printed, claim, findings):
+def published_answers(source):
+    header = source.get("printed_answer_header")
+    if header is not None:
+        return {target_id(key): value for key, value in header.items()}
+    text = unicodedata.normalize("NFKC", source.get("published_answer") or "").strip()
+    single = re.fullmatch(r"\(([1-5])\)", text)
+    if single:
+        return {"main": int(single[1])}
+    parts = re.split(r"\s*,\s*", text)
+    paired = [PUBLISHED_PART.fullmatch(part) for part in parts]
+    if all(paired) and len({match[1] for match in paired}) == len(parts):
+        return {match[1]: int(match[2]) for match in paired}
+    return {}
+
+
+def knowledge_question(prompt, stem):
+    for wording_source, wording in (("prompt", prompt), ("stem", stem)):
+        wording = unicodedata.normalize("NFKC", wording or "")
+        if any(marker in wording for marker in ("空欄", "空所", "穴埋め")):
+            return dict(format="fill_blank", wording_source=wording_source)
+        if COMBINATION.search(wording):
+            return dict(format="combination", wording_source=wording_source)
+        true_directive, false_directive = bool(TRUE_DIRECTIVE.search(wording)), bool(FALSE_DIRECTIVE.search(wording))
+        if true_directive and false_directive:
+            break
+        if true_directive or false_directive:
+            return dict(format="statement_selection", statement_polarity="true" if true_directive else "false",
+                        wording_source=wording_source)
+    return dict(format="undetermined")
+
+
+def power_target(raw, original, printed, claim, stem, findings):
     tid = target_id(raw["target_id"])
     path = f"targets/{tid}"
     choices = list(choice_pairs(raw["choices"]))
@@ -79,16 +117,24 @@ def power_target(raw, original, printed, claim, findings):
         if set(by_number) != {number for number, _ in choices} or set(selected) != set(computed):
             findings.append(Finding(code="power_knowledge_claim_inconsistent", path=path))
     answer_claims = [printed, raw.get("printed_answer_choice"), raw.get("book_stated_answer"),
-                     raw.get("verified_choice"), claim.get("computed_choice")]
+                     raw.get("verified_choice"), raw.get("correct_choice"), claim.get("computed_choice")]
     if len({tuple(answer_list(value)) for value in answer_claims if value is not None}) > 1:
         findings.append(Finding(code="power_answer_claims_disagree", path=path))
-    prompt = next((raw[key] for key in ("question_text", "question_prompt", "question_stem", "prompt_summary")
-                   if raw.get(key)), None)
+    prompt = next((raw[key] for key in ("question_text", "sub_question_text", "question_prompt", "question_stem",
+                                       "prompt_summary", "prompt") if raw.get(key)), None)
+    choices_with_evidence = []
+    for number, text in choices:
+        reported = by_number.get(number, {})
+        evidence = {key: reported[key] for key in ("key_principle_or_error", "conditions", "exceptions",
+                                                    "correction_candidate", "references") if key in reported}
+        choices_with_evidence.append(dict(
+            number=number, text=text, rationale=reported.get("technical_basis"),
+            answer_match=reported.get("is_correct"), knowledge_evidence=evidence or None,
+        ))
     return dict(id=tid, prompt=prompt, kind=kind, printed_answer=answer_list(printed),
                 suggested_answer=computed, formulas=answer_list(claim.get("formula_latex")),
-                choices=[dict(number=number, text=text, truth=by_number.get(number, {}).get("is_correct"),
-                              rationale=by_number.get(number, {}).get("technical_basis"))
-                         for number, text in choices])
+                knowledge=knowledge_question(prompt, stem) if kind == "knowledge" else None,
+                choices=choices_with_evidence)
 
 
 def flag_coincident_endpoints(circuits, findings):
@@ -110,15 +156,17 @@ def adapt_power_problem(row, reference_textbook):
                    for i, raw in enumerate(normalized["exam_history"])]
     raw_claims = by_target(row["independent_calculation"]["answer_targets"])
     originals = by_target(source.get("answer_targets_verbatim", []))
-    printed = {target_id(key): value for key, value in source.get("printed_answer_header", {}).items()}
+    printed = published_answers(source)
     targets = []
     for raw in normalized["answer_targets"]:
         tid = target_id(raw["target_id"])
-        original = originals.get(tid, {})
-        transcribed = original.get("choices_verbatim", source.get("choices_verbatim") if tid == "main" else None)
-        book_choice = source.get("book_answer_choice") if tid == "main" else None
-        book_choice = printed.get(tid, original.get("book_stated_answer", book_choice))
-        targets.append(power_target(raw, transcribed, book_choice, raw_claims.get(tid, {}), findings))
+        role = "main" if group == "A" else tid.removeprefix(f"{target_id(source['problem_id'])}_")
+        original = originals.get(tid, originals.get(role, {}))
+        transcribed = original.get("choices_verbatim", source.get("choices_verbatim") if role == "main" else None)
+        book_choice = source.get("book_answer_choice") if role == "main" else None
+        book_choice = printed.get(tid, printed.get(role, original.get("book_stated_answer", book_choice)))
+        targets.append(power_target(raw, transcribed, book_choice, raw_claims.get(tid, {}),
+                                   source["problem_statement"] if role == "main" else None, findings))
     claims = [dict(raw, code_review=literal_answer_code(raw.get("python_code", raw.get("code"))))
               for raw in raw_claims.values()]
     domain = normalized["power_domain_metadata"]
@@ -127,6 +175,8 @@ def adapt_power_problem(row, reference_textbook):
     analysis = row["ai_analysis"]
     generation = analysis["original_question_generation"]
     equipment = domain["equipment_and_components"]
+    if reference_textbook is None:
+        reference_textbook = analysis.get("textbook_cross_reference")
     return dict(local_id=source["problem_id"], category=group, problem_pages=source["pdf_pages"],
                 source_verbatim=source, stem=source["problem_statement"], occurrences=occurrences,
                 targets=targets, circuits=circuits, independent_calculation=claims,
@@ -141,10 +191,11 @@ def adapt_power_problem(row, reference_textbook):
 
 def load_power_v3(raw):
     pdf = raw["source_pdf"]
+    reference_textbook = raw.get("reference_textbook") or pdf.get("reference_textbook")
     problems = []
     for item in raw["problems"]:
         try:
-            problems.append(adapt_power_problem(item, raw["reference_textbook"]))
+            problems.append(adapt_power_problem(item, reference_textbook))
         except (ValueError, TypeError, AttributeError, KeyError) as exc:
             index = len(problems) + 1
             raise ValueError(f"power v3 problem at position {index}: {type(exc).__name__}") from exc
