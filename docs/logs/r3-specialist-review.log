@@ -1,0 +1,5 @@
+Fixed r3 exam and blind HTML hashes verified.
+Gemini Neon: input hashes 4/4 matched; answer positions 6/6 matched; reported defects 3 minor, 0 major.
+All numeric gates passed. AC: high-precision and pi=3.14 calculations preserved the unique answers.
+AC B(b): displayed B(a) value and both endpoints of its half-step rounding interval preserved the unique nearest choice.
+DC: both numeric parts had exactly one matching displayed option.

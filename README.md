@@ -23,6 +23,7 @@ bash setup-phase0.sh
 
 - [Android 実機確認用HTML](output/phase0-r3.html) と [版・成果物ハッシュ](output/phase0-r3.json)
 - [Gemini ブラインド監査用HTML](output/phase0-r3-blind.html)
+- [r3 の専門監査結果、指摘の採否、Phase 1への移行条件](docs/phase0-r3-specialist-review.md)
 - [Gemini Neon 監査への対応、受け渡し・再開手順](docs/phase0-blind-review.md)
 - [r2 の追加品質監査と受け渡し手順](docs/phase0-quality-review.md)
 - [初回の仕様適合性・既知の制約](docs/phase0-verification.md)

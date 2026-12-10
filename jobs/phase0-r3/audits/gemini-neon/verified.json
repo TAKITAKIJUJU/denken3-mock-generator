@@ -1,0 +1,86 @@
+{
+  "android_device_test": "not_run",
+  "audit_date_utc": "2026-12-10",
+  "bank_approval": "not_granted",
+  "blind_sha256": "008122c7e65d8a1d61c1838728500dbe4a4e4bbbf2797c737138e484e79ddc31",
+  "checker_version": "3",
+  "exam": "phase0-r3",
+  "exam_hash": "a28e182dc5108fc1fad554928c28cfca4dbd7c1051338d2b1cdaa0689db192c3",
+  "findings": [
+    {
+      "defect_index": 1,
+      "disposition": "deferred_pending_official_exam_analysis",
+      "question": "Q3",
+      "severity": "minor",
+      "topic": "numeric_order"
+    },
+    {
+      "defect_index": 2,
+      "disposition": "accepted_as_future_authoring_quality_check",
+      "question": "Q3",
+      "r3_answer_uniqueness": "verified",
+      "severity": "minor",
+      "topic": "rounding_propagation"
+    },
+    {
+      "defect_index": 1,
+      "disposition": "deferred_pending_official_exam_analysis",
+      "question": "Q4",
+      "severity": "minor",
+      "topic": "numeric_order"
+    }
+  ],
+  "matched_parts": 6,
+  "matched_questions": 4,
+  "official_source_and_scoring_comparison": "not_run",
+  "records": [
+    {
+      "audit_input_hash": "d0c8f73c6a4d682d593f4b2d4c8ca604f383d2112763abd3a8d8045b726aa160",
+      "confidence": "high",
+      "defect_count": 0,
+      "id": "charge",
+      "import_outcome": "agrees",
+      "matched_parts": 1,
+      "question": "Q1",
+      "revision": 2
+    },
+    {
+      "audit_input_hash": "82e059a88979666058a72497620bdb0435d2aa52fd01e9871c4f5fee6aaa990b",
+      "confidence": "high",
+      "defect_count": 0,
+      "id": "measurement",
+      "import_outcome": "agrees",
+      "matched_parts": 1,
+      "question": "Q2",
+      "revision": 2
+    },
+    {
+      "audit_input_hash": "4f71b3aa59f3e43f7ab9f3a295c8e301fef415bdd96abbd5ac39fa505c72b799",
+      "confidence": "high",
+      "defect_count": 2,
+      "id": "ac-loop",
+      "import_outcome": "review_required",
+      "matched_parts": 2,
+      "question": "Q3",
+      "revision": 2
+    },
+    {
+      "audit_input_hash": "12a4494bea3215edea8c34a833b70404f117dc2c8c6c649052579f16f9cc97bb",
+      "confidence": "high",
+      "defect_count": 1,
+      "id": "dc-network",
+      "import_outcome": "review_required",
+      "matched_parts": 2,
+      "question": "Q4",
+      "revision": 2
+    }
+  ],
+  "response_sha256": "8f9b663435529e28928550b35649980744260c16a9b3d3164cfd342d3a0cd22b",
+  "reviewer": "Gemini Neon",
+  "severity_counts": {
+    "major": 0,
+    "minor": 3
+  },
+  "source": "User-provided JSON pasted into this Codex thread",
+  "specialist_review": "complete_with_minor_findings_for_technical_prototype"
+}

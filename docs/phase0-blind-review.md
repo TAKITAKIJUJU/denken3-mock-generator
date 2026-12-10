@@ -37,4 +37,5 @@ r2 のファイルと監査記録を保存し、r3 の4大問は新revisionと�
 Gemini には再監査用HTMLだけを渡し、r3 の監査入力ハッシュを含むJSONを受領する。
 返却形式と Android での確認項目は [前回の手順](phase0-quality-review.md) を参照し、
 ファイル名は r3 のものを使う。再開は環境構築後に `python -m denken3 resume`。
-r3 の独立監査と Android 実機確認、公式原典と対象回の配点照合は残っている。
+r3 の独立監査は[専門監査の確定記録](phase0-r3-specialist-review.md)に保存した。
+Android 実機確認と公式原典・対象回の配点照合は未実施。
