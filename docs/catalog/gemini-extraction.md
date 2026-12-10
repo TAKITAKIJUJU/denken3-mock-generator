@@ -49,7 +49,11 @@ UTF-8のJSONオブジェクトを1つ作る。公開・送信が認められた�
 - **電力** — `kind:"power"`。設備種別・構成を `equipment`、系統・運転・負荷条件を `operating_conditions` に保持する。
 - **法規** — `kind:"law"`。 `bases` を出題当時 `as_examined` と現行 `current` に分ける。
   法令名、条項、施行日、適用基準日、公式URL、適用条件、例外、改正根拠を別々に記録する。
-  現行法令を確認できない箇所を、出題当時の説明で補完しない。
+  外部調査段階の資料・判定・基準日表記は `reported_versions` に保持する。試験回が公式に指定する
+  法令適用基準日は確認後に `official_exam_cutoff` へ記録する。純粋な物理計算で法令条文に直接依存しない場合は
+  `non_applicability_reason` に理由を書く。現行法令を確認できない箇所を出題当時の説明で補完しない。
+  外部AIの真偽候補は `knowledge_evidence.reported_statement_truth` に記録する。図表を選ぶ形式には
+  `knowledge.format:"diagram_selection"` を使う。複数値や式を含む数値肢には `numeric_format` を指定する。
 
 ## 不適合時の再提出
 

@@ -69,7 +69,7 @@ def findings(problem):
         path = f"independent_calculation/{n}"
         if target_id(claim.get("target_id", "main")) not in targets:
             emit("calculation_target_unmatched", path)
-        code = claim.get("python_code", claim.get("code"))
+        code = claim.get("python_code", claim.get("code", claim.get("python_verification_code")))
         if literal_answer_code(code) == "literal_choice":
             emit("literal_choice_in_external_code", path)
         elif literal_answer_code(code) == "unparsed":
@@ -108,8 +108,15 @@ def findings(problem):
     if analysis is None or any(not getattr(analysis, k) for k in AUTHORING_FIELDS):
         emit("authoring_analysis_incomplete", "ai_analysis", False)
     if problem.subject_fields.kind == "law":
-        if {b.temporal_role for b in problem.subject_fields.bases} != {"as_examined", "current"}:
-            emit("law_temporal_bases_incomplete", "subject_fields")
+        law = problem.subject_fields
+        if law.non_applicability_reason:
+            if any(target.kind != "numeric" for target in problem.targets):
+                emit("law_non_applicability_unconfirmed", "subject_fields")
+        else:
+            if {b.temporal_role for b in law.bases} != {"as_examined", "current"}:
+                emit("law_temporal_bases_incomplete", "subject_fields")
+            if law.reported_versions and law.official_exam_cutoff is None:
+                emit("law_official_exam_cutoff_unconfirmed", "subject_fields/official_exam_cutoff")
     return result
 
 
@@ -156,6 +163,8 @@ def select_numeric(target, request, *, mode, places, uncertainty="0"):
         raise ValueError("invalid choice comparison settings")
     if target.kind != "numeric":
         return {"status": "hold", "reason": "not_numeric"}
+    if target.numeric_format not in (None, "scalar"):
+        return {"status": "hold", "reason": "non_scalar_choice_format"}
     try:
         radius = Fraction(uncertainty)
         if radius < 0 or (mode == "exact" and radius):

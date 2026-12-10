@@ -39,10 +39,14 @@ class ChoiceKnowledgeEvidence(Model):
     exceptions: JsonValue = None
     correction_candidate: JsonValue = None
     references: JsonValue = None
+    reported_statement_truth: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        description="Unverified truth claim recorded in the source extraction",
+    )
 
 
 class KnowledgeQuestion(Model):
-    format: Literal["statement_selection", "fill_blank", "combination", "undetermined"]
+    format: Literal["statement_selection", "fill_blank", "combination", "diagram_selection", "undetermined"]
     statement_polarity: Literal["true", "false"] | None = None
     wording_source: Literal["prompt", "stem"] | None = None
 
@@ -65,6 +69,7 @@ class Choice(Model):
         description="Claim of whether this option answers the question as asked",
     )
     knowledge_evidence: ChoiceKnowledgeEvidence | None = Field(default=None, exclude_if=lambda value: value is None)
+    reported_numeric_value: JsonValue = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def quantity_contract(self):
@@ -75,7 +80,7 @@ class Choice(Model):
 
 class Target(Model):
     id: Nonempty
-    prompt: Nonempty
+    prompt: Annotated[str, StringConstraints(min_length=1, max_length=10000, strip_whitespace=True)]
     kind: Literal["numeric", "knowledge", "mixed", "unknown"] = "unknown"
     choices: Annotated[list[Choice], Field(min_length=1, max_length=5)]
     printed_answer: list[Number] = Field(default_factory=list)
@@ -85,6 +90,9 @@ class Target(Model):
     solution: JsonValue = None
     pages: list[Page] = Field(default_factory=list)
     knowledge: KnowledgeQuestion | None = Field(default=None, exclude_if=lambda value: value is None)
+    numeric_format: Literal["scalar", "multiple_values", "combination", "expression", "unresolved"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
     @model_validator(mode="after")
     def unique_choices(self):
@@ -146,9 +154,36 @@ class PowerFields(Model):
     operating_conditions: list[str] = Field(default_factory=list)
 
 
+class ReportedLawVersion(Model):
+    citations: list[Nonempty]
+    reference_date_text: str | None
+    verification_status: Nonempty
+    standards: JsonValue = None
+    answer_and_basis: JsonValue = None
+    official_sources: list[JsonValue] = Field(default_factory=list)
+    exam_year: JsonValue = None
+
+
+class ReportedLawVersions(Model):
+    as_examined: ReportedLawVersion
+    current: ReportedLawVersion
+    amendment_history: dict[str, JsonValue]
+
+
 class LawFields(Model):
     kind: Literal["law"] = "law"
     bases: list[LawBasis] = Field(default_factory=list)
+    # Dates in external reports stay in the report until tied to the official exam rules.
+    official_exam_cutoff: date | None = Field(default=None, exclude_if=lambda value: value is None)
+    reported_versions: ReportedLawVersions | None = Field(default=None, exclude_if=lambda value: value is None)
+    non_applicability_reason: Nonempty | None = Field(default=None, exclude_if=lambda value: value is None)
+    domain_metadata: dict[str, JsonValue] = Field(default_factory=dict, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def applicability_contract(self):
+        if self.non_applicability_reason and self.bases:
+            raise ValueError("law basis and non-applicability are mutually exclusive")
+        return self
 
 
 SubjectFields = Annotated[TheoryFields | PowerFields | LawFields, Field(discriminator="kind")]

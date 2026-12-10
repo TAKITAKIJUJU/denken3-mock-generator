@@ -18,6 +18,7 @@ from ..models import Model
 IMPORTER_VERSION = "1.0.0"
 POWER_V3_IMPORTER_VERSION = "1.1.0"
 POWER_V3_PUBLISHED_ANSWER_IMPORTER_VERSION = "1.1.1"
+LAW_V3_SOURCE_PAGES_IMPORTER_VERSION = "1.0.1"
 V2_IMPORTER_VERSION = "1.0.2"
 # Keep existing item fingerprints when an adapter update leaves the item and findings intact.
 V2_ITEM_HASH_VERSION = "1.0.1"
@@ -171,6 +172,10 @@ class Catalog:
             importer_version = POWER_V3_IMPORTER_VERSION
             if any("published_answer" in p.source_verbatim for p in doc.problems):
                 importer_version = POWER_V3_PUBLISHED_ANSWER_IMPORTER_VERSION
+        if doc.subject == "law" and "source_pdf" in raw and any(
+            f.code == "law_source_page_missing" for p in doc.problems for f in p.findings
+        ):
+            importer_version = LAW_V3_SOURCE_PAGES_IMPORTER_VERSION
         item_hash_version = V2_ITEM_HASH_VERSION if is_v2 else IMPORTER_VERSION
         input_hash = digest([raw, source, importer_version])
         document = digest([doc.subject, doc.topic, doc.source.filename])
@@ -248,6 +253,8 @@ class Catalog:
         ]
         text = "\n".join([item.stem, *text_fields(item.ai_analysis.model_dump(mode="json")),
                           *(value for t in item.targets for value in text_fields(t.solution)), *knowledge_material])
+        if item.subject_fields.kind == "law":
+            text += "\n" + "\n".join(text_fields(item.subject_fields.model_dump(mode="json")))
         db.execute("INSERT OR REPLACE INTO search_text VALUES(?,?)", (ident, text))
         if self.trigram:
             db.execute("DELETE FROM terms WHERE item=?", (ident,))

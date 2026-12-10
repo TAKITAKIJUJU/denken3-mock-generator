@@ -1,0 +1,453 @@
+{
+  "expected_all": {
+    "documents": 22,
+    "pages_reported": 2460,
+    "items": 1182,
+    "targets": 1413,
+    "choices": 7065,
+    "occurrences": 1391
+  },
+  "expected_law": {
+    "documents": 4,
+    "pages_reported": 546,
+    "items": 253,
+    "targets": 323,
+    "choices": 1615,
+    "occurrences": 300
+  },
+  "observed_all": {
+    "documents": 22,
+    "pages_reported": 2460,
+    "items": 1182,
+    "targets": 1413,
+    "choices": 7065,
+    "occurrences": 1391
+  },
+  "observed_law": {
+    "documents": 4,
+    "pages_reported": 546,
+    "items": 253,
+    "targets": 323,
+    "choices": 1615,
+    "occurrences": 300
+  },
+  "observed_by_topic": [
+    {
+      "subject": "theory",
+      "topic": "電気計測",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 115,
+        "items": 51,
+        "targets": 72,
+        "choices": 360,
+        "occurrences": 55
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子回路",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 155,
+        "items": 58,
+        "targets": 83,
+        "choices": 415,
+        "occurrences": 64
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子理論",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 97,
+        "items": 46,
+        "targets": 46,
+        "choices": 230,
+        "occurrences": 57
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "過渡現象",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 38,
+        "items": 19,
+        "targets": 20,
+        "choices": 100,
+        "occurrences": 20
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "単相交流",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 141,
+        "items": 72,
+        "targets": 78,
+        "choices": 390,
+        "occurrences": 85
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "三相交流",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 59,
+        "items": 26,
+        "targets": 43,
+        "choices": 215,
+        "occurrences": 31
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "静電気",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 154,
+        "items": 76,
+        "targets": 92,
+        "choices": 460,
+        "occurrences": 94
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "直流回路",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 144,
+        "items": 72,
+        "targets": 77,
+        "choices": 385,
+        "occurrences": 88
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電磁気",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 111,
+        "items": 56,
+        "targets": 58,
+        "choices": 290,
+        "occurrences": 68
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "送電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 158,
+        "items": 80,
+        "targets": 91,
+        "choices": 455,
+        "occurrences": 96
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "地中送電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 62,
+        "items": 30,
+        "targets": 31,
+        "choices": 155,
+        "occurrences": 35
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "電気材料",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 60,
+        "items": 31,
+        "targets": 31,
+        "choices": 155,
+        "occurrences": 34
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "配電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 154,
+        "items": 77,
+        "targets": 98,
+        "choices": 490,
+        "occurrences": 91
+      }
+    },
+    {
+      "subject": "law",
+      "topic": "電気施設管理",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 173,
+        "items": 64,
+        "targets": 114,
+        "choices": 570,
+        "occurrences": 76
+      },
+      "attached_name": "法規_電気施設管理_構造化原典データ_v3.json",
+      "manifest_name": "法規_電気施設管理_構造化原典データ_v3.json",
+      "input_sha256": "ab27b3bbb06b18e1231748f7b7d7bed4fa004767261d46609b2916aefb1cbdae",
+      "checks": {
+        "items_with_five_layers": 64,
+        "items_with_10_authoring_fields": 64,
+        "B_items": 50,
+        "single_target_b_items": 0,
+        "primary_occurrences": 64,
+        "additional_occurrences": 12,
+        "items_with_version_tracking": 64,
+        "unverified_official": 64,
+        "external_amendment_candidates": 0,
+        "unconfirmed_entries": 14,
+        "choices_in_source": 570,
+        "numeric_targets": 89,
+        "numeric_without_unique_reported_scalar": 7,
+        "A_items": 14,
+        "knowledge_targets": 25,
+        "string_truth_options": 125,
+        "string_truth_targets": 25
+      }
+    },
+    {
+      "subject": "law",
+      "topic": "技術基準・解釈系",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 246,
+        "items": 115,
+        "targets": 118,
+        "choices": 590,
+        "occurrences": 140
+      },
+      "attached_name": "法規_技術基準_解釈系_構造化原典データ_v3.json",
+      "manifest_name": "法規_技術基準・解釈系_構造化原典データ_v3.json",
+      "input_sha256": "75c7d683c6639b9e96cd008ec1dbb6786cc9fe49b917b37c62075de51ad3f4f2",
+      "checks": {
+        "items_with_five_layers": 115,
+        "items_with_10_authoring_fields": 115,
+        "A_items": 112,
+        "single_target_b_items": 0,
+        "primary_occurrences": 115,
+        "additional_occurrences": 25,
+        "items_with_version_tracking": 115,
+        "unverified_official": 100,
+        "external_amendment_candidates": 15,
+        "unconfirmed_entries": 37,
+        "choices_in_source": 590,
+        "knowledge_targets": 111,
+        "string_truth_options": 0,
+        "string_truth_targets": 0,
+        "officially_verified_partial": 15,
+        "numeric_targets": 7,
+        "numeric_without_unique_reported_scalar": 5,
+        "B_items": 3
+      }
+    },
+    {
+      "subject": "law",
+      "topic": "B問題",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 31,
+        "items": 27,
+        "targets": 44,
+        "choices": 220,
+        "occurrences": 27
+      },
+      "attached_name": "法規_B問題_構造化原典データ_v3.json",
+      "manifest_name": "法規_B問題_構造化原典データ_v3.json",
+      "input_sha256": "31cd5f78c620a840f63f430f4fe3f5adf30b1bb4aba03d3795d4d3f5bf3d911d",
+      "checks": {
+        "items_with_five_layers": 27,
+        "items_with_10_authoring_fields": 27,
+        "B_items": 27,
+        "single_target_b_items": 10,
+        "primary_occurrences": 27,
+        "additional_occurrences": 0,
+        "items_with_version_tracking": 27,
+        "unverified_official": 27,
+        "external_amendment_candidates": 1,
+        "unconfirmed_entries": 60,
+        "choices_in_source": 220,
+        "numeric_targets": 43,
+        "numeric_without_unique_reported_scalar": 1,
+        "different_source_options": 1,
+        "knowledge_targets": 1,
+        "string_truth_options": 0,
+        "string_truth_targets": 0
+      }
+    },
+    {
+      "subject": "law",
+      "topic": "法令系",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 96,
+        "items": 47,
+        "targets": 47,
+        "choices": 235,
+        "occurrences": 57
+      },
+      "attached_name": "法規_法令系_構造化原典データ_v3.json",
+      "manifest_name": "法規_法令系_構造化原典データ_v3.json",
+      "input_sha256": "acaa9f6da20298d724010f87b4d2e6dfa6199f02a9c13c1685f722c7891da2c1",
+      "checks": {
+        "items_with_five_layers": 47,
+        "items_with_10_authoring_fields": 47,
+        "A_items": 47,
+        "single_target_b_items": 0,
+        "primary_occurrences": 47,
+        "additional_occurrences": 10,
+        "items_with_version_tracking": 47,
+        "unverified_official": 33,
+        "external_amendment_candidates": 14,
+        "unconfirmed_entries": 71,
+        "choices_in_source": 235,
+        "knowledge_targets": 47,
+        "string_truth_options": 0,
+        "string_truth_targets": 0,
+        "officially_verified_partial": 14,
+        "different_source_options": 1
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "水力発電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 86,
+        "items": 44,
+        "targets": 51,
+        "choices": 255,
+        "occurrences": 50
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "変電設備",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 134,
+        "items": 67,
+        "targets": 76,
+        "choices": 380,
+        "occurrences": 82
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "原子力発電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 56,
+        "items": 29,
+        "targets": 29,
+        "choices": 145,
+        "occurrences": 33
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "汽力発電",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 146,
+        "items": 73,
+        "targets": 92,
+        "choices": 460,
+        "occurrences": 82
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "新エネルギー",
+      "counts": {
+        "documents": 1,
+        "pages_reported": 44,
+        "items": 22,
+        "targets": 22,
+        "choices": 110,
+        "occurrences": 26
+      }
+    }
+  ],
+  "law_input_manifest_sha256": "253116bcda5accb084c703b3ff500f194a8cb121c1c3eeb19468db4b7edf70cc",
+  "law_audit": {
+    "items_with_five_layers": 253,
+    "items_with_10_authoring_fields": 253,
+    "B_items": 80,
+    "single_target_b_items": 10,
+    "primary_occurrences": 253,
+    "additional_occurrences": 47,
+    "items_with_version_tracking": 253,
+    "unverified_official": 224,
+    "external_amendment_candidates": 30,
+    "unconfirmed_entries": 182,
+    "choices_in_source": 1615,
+    "numeric_targets": 139,
+    "numeric_without_unique_reported_scalar": 13,
+    "A_items": 173,
+    "knowledge_targets": 184,
+    "string_truth_options": 125,
+    "string_truth_targets": 25,
+    "officially_verified_partial": 29,
+    "different_source_options": 2
+  },
+  "duplicate_occurrence_candidates": {
+    "H26-A10": [
+      "LAW-GIJUTSU-082",
+      "LAW-SHISETSU-040"
+    ]
+  },
+  "law_states": {
+    "ingested": 253,
+    "structure_verified": 253,
+    "held": 253,
+    "with_blocking_findings": 253,
+    "specialist_verified": 0,
+    "official_verified": 0,
+    "production_eligible": 0
+  },
+  "external_code_static_audit": {
+    "scripts_parsed": 323,
+    "choices": 4,
+    "eval_choices": 1
+  },
+  "code_table_comparisons": {
+    "matched": 5
+  },
+  "law_format_counts": {
+    "combination": 11,
+    "fill_blank": 125,
+    "false": 29,
+    "true": 17,
+    "diagram_selection": 2
+  },
+  "law_numeric_formats": {
+    "scalar": 126,
+    "expression": 1,
+    "multiple_values": 11,
+    "combination": 1
+  },
+  "law_direct_application_not_applicable": 38,
+  "normalized_prior_documents_unchanged": 18,
+  "prior_database_items_unchanged": 929,
+  "official_queue_entries": 1391,
+  "official_exam_and_law_access": "proxy_http_403",
+  "sqlite_integrity": "ok",
+  "sqlite_foreign_key_violations": 0
+}

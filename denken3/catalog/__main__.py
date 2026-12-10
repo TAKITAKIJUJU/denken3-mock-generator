@@ -35,11 +35,13 @@ def main():
     schema = actions.add_parser("schema")
     schema.add_argument("--output", type=Path)
     validate = actions.add_parser("validate")
+    validate.add_argument("--law-manifest", type=Path)
     validate.add_argument("inputs", nargs="+", type=Path)
     ingest = actions.add_parser("import")
     ingest.add_argument("--db", required=True, type=Path)
     ingest.add_argument("--pdf", type=Path, help="optional original PDF for exactly one input")
     ingest.add_argument("--export-dir", type=Path)
+    ingest.add_argument("--law-manifest", type=Path)
     ingest.add_argument("inputs", nargs="+", type=Path)
     for cmd in ("stats", "search", "show"):
         sub = actions.add_parser(cmd)
@@ -63,6 +65,14 @@ def main():
         elif args.action in ("import", "validate"):
             if getattr(args, "pdf", None) and len(args.inputs) != 1:
                 parser.error("--pdf requires exactly one input")
+            verified_inputs = None
+            if args.law_manifest:
+                from .law_v3 import verify_law_manifest
+
+                verified_inputs = {path.name: path.read_bytes() for path in args.inputs}
+                if len(verified_inputs) != len(args.inputs):
+                    raise ValueError("duplicate filenames in law import")
+                verify_law_manifest(strict_loads(args.law_manifest.read_bytes()), verified_inputs)
             catalog = None
             if args.action == "import":
                 args.db.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +81,7 @@ def main():
             failed = False
             for path in args.inputs:
                 try:
-                    data = path.read_bytes()
+                    data = verified_inputs[path.name] if verified_inputs is not None else path.read_bytes()
                     if catalog is None:
                         doc = load_document(strict_loads(data))
                         results.append({"file": path.name, "topic": doc.topic, "structure_valid": True,
@@ -83,6 +93,8 @@ def main():
                             export_name = f"{record['document']}.json"
                             write_json(args.export_dir / export_name, doc.model_dump(mode="json"))
                         results.append({"file": path.name, **record})
+                    if verified_inputs is not None:
+                        results[-1]["law_manifest_verified"] = True
                 except (OSError, ValueError, TypeError, AttributeError, KeyError, sqlite3.Error) as exc:
                     # Keep excerpts and raw validation values out of CLI logs.
                     results.append({"file": path.name, "result": "failed", "error_class": type(exc).__name__,

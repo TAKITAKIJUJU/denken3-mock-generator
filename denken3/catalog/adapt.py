@@ -306,11 +306,16 @@ def load_document(raw):
         ):
             raise ValueError("legacy power choice truth may represent answer matching; reimport the original v3 extract")
         return doc
-    if ("metadata" not in raw and SUBJECTS.get(raw.get("subject")) == "power"
-            and str(raw.get("schema_version")).split(".")[0] == "3"):
-        from .power_v3 import load_power_v3
+    if "metadata" not in raw and str(raw.get("schema_version")).split(".")[0] == "3":
+        subject = SUBJECTS.get(raw.get("subject"))
+        if subject == "law":
+            from .law_v3 import load_law_v3
 
-        return load_power_v3(raw)
+            return load_law_v3(raw)
+        if subject == "power":
+            from .power_v3 import load_power_v3
+
+            return load_power_v3(raw)
     meta = raw["metadata"]
     version = str(meta["schema_version"]).split(".")[0]
     if version not in {"2", "3"}:

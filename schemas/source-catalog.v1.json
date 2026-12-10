@@ -180,6 +180,10 @@
             }
           ],
           "default": null
+        },
+        "reported_numeric_value": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
         }
       },
       "required": [
@@ -219,6 +223,19 @@
         "references": {
           "$ref": "#/$defs/JsonValue",
           "default": null
+        },
+        "reported_statement_truth": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unverified truth claim recorded in the source extraction",
+          "title": "Reported Statement Truth"
         }
       },
       "title": "ChoiceKnowledgeEvidence",
@@ -374,6 +391,7 @@
             "statement_selection",
             "fill_blank",
             "combination",
+            "diagram_selection",
             "undetermined"
           ],
           "title": "Format",
@@ -529,6 +547,51 @@
           },
           "title": "Bases",
           "type": "array"
+        },
+        "official_exam_cutoff": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Official Exam Cutoff"
+        },
+        "reported_versions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportedLawVersions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "non_applicability_reason": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Non Applicability Reason"
+        },
+        "domain_metadata": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Domain Metadata",
+          "type": "object"
         }
       },
       "title": "LawFields",
@@ -861,6 +924,88 @@
       "title": "Relationship",
       "type": "object"
     },
+    "ReportedLawVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "citations": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Citations",
+          "type": "array"
+        },
+        "reference_date_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reference Date Text"
+        },
+        "verification_status": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Verification Status",
+          "type": "string"
+        },
+        "standards": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "answer_and_basis": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "official_sources": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Official Sources",
+          "type": "array"
+        },
+        "exam_year": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "required": [
+        "citations",
+        "reference_date_text",
+        "verification_status"
+      ],
+      "title": "ReportedLawVersion",
+      "type": "object"
+    },
+    "ReportedLawVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "as_examined": {
+          "$ref": "#/$defs/ReportedLawVersion"
+        },
+        "current": {
+          "$ref": "#/$defs/ReportedLawVersion"
+        },
+        "amendment_history": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Amendment History",
+          "type": "object"
+        }
+      },
+      "required": [
+        "as_examined",
+        "current",
+        "amendment_history"
+      ],
+      "title": "ReportedLawVersions",
+      "type": "object"
+    },
     "Source": {
       "additionalProperties": false,
       "properties": {
@@ -921,7 +1066,7 @@
           "type": "string"
         },
         "prompt": {
-          "maxLength": 1024,
+          "maxLength": 10000,
           "minLength": 1,
           "title": "Prompt",
           "type": "string"
@@ -1002,6 +1147,25 @@
             }
           ],
           "default": null
+        },
+        "numeric_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "scalar",
+                "multiple_values",
+                "combination",
+                "expression",
+                "unresolved"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Numeric Format"
         }
       },
       "required": [
