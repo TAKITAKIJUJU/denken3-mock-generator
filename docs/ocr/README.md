@@ -94,3 +94,5 @@ unshare --user --map-root-user --net env OMP_THREAD_LIMIT=2 HF_HUB_OFFLINE=1 \
 - [鮮明版の実行ログ](smoke-clean.log)・[劣化版の実行ログ](smoke-degraded.log)
 - [PyPI照会](pypi-advisories.log)・[GitHub Advisory照会](github-advisories.log)
 - [既存82件の回帰ログ](phase0-regression.log)
+
+実資料の検証結果と次回手順は [画像型PDFの実資料パイロット](real-pilot.md) に記録した。

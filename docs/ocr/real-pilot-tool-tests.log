@@ -1,0 +1,9 @@
+test_diagonal_and_rectangular_wires_detected (test_real_pilot.RealPilotTest.test_diagonal_and_rectangular_wires_detected) ... ok
+test_formula_scope_and_complex_symbol (test_real_pilot.RealPilotTest.test_formula_scope_and_complex_symbol) ... ok
+test_one_figure_never_matched_twice (test_real_pilot.RealPilotTest.test_one_figure_never_matched_twice) ... ok
+test_utf8_reference_comparison (test_real_pilot.RealPilotTest.test_utf8_reference_comparison) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.024s
+
+OK
