@@ -3,12 +3,15 @@
 from decimal import Decimal, ROUND_HALF_UP
 from fractions import Fraction
 from itertools import combinations
+from typing import get_args
 
 from pint import UnitRegistry
 
+from .models import Unit
+
 UNITS = UnitRegistry(non_int_type=Decimal)
 SCALES = {unit: UNITS.Quantity(Decimal(1), unit).to_base_units()
-          for unit in ("A", "mA", "W", "mW", "ohm", "Hz")}
+          for unit in get_args(Unit)}
 
 
 def normalized(value, unit, base):
@@ -32,7 +35,8 @@ def shown_number(choice, places):
 
 def choice_label(choice, places, *, numeric):
     if numeric:
-        return f"{shown_number(choice, places)} {choice.unit}"
+        unit = {"uJ": "μJ", "turn": "回"}.get(choice.unit, choice.unit)
+        return f"{shown_number(choice, places)} {unit}"
     if choice.choice_format() != "text":
         raise ValueError("expected a text choice")
     return choice.text

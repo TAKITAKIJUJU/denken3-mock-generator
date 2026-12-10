@@ -11,6 +11,7 @@ from ..audit import audit_key
 from ..exam import ROOT
 from ..job import file_digest
 from ..models import FixedRules, digest
+from ..theory.generate import IMPLEMENTATIONS, registered_question, signature_for
 from .logic import Bindings, Not, prove
 from .models import (Artifact, Atom, Candidate, CausalRule, Certification, Evidence, LegalVersion,
                      LegalContext, NormRule, ProblemReview, Recipe, Ref, Review)
@@ -19,9 +20,11 @@ from .store import ANCESTORS, KnowledgeStore
 ARTIFACTS = {
     "exam-html": ("template", ("templates/exam.html.j2", "templates/blind.html.j2", "denken3/exam.py")),
     "quality-gates": ("verifier", ("denken3/verify.py", "denken3/circuits.py", "denken3/choices.py",
-                                    "denken3/models.py", "denken3/audit.py", "requirements.lock")),
+                                    "denken3/models.py", "denken3/audit.py", "denken3/theory/generate.py",
+                                    "denken3/theory/numeric.py", "denken3/theory/concepts.py", "requirements.lock")),
     "logic-verifier": ("verifier", ("denken3/knowledge/logic.py", "denken3/knowledge/models.py",
-                                     "denken3/knowledge/workflow.py", "requirements.lock")),
+                                     "denken3/knowledge/workflow.py", "denken3/theory/concepts.py",
+                                     "requirements.lock")),
 }
 RECIPE_SIGNATURES = {"rl-loop": {"v": "V", "r": "ohm", "l": "H", "f": "Hz"},
                      "series-parallel": {"v": "V", "r": "ohm", "p": "ohm", "q": "ohm", "s": "ohm"}}
@@ -33,8 +36,12 @@ def artifact(implementation):
                     sha256=digest({name: file_digest(ROOT / name) for name in files}))
 
 
-def recipe_sha256():
-    return file_digest(Path(recipes.__file__))
+def recipe_sha256(implementation=None):
+    recipe_code = file_digest(Path(recipes.__file__))
+    if implementation not in IMPLEMENTATIONS:
+        return recipe_code
+    files = ("generate.py", "numeric.py", "concepts.py")
+    return digest([recipe_code, {name: file_digest(ROOT / "denken3" / "theory" / name) for name in files}])
 
 
 def check_artifact(payload):
@@ -43,8 +50,10 @@ def check_artifact(payload):
 
 
 def check_recipe(payload):
-    if (payload.implementation_sha256 != recipe_sha256() or
-            payload.signature.numbers != RECIPE_SIGNATURES[payload.implementation] or payload.signature.booleans):
+    expected = (signature_for(payload.implementation) if payload.implementation in IMPLEMENTATIONS
+                else RECIPE_SIGNATURES[payload.implementation])
+    if (payload.implementation_sha256 != recipe_sha256(payload.implementation) or
+            payload.signature.numbers != expected or payload.signature.booleans):
         raise ValueError("registered recipe does not match the installed implementation and input signature")
 
 
@@ -205,7 +214,9 @@ class Registry(KnowledgeStore):
                 legal = self._payload(self._row(db, atom.rule.legal)) if isinstance(atom.rule, NormRule) else None
                 atoms.append((candidate, atom, self._applicable_legal(legal, legal_context), row["status"]))
 
-        item = recipes.build_numeric(definition.implementation, seed)
+        item = registered_question(definition.implementation, seed)
+        if definition.implementation in IMPLEMENTATIONS:
+            item = item.model_copy(update={"revision": ref.revision})
         bindings = Bindings(numbers=item.parameters)
         recipe_checks = _scope(definition.signature, definition.input_constraints, definition.forbidden, bindings)
         knowledge_checks = [{"ref": atom_ref.model_dump(), "knowledge_status": status,
@@ -277,19 +288,21 @@ class Registry(KnowledgeStore):
                     check_recipe(value)
             if isinstance(payload, Candidate):
                 self._validate_chain(db, ref, date.today(), payload.legal_context)
-                self._check_problem_review(db, payload, review)
+                self._check_problem_review(db, ref, payload, review)
             self._transition(db, ref, row, transitions[row["kind"]], "independent review recorded",
                              review.model_dump(mode="json"))
 
 
-    def _check_problem_review(self, db, candidate, review):
+    def _check_problem_review(self, db, ref, candidate, review):
         if not isinstance(review, ProblemReview):
             raise ValueError("problem approval requires a bound independent specialist answer")
         response = review.independent_answer
         if response.question != candidate.input_sha256 or response.audit_input_hash != candidate.audit_input_sha256:
             raise ValueError("specialist answer is bound to a different problem")
         recipe = self._payload(self._active(db, candidate.recipe, kind="recipe"))
-        item = recipes.build_numeric(recipe.implementation, candidate.seed)
+        item = registered_question(recipe.implementation, candidate.seed)
+        if recipe.implementation in IMPLEMENTATIONS:
+            item = item.model_copy(update={"revision": ref.revision})
         if digest(item.model_dump(mode="json")) != candidate.input_sha256:
             raise ValueError("regenerated problem differs from locally verified input")
         expected = [next(index for index, choice in enumerate(part.choices, 1) if choice.id == part.answer)

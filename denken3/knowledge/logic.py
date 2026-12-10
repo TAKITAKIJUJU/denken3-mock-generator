@@ -10,7 +10,7 @@ import z3
 
 from ..models import ID, Model, Number
 
-Unit = Literal["1", "V", "A", "mA", "ohm", "H", "Hz", "W", "mW"]
+Unit = Literal["1", "V", "A", "mA", "ohm", "H", "Hz", "W", "mW", "uF", "kOhm", "mWb", "ms", "cm", "m2", "pF", "pF-per-m", "T"]
 
 
 class Truth(StrEnum):

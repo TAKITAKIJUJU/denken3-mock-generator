@@ -45,3 +45,6 @@ Wave 0の実装・受入結果とWave 1の再開要件は [Wave 0 知識基盤](
 - Wave 2はRapidFuzz・文字n-gramを軽量基準にし、SudachiPyと辞書、scikit-learnの精度・コストを比較。有効な端子・極性ラベルを使う同型検査を試す。DeepDiffは変更の説明候補。
 - Wave 3はOR-Tools CP-SATとSciPy milpで同一バンク・B親子・排他・不足・時間切れを比較する。編成の外部検算、再現性、CPU/RAM、診断性を採用条件とする。
 - Androidで数式に実害が出た場合はローカルKaTeXのライセンス、オフライン同梱、表示、サイズを比較。Lcapyは必要な回路と修正情報を一次情報で確認後に評価する。Matplotlib等は用途があるWaveに限る。グラフDB、汎用AQG、大規模ローカルモデル、一般集団IRTは現時点の導入対象外。
+
+理論向けWave 1・2の実装、初回固定候補、独立監査の再開地点は
+[理論作問と固定候補の検証記録](wave-1-2-theory.md) を参照する。

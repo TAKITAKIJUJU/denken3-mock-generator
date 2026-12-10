@@ -221,7 +221,7 @@ class Artifact(Contract):
 
 class Recipe(Contract):
     kind: Literal["recipe"] = "recipe"
-    implementation: Literal["rl-loop", "series-parallel"]
+    implementation: ID
     implementation_sha256: Sha
     author: Nonblank
     scope: Text
@@ -234,7 +234,9 @@ class Recipe(Contract):
 
     @model_validator(mode="after")
     def scoped(self):
-        if self.implementation not in CATALOG:
+        from ..theory.generate import IMPLEMENTATIONS
+
+        if self.implementation not in CATALOG and self.implementation not in IMPLEMENTATIONS:
             raise ValueError("unregistered recipe implementation")
         validate_expressions(self.signature, [*self.input_constraints, *self.forbidden])
         return self

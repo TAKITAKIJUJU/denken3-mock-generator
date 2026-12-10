@@ -186,7 +186,7 @@ SVG = "http://www.w3.org/2000/svg"
 MATH = "http://www.w3.org/1998/Math/MathML"
 TAGS = {
     SVG: {"svg", "g", "path", "circle", "text", "tspan", "polygon", "polyline", "line", "rect"},
-    MATH: {"math", "mrow", "mi", "mn", "mo", "mfrac", "msqrt", "msup", "msub", "mtext"},
+    MATH: {"math", "mrow", "mi", "mn", "mo", "mfrac", "msqrt", "msup", "msub", "msubsup", "mtext"},
 }
 ATTRIBUTES = {
     SVG: {"width", "height", "viewBox", "d", "x", "y", "cx", "cy", "r", "points",
@@ -209,6 +209,8 @@ def validate_markup(markup, namespace, root_tag):
         if kind not in TAGS[namespace]:
             raise ValueError(f"unsupported element: {element.tag}")
         for key, value in element.attrib.items():
+            if namespace == MATH and kind == "mo" and key == "form" and value in ("prefix", "infix", "postfix"):
+                continue
             if key not in ATTRIBUTES[namespace] or "url" in value.lower() or "\\" in value:
                 raise ValueError(f"unsupported attribute: {key}")
     return root

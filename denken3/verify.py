@@ -7,6 +7,7 @@ from xml.etree.ElementTree import ParseError
 from .choices import choice_label, normalized, numeric_issue, shown_number
 from .circuits import SVG, UnsupportedCircuit, diagram, solve, validate_markup
 from .models import Item, Verification, hashes
+from .theory.generate import CONCEPTS, KNOWLEDGE_B, NUMERIC, VERSION as THEORY_VERSION, verify_presentation
 from .recipes import CATALOG, VERSION, circuit_for, decimal_string, prompt_for, recipe_inputs, stem_for
 
 CHECKER_VERSION = "3"
@@ -29,7 +30,12 @@ def verify(item, rules, *, supplied_svg=None):
         issue("E_LAW_REF_UNEXPECTED", "law_refs", "Only law items can claim legal references.")
     if item.source_refs:
         issue("E_SOURCE_UNVERIFIED", "source_refs", "The prototype accepts original fixtures only.", "hold")
-    if item.kind == "numeric":
+    theory = item.recipe_version == THEORY_VERSION or item.recipe in NUMERIC or item.recipe in (*CONCEPTS, KNOWLEDGE_B)
+    if theory:
+        svg, independent = verify_presentation(item, issue, supplied_svg)
+        if any(d["severity"] == "error" for d in diagnostics):
+            independent = "fail"
+    elif item.kind == "numeric":
         if item.circuit is None:
             issue("E_SCHEMA_INVALID", "circuit", "Numeric items require a circuit.")
         else:
@@ -140,7 +146,8 @@ def verify(item, rules, *, supplied_svg=None):
     verification = [
         Verification(checker="independent-solver", version=CHECKER_VERSION,
                      inputs={"problem_core": original, "figure": current["figure"]},
-                     status=independent, evidence="MNA for numeric items; qualitative items require expert review."),
+                     status=independent, evidence=("Independent physical equation or full-option SMT check." if theory else
+                                                   "MNA for numeric items; qualitative items require expert review.")),
         Verification(checker="expert-audit", version=CHECKER_VERSION,
                      inputs={k: current[k] for k in ("problem_core", "figure")},
                      status="not_run", evidence="No external expert/blind assessment has been imported."),
@@ -155,8 +162,9 @@ def verify(item, rules, *, supplied_svg=None):
     status = "rejected" if "error" in severities else "hold" if "hold" in severities else "audit_pending"
     return dict(status=status, revision=item.revision, checker_version=CHECKER_VERSION, hashes=current,
                 diagnostics=diagnostics, figure=svg, solution_figure=solution_svg,
-                verification=[v.model_dump() for v in verification], difficulty={"status": "proxy", "steps": {
-                    "current": 2, "power": 3} if item.kind == "numeric" else None})
+                verification=[v.model_dump() for v in verification], difficulty={"status": "proxy", "steps": (
+                    {part.id: 2 + int(bool(part.depends_on)) for part in item.parts} if theory else
+                    {"current": 2, "power": 3} if item.kind == "numeric" else None)})
 
 
 def require_current_result(item, rules, result):

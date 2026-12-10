@@ -14,6 +14,7 @@ from .choices import choice_label
 from .circuits import MATH, SVG, validate_markup
 from .models import FixedRules, digest
 from .verify import CHECKER_VERSION, require_current_result
+from .theory.generate import VERSION as THEORY_VERSION, formula as theory_formula
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = Environment(loader=FileSystemLoader(ROOT / "templates"), undefined=StrictUndefined,
@@ -59,7 +60,7 @@ def explanation(entry, part):
     math = ""
     if entry.item.kind == "numeric":
         recipe = entry.item.recipe
-        formula = (r"P=I^{2}R" if part.metric == "power"
+        formula = theory_formula(entry.item, part) or (r"P=I^{2}R" if part.metric == "power"
                    else (r"I=\frac{V}{\sqrt{R^{2}+(2\pi f L)^{2}}}" if recipe == "rl-loop"
                          else r"I=\frac{V}{R_{\mathrm{total}}}"))
         math = trusted(convert(formula), MATH, "math")
@@ -83,10 +84,17 @@ def check_fixed(rules, entries):
 
 
 def build(rules, entries):
+    """The legacy technical fixture path has no release authority."""
+    if any(entry.item.recipe_version == THEORY_VERSION for entry in entries.values()):
+        raise ValueError("Theory candidates require the blind-review or signed release entry point")
+    return _build(rules, entries, purpose="technical-only")
+
+
+def _build(rules, entries, *, purpose):
     rules = FixedRules.model_validate(rules).model_dump()
     order = check_fixed(rules, entries)
     locked = {
-        "rules": rules, "purpose": "technical-only", "checker_version": CHECKER_VERSION,
+        "rules": rules, "purpose": purpose, "checker_version": CHECKER_VERSION,
         "items": [
             {"id": i, "revision": entries[i].item.revision, "hashes": require_current_result(entries[i].item, rules, entries[i].result),
              "choice_order": [[c.id for c in p.choices] for p in entries[i].item.parts]}
@@ -114,12 +122,20 @@ def build(rules, entries):
     html = ENV.get_template("exam.html.j2").render(
         title=rules["title"], questions=public, solutions=solutions, payload=payload,
     )
-    blind = ENV.get_template("blind.html.j2").render(questions=[
-        {"number": f"Q{n}", "hash": audit_key(entries[item["id"]].result["hashes"]),
-         **{k: item[k] for k in ("stem", "figure", "parts")}}
-        for n, item in enumerate(public, 1)
-    ])
-    return locked, html, blind
+    return locked, html, blind_review(rules, entries)
+
+
+def blind_review(rules, entries):
+    rules = FixedRules.model_validate(rules).model_dump()
+    order = check_fixed(rules, entries)
+    questions = []
+    for number, identifier in enumerate(order, 1):
+        entry = entries[identifier]
+        require_current_result(entry.item, rules, entry.result)
+        projection = public_item(entry)
+        questions.append({"number": f"Q{number}", "hash": audit_key(entry.result["hashes"]),
+                          **{name: projection[name] for name in ("stem", "figure", "parts")}})
+    return ENV.get_template("blind.html.j2").render(questions=questions)
 
 
 def require_random_availability(approved_count, required_count):
