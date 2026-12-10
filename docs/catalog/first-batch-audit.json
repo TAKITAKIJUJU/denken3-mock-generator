@@ -1,0 +1,209 @@
+{
+  "expected_all": {
+    "documents": 9,
+    "pages_reported": 1014,
+    "items": 476,
+    "targets": 569,
+    "choices": 2845,
+    "occurrences": 562
+  },
+  "observed_inputs": {
+    "電気計測": {
+      "input_sha256": "00bffc342aa38a19e20c4224871ee3490c31c46c7003a33675e8813e74d47aee",
+      "counts": {
+        "items": 51,
+        "targets": 72,
+        "choices": 360,
+        "occurrences": 55,
+        "pages_reported": 115
+      }
+    },
+    "電子回路": {
+      "input_sha256": "72e020d85b7665d2bacfc9cda56c7541d24f203399663cbf90adad9fc45a4872",
+      "counts": {
+        "items": 58,
+        "targets": 83,
+        "choices": 415,
+        "occurrences": 64,
+        "pages_reported": 155
+      }
+    },
+    "電子理論": {
+      "input_sha256": "135c63238e65b68df234d6688b50b966f8ab395a4c438b9a8de71ff14b84c536",
+      "counts": {
+        "items": 46,
+        "targets": 46,
+        "choices": 230,
+        "occurrences": 57,
+        "pages_reported": 97
+      }
+    },
+    "過渡現象": {
+      "input_sha256": "0b44b957fecf67180ef6871c068726d14fbdb321373fa2d423d58ba1ca2522fe",
+      "counts": {
+        "items": 19,
+        "targets": 20,
+        "choices": 100,
+        "occurrences": 20,
+        "pages_reported": 38
+      }
+    },
+    "単相交流": {
+      "input_sha256": "70a92cf3253dcb1a8395ace2bddbd05649bbb2f7bb51525a2033d1133f4f1822",
+      "counts": {
+        "items": 72,
+        "targets": 78,
+        "choices": 390,
+        "occurrences": 85,
+        "pages_reported": 141
+      }
+    }
+  },
+  "observed_totals": {
+    "documents": 5,
+    "items": 246,
+    "targets": 299,
+    "choices": 1495,
+    "occurrences": 281,
+    "pages_reported": 546
+  },
+  "catalog": [
+    {
+      "subject": "theory",
+      "topic": "単相交流",
+      "filename": "理論 単相交流.pdf",
+      "pages_reported": 141,
+      "pdf_hash_verified": false,
+      "items": 72,
+      "ingested": 72,
+      "structure_verified": 72,
+      "held": 72,
+      "with_blocking_findings": 18,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 78,
+      "choices": 390,
+      "occurrences": 85,
+      "findings": {
+        "literal_choice_in_external_code": 17,
+        "multiple_candidate_answers": 1,
+        "printed_answer_unavailable": 1
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "過渡現象",
+      "filename": "理論 過渡現象.pdf",
+      "pages_reported": 38,
+      "pdf_hash_verified": false,
+      "items": 19,
+      "ingested": 19,
+      "structure_verified": 19,
+      "held": 19,
+      "with_blocking_findings": 17,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 20,
+      "choices": 100,
+      "occurrences": 20,
+      "findings": {
+        "literal_choice_in_external_code": 18
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子回路",
+      "filename": "理論 電子回路.pdf",
+      "pages_reported": 155,
+      "pdf_hash_verified": false,
+      "items": 58,
+      "ingested": 58,
+      "structure_verified": 58,
+      "held": 58,
+      "with_blocking_findings": 39,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 83,
+      "choices": 415,
+      "occurrences": 64,
+      "findings": {
+        "literal_choice_in_external_code": 48,
+        "occurrence_category_disagrees": 1,
+        "occurrence_fields_normalized": 42,
+        "occurrence_year_basis_ambiguous": 3
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電子理論",
+      "filename": "理論 電子理論.pdf",
+      "pages_reported": 97,
+      "pdf_hash_verified": false,
+      "items": 46,
+      "ingested": 46,
+      "structure_verified": 46,
+      "held": 46,
+      "with_blocking_findings": 18,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 46,
+      "choices": 230,
+      "occurrences": 57,
+      "findings": {
+        "literal_choice_in_external_code": 15,
+        "occurrence_fields_normalized": 9,
+        "occurrence_year_basis_ambiguous": 6
+      }
+    },
+    {
+      "subject": "theory",
+      "topic": "電気計測",
+      "filename": "理論 電気計測.pdf",
+      "pages_reported": 115,
+      "pdf_hash_verified": false,
+      "items": 51,
+      "ingested": 51,
+      "structure_verified": 51,
+      "held": 51,
+      "with_blocking_findings": 10,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 72,
+      "choices": 360,
+      "occurrences": 55,
+      "findings": {
+        "literal_choice_in_external_code": 10
+      }
+    }
+  ],
+  "findings": {
+    "literal_choice_in_external_code": 108,
+    "multiple_candidate_answers": 1,
+    "printed_answer_unavailable": 1,
+    "occurrence_category_disagrees": 1,
+    "occurrence_fields_normalized": 51,
+    "occurrence_year_basis_ambiguous": 9
+  },
+  "typed_circuit_records": {
+    "additional": 31,
+    "equivalent": 38,
+    "original": 154
+  },
+  "unresolved_direct_references": 0,
+  "official_queue_distinct_codes": 281,
+  "production_eligible": 0,
+  "missing": [
+    "静電気 v3",
+    "電磁気 v3",
+    "直流回路 v3",
+    "三相交流 v2"
+  ],
+  "sqlite_integrity": "ok",
+  "foreign_key_violations": 0,
+  "repeat_imports_added": 0
+}

@@ -43,3 +43,8 @@ bash setup-phase0.sh
 
 合成スキャンで検証した隔離環境の選定理由、セットアップ、実測結果を
 [OCR環境の記録](docs/ocr/README.md)にまとめています。
+
+## 分野別原典カタログ
+
+理論・電力・法規の共通構造、検証、取込、再開手順は [原典カタログ](docs/catalog/README.md) を参照。
+Gemini Neon Task の分野別抽出には [抽出仕様](docs/catalog/gemini-extraction.md) を使用する。

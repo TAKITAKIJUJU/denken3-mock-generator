@@ -1,0 +1,949 @@
+{
+  "$defs": {
+    "Analysis": {
+      "additionalProperties": false,
+      "properties": {
+        "themes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Themes",
+          "type": "array"
+        },
+        "prerequisite_knowledge": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Prerequisite Knowledge",
+          "type": "array"
+        },
+        "structural_features": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Structural Features",
+          "type": "array"
+        },
+        "original_question_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AuthoringAnalysis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "extensions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Extensions",
+          "type": "object"
+        }
+      },
+      "title": "Analysis",
+      "type": "object"
+    },
+    "AuthoringAnalysis": {
+      "additionalProperties": false,
+      "properties": {
+        "core_knowledge_tested": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "required_thought_process": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "validity_conditions_and_constraints": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "modifiable_parameters": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "physical_constraints_on_modification": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "typical_error_causes": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "non_numerical_transformations": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "reverse_problem_conversion": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "topology_change_precautions": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "structural_similarity_to_other_problems": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        }
+      },
+      "title": "AuthoringAnalysis",
+      "type": "object"
+    },
+    "Choice": {
+      "additionalProperties": false,
+      "properties": {
+        "number": {
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "text": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "rationale": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rationale"
+        },
+        "truth": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Truth"
+        }
+      },
+      "required": [
+        "number",
+        "text"
+      ],
+      "title": "Choice",
+      "type": "object"
+    },
+    "Circuit": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "enum": [
+            "original",
+            "equivalent",
+            "additional"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "nodes": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/NodeReference"
+          },
+          "title": "References",
+          "type": "array"
+        },
+        "evidence": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Evidence",
+          "type": "object"
+        }
+      },
+      "required": [
+        "role",
+        "name",
+        "nodes",
+        "references",
+        "evidence"
+      ],
+      "title": "Circuit",
+      "type": "object"
+    },
+    "Condition": {
+      "additionalProperties": false,
+      "properties": {
+        "symbol": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Symbol",
+          "type": "string"
+        },
+        "meaning": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Meaning"
+        },
+        "value": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "exact_expression": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exact Expression"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "title": "Condition",
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "detail": {
+          "default": "",
+          "title": "Detail",
+          "type": "string"
+        },
+        "blocking": {
+          "default": true,
+          "title": "Blocking",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "path"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "LawBasis": {
+      "additionalProperties": false,
+      "properties": {
+        "temporal_role": {
+          "enum": [
+            "as_examined",
+            "current"
+          ],
+          "title": "Temporal Role",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "article": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Article",
+          "type": "string"
+        },
+        "effective_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective On"
+        },
+        "applicable_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Applicable On"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Url"
+        },
+        "requirements": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "exceptions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Exceptions",
+          "type": "array"
+        },
+        "amendment_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amendment Ref"
+        }
+      },
+      "required": [
+        "temporal_role",
+        "title",
+        "article"
+      ],
+      "title": "LawBasis",
+      "type": "object"
+    },
+    "LawFields": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "law",
+          "default": "law",
+          "title": "Kind",
+          "type": "string"
+        },
+        "bases": {
+          "items": {
+            "$ref": "#/$defs/LawBasis"
+          },
+          "title": "Bases",
+          "type": "array"
+        }
+      },
+      "title": "LawFields",
+      "type": "object"
+    },
+    "NodeReference": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "reported_node": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Reported Node",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reported_node"
+      ],
+      "title": "NodeReference",
+      "type": "object"
+    },
+    "Occurrence": {
+      "additionalProperties": false,
+      "properties": {
+        "year": {
+          "anyOf": [
+            {
+              "maximum": 2200,
+              "minimum": 1900,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        },
+        "session": {
+          "default": "unknown",
+          "enum": [
+            "annual",
+            "first",
+            "second",
+            "unknown"
+          ],
+          "title": "Session",
+          "type": "string"
+        },
+        "original_number": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Original Number"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "enum": [
+                "A",
+                "B"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part"
+        },
+        "code": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "reported": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Reported",
+          "type": "object"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "Occurrence",
+      "type": "object"
+    },
+    "PowerFields": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "power",
+          "default": "power",
+          "title": "Kind",
+          "type": "string"
+        },
+        "equipment": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Equipment",
+          "type": "array"
+        },
+        "operating_conditions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Operating Conditions",
+          "type": "array"
+        }
+      },
+      "title": "PowerFields",
+      "type": "object"
+    },
+    "Problem": {
+      "additionalProperties": false,
+      "properties": {
+        "local_id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Local Id",
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "A",
+            "B"
+          ],
+          "title": "Category",
+          "type": "string"
+        },
+        "problem_pages": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Problem Pages",
+          "type": "array"
+        },
+        "answer_pages": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "title": "Answer Pages",
+          "type": "array"
+        },
+        "source_verbatim": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Source Verbatim",
+          "type": "object"
+        },
+        "stem": {
+          "title": "Stem",
+          "type": "string"
+        },
+        "occurrences": {
+          "items": {
+            "$ref": "#/$defs/Occurrence"
+          },
+          "title": "Occurrences",
+          "type": "array"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Target"
+          },
+          "minItems": 1,
+          "title": "Targets",
+          "type": "array"
+        },
+        "conditions": {
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "title": "Conditions",
+          "type": "array"
+        },
+        "circuits": {
+          "items": {
+            "$ref": "#/$defs/Circuit"
+          },
+          "title": "Circuits",
+          "type": "array"
+        },
+        "independent_calculation": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "title": "Independent Calculation",
+          "type": "array"
+        },
+        "ai_analysis": {
+          "$ref": "#/$defs/Analysis"
+        },
+        "unconfirmed_items": {
+          "items": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Unconfirmed Items",
+          "type": "array"
+        },
+        "proposed_relationships": {
+          "items": {
+            "$ref": "#/$defs/Relationship"
+          },
+          "title": "Proposed Relationships",
+          "type": "array"
+        },
+        "subject_fields": {
+          "discriminator": {
+            "mapping": {
+              "law": "#/$defs/LawFields",
+              "power": "#/$defs/PowerFields",
+              "theory": "#/$defs/TheoryFields"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/TheoryFields"
+            },
+            {
+              "$ref": "#/$defs/PowerFields"
+            },
+            {
+              "$ref": "#/$defs/LawFields"
+            }
+          ],
+          "title": "Subject Fields"
+        },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "input_trace": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Input Trace",
+          "type": "object"
+        }
+      },
+      "required": [
+        "local_id",
+        "category",
+        "problem_pages",
+        "source_verbatim",
+        "stem",
+        "occurrences",
+        "targets",
+        "subject_fields"
+      ],
+      "title": "Problem",
+      "type": "object"
+    },
+    "Relationship": {
+      "additionalProperties": false,
+      "properties": {
+        "other_item": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Other Item",
+          "type": "string"
+        },
+        "proposed_kind": {
+          "enum": [
+            "identical",
+            "numeric_variant",
+            "partial_revision",
+            "similar",
+            "unknown"
+          ],
+          "title": "Proposed Kind",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "other_item",
+        "proposed_kind",
+        "rationale"
+      ],
+      "title": "Relationship",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "filename": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Filename",
+          "type": "string"
+        },
+        "pdf_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pdf Sha256"
+        },
+        "reported_pages": {
+          "exclusiveMinimum": 0,
+          "title": "Reported Pages",
+          "type": "integer"
+        },
+        "input_version": {
+          "enum": [
+            "2",
+            "3",
+            "catalog-1"
+          ],
+          "title": "Input Version",
+          "type": "string"
+        },
+        "pdf_hash_verified": {
+          "default": false,
+          "title": "Pdf Hash Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "filename",
+        "reported_pages",
+        "input_version"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "prompt": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "kind": {
+          "default": "unknown",
+          "enum": [
+            "numeric",
+            "knowledge",
+            "mixed",
+            "unknown"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "choices": {
+          "items": {
+            "$ref": "#/$defs/Choice"
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Choices",
+          "type": "array"
+        },
+        "printed_answer": {
+          "items": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": "Printed Answer",
+          "type": "array"
+        },
+        "explanation_answer": {
+          "items": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": "Explanation Answer",
+          "type": "array"
+        },
+        "suggested_answer": {
+          "items": {
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "title": "Suggested Answer",
+          "type": "array"
+        },
+        "formulas": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Formulas",
+          "type": "array"
+        },
+        "solution": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "pages": {
+          "items": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          "title": "Pages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "prompt",
+        "choices"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "TheoryFields": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "theory",
+          "default": "theory",
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "title": "TheoryFields",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "catalog-1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "subject": {
+      "enum": [
+        "theory",
+        "power",
+        "law"
+      ],
+      "title": "Subject",
+      "type": "string"
+    },
+    "topic": {
+      "maxLength": 1024,
+      "minLength": 1,
+      "title": "Topic",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "problems": {
+      "items": {
+        "$ref": "#/$defs/Problem"
+      },
+      "minItems": 1,
+      "title": "Problems",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "subject",
+    "topic",
+    "source",
+    "problems"
+  ],
+  "title": "CatalogDocument",
+  "type": "object"
+}

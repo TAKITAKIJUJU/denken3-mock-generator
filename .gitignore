@@ -235,3 +235,8 @@ output/.lock
 # Local OCR environment, downloaded weights and synthetic runs
 .ocr/
 !docs/ocr/*.log
+
+# Private catalog databases and source exports
+.catalog-data/
+*.sqlite3
+*.sqlite3-*
