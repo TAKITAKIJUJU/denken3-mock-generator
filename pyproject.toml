@@ -12,6 +12,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest", "hypothesis", "playwright"]
+knowledge = ["z3-solver==4.16.0.0"]
 
 [tool.setuptools.packages.find]
 include = ["denken3*"]
