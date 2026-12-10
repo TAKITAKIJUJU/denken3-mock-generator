@@ -97,6 +97,39 @@ def test_reference_integrity_quote_and_short_search(tmp_path):
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
+def test_v2_answer_diagram_and_calculation_summary_remain_editorial(tmp_path):
+    raw = legacy(version=2)
+    problem = raw["problems"][0]
+    problem["normalized"]["structured_circuit_topology"] = {
+        "diagram_role": "answer_diagram_only",
+        "nodes": [{"node_id": "n1"}],
+        "reference_directions": [{"from_node": "phase_label", "to_node": "n1"}],
+    }
+    problem["independent_calculation"] = {"targets": [{"target_id": "main", "computed_choice": 3}]}
+    db = Catalog(tmp_path / "v2.sqlite3")
+    install(db, raw)
+    record = db.get(db.search("H22-A1")[0]["id"])
+    assert record["body"]["circuits"][0]["role"] == "additional"
+    assert record["body"]["independent_calculation"][0]["code_review"] == "missing"
+    assert {finding["code"] for finding in record["findings"] if finding["blocking"]} == {
+        "circuit_node_unresolved", "external_calculation_summary_only",
+    }
+    assert record["structure_verified"] == record["specialist_verified"] == 0
+    assert db.search("H22-A1", production=True) == []
+
+
+def test_v2_normalized_choice_change_blocks_production(tmp_path):
+    raw = legacy(version=2)
+    normalized = raw["problems"][0]["normalized"]
+    normalized["answer_targets"] = deepcopy(normalized["answer_targets"])
+    normalized["answer_targets"][0]["choices"][1]["text"] = "2π Ω"
+    db = Catalog(tmp_path / "v2-choice.sqlite3")
+    install(db, raw)
+    row = db.get(db.search("H22-A1")[0]["id"])
+    assert {f["code"] for f in row["findings"] if f["blocking"]} == {"source_choice_text_disagrees"}
+    assert db.search("H22-A1", production=True) == []
+
+
 def test_invalid_target_rejected(tmp_path):
     db = Catalog(tmp_path / "tests.sqlite3")
     raw = legacy()

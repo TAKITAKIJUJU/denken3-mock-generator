@@ -16,6 +16,9 @@ from .schema import CatalogDocument, Sha, Nonempty, Number
 from ..models import Model
 
 IMPORTER_VERSION = "1.0.0"
+V2_IMPORTER_VERSION = "1.0.2"
+# Keep existing item fingerprints when an adapter update leaves the item and findings intact.
+V2_ITEM_HASH_VERSION = "1.0.1"
 DDL = """
 CREATE TABLE IF NOT EXISTS documents(
     id TEXT PRIMARY KEY, subject TEXT NOT NULL, topic TEXT NOT NULL, filename TEXT NOT NULL,
@@ -160,7 +163,10 @@ class Catalog:
 
     def _import(self, doc: CatalogDocument, raw):
         source = doc.source.model_dump(mode="json")
-        input_hash = digest([raw, source, IMPORTER_VERSION])
+        is_v2 = doc.source.input_version == "2"
+        importer_version = V2_IMPORTER_VERSION if is_v2 else IMPORTER_VERSION
+        item_hash_version = V2_ITEM_HASH_VERSION if is_v2 else IMPORTER_VERSION
+        input_hash = digest([raw, source, importer_version])
         document = digest([doc.subject, doc.topic, doc.source.filename])
         changes = Counter()
         with self.connect() as db:
@@ -183,7 +189,7 @@ class Catalog:
                 active.discard(ident)
                 body = item.model_dump(mode="json")
                 checks = findings(item)
-                fingerprint = digest([body, source, [f.model_dump() for f in checks], IMPORTER_VERSION])
+                fingerprint = digest([body, source, [f.model_dump() for f in checks], item_hash_version])
                 current = db.execute("""SELECT i.current_rev, v.content_hash FROM items i JOIN versions v
                     ON v.item=i.id AND v.revision=i.current_rev WHERE i.id=?""", (ident,)).fetchone()
                 if current and current["content_hash"] == fingerprint:

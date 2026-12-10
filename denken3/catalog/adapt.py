@@ -166,7 +166,8 @@ def circuit_blocks(topology):
                     result.extend((role, c) for c in (value if isinstance(value, list) else [value]))
                 break
     if not result and "nodes" in topology:
-        result.append(("original", topology))
+        role = "additional" if topology.get("diagram_role") == "answer_diagram_only" else "original"
+        result.append((role, topology))
     return result
 
 
@@ -231,6 +232,16 @@ def adapt_problem(row, subject, version):
     if not isinstance(targets, list) or not targets:
         raise ValueError("missing answer_targets")
     converted = [target(v, by_id, i) for i, v in enumerate(targets)]
+    if version == "2":
+        for selection in converted:
+            tid = selection["id"]
+            transcribed = by_id.get(tid, {}).get("choices")
+            if transcribed is not None:
+                original_choices = target({"target_id": tid, "choices": transcribed}, by_id, 0)["choices"]
+                if [(c["number"], c["text"]) for c in original_choices] != [
+                    (c["number"], c["text"]) for c in selection["choices"]
+                ]:
+                    findings.append(Finding(code="source_choice_text_disagrees", path=f"targets/{tid}"))
     circuits = []
     layout = norm.get("structured_circuit_topology", norm.get("circuit_topology", norm.get("circuits")))
     for i, (role, raw) in enumerate(circuit_blocks(layout)):
@@ -244,6 +255,9 @@ def adapt_problem(row, subject, version):
     calculations = raw_calc if isinstance(raw_calc, list) else raw_calc.get("targets", [])
     claims = [dict(x, code_review=literal_answer_code(x.get("python_code", x.get("code"))))
               for x in calculations]
+    if version == "2":
+        findings.extend(Finding(code="external_calculation_summary_only", path=f"independent_calculation/{i}")
+                        for i, claim in enumerate(claims) if claim["code_review"] == "missing")
     conditions = []
     reported_conditions = norm.get("conditions_and_parameters", norm.get("conditions", [])) or []
     if isinstance(reported_conditions, dict):
