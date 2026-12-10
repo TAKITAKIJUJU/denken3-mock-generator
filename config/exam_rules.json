@@ -5,7 +5,7 @@
     "reference": "https://www.shiken.or.jp/chief/third/qa/"
   },
   "technical_prototype": {
-    "id": "phase0-r1",
+    "id": "phase0-r2",
     "title": "電験三種 技術検証用",
     "mandatory": ["charge", "measurement"],
     "select_one": ["ac-loop", "dc-network"],

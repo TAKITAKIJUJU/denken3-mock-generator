@@ -24,15 +24,36 @@ def displayed(value, places):
     return format(Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP), "f")
 
 
+def shown_number(choice, places):
+    if choice.choice_format() != "numeric":
+        raise ValueError("expected a numeric choice")
+    return displayed(choice.value, places)
+
+
+def choice_label(choice, places, *, numeric):
+    if numeric:
+        return f"{shown_number(choice, places)} {choice.unit}"
+    if choice.choice_format() != "text":
+        raise ValueError("expected a text choice")
+    return choice.text
+
+
 def numeric_issue(part):
     if part.expected is None or part.unit is None:
+        return "E_SCHEMA_INVALID"
+    try:
+        numbers = [shown_number(c, part.places) for c in part.choices]
+    except (TypeError, ValueError, ArithmeticError):
+        return "E_CHOICE_FORMAT"
+    ids = {c.id for c in part.choices}
+    if len(part.choices) != 5 or len(ids) != 5 or part.answer not in ids:
         return "E_SCHEMA_INVALID"
     limits = [Fraction(part.margin), Fraction(part.min_abs_gap), Fraction(part.min_rel_gap)]
     if min(limits) < 0:
         return "E_NUMERIC_TOLERANCE"
     try:
-        values = {c.id: normalized(displayed(c.value, part.places), c.unit, part.unit)
-                  for c in part.choices}
+        values = {c.id: normalized(number, c.unit, part.unit)
+                  for c, number in zip(part.choices, numbers, strict=True)}
     except (TypeError, ValueError, ArithmeticError):
         return "E_NUMERIC_UNIT"
     margin, absolute, relative = limits

@@ -10,6 +10,7 @@ ID = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,63}$")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
 Number = Annotated[str, StringConstraints(pattern=r"^-?(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$")]
 Positive = Annotated[int, Field(gt=0, le=100)]
+Subject = Literal["theory", "power", "machines", "law"]
 Unit = Literal["A", "mA", "W", "mW", "ohm", "Hz"]
 State = Literal["draft", "local_verified", "audit_pending", "approved", "rejected", "stale", "hold"]
 
@@ -67,6 +68,19 @@ class Choice(Model):
     model_id: ID | None = None
     rationale: Text
 
+    @model_validator(mode="after")
+    def check_format(self):
+        self.choice_format()
+        return self
+
+    def choice_format(self):
+        if (self.text is not None and self.text.strip() and self.value is None
+                and self.unit is None and self.model_id is None):
+            return "text"
+        if self.text is None and self.value is not None and self.unit is not None:
+            return "numeric"
+        raise ValueError("choice requires either text or value and unit")
+
 
 class Part(Model):
     id: ID
@@ -90,7 +104,7 @@ class Part(Model):
     @model_validator(mode="after")
     def choices_have_stable_ids(self):
         ids = {choice.id for choice in self.choices}
-        if len(ids) != 5 or self.answer not in ids:
+        if len(self.choices) != 5 or len(ids) != 5 or self.answer not in ids:
             raise ValueError("expected five unique choices and a valid answer")
         return self
 
@@ -99,7 +113,7 @@ class Item(Model):
     id: ID
     revision: Positive = 1
     schema_version: Literal[1] = 1
-    subject: Literal["theory", "power", "machines", "law"] = "theory"
+    subject: Subject = "theory"
     kind: Literal["numeric", "knowledge", "law"]
     section: Literal["A", "B"]
     topic: ID
@@ -117,7 +131,8 @@ class Item(Model):
 
     @model_validator(mode="after")
     def section_matches_parts(self):
-        if len({p.id for p in self.parts}) != (1 if self.section == "A" else 2):
+        if (len(self.parts) != (1 if self.section == "A" else 2)
+                or len({p.id for p in self.parts}) != len(self.parts)):
             raise ValueError("invalid number of parts for section")
         previous = set()
         for part in self.parts:
@@ -125,6 +140,14 @@ class Item(Model):
                 raise ValueError("dependency must be an earlier part")
             previous.add(part.id)
         return self
+
+
+class FixedRules(Model):
+    id: ID
+    title: Text
+    mandatory: list[ID]
+    select_one: list[ID] = Field(min_length=2)
+    total_points: Positive
 
 
 def canonical(value):
@@ -167,8 +190,10 @@ class Verification(Model):
 
 def duplicate_signature(item):
     """Use rendered content and exact topology, independent of seed and display order."""
+    from .choices import choice_label
+
     topology = item.circuit.model_dump(exclude={"layout", "label_locations"}) if item.circuit else None
     parts = [[part.prompt.split(), part.metric, part.measurement,
-              sorted(" ".join((choice.text or f"{choice.value} {choice.unit}").split())
+              sorted(" ".join(choice_label(choice, part.places, numeric=item.kind == "numeric").split())
                      for choice in part.choices)] for part in item.parts]
     return digest([item.stem.split(), parts, topology])

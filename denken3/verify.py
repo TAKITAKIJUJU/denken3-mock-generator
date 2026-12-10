@@ -4,12 +4,12 @@ from fractions import Fraction
 from math import isclose
 from xml.etree.ElementTree import ParseError
 
-from .choices import displayed, normalized, numeric_issue
+from .choices import choice_label, normalized, numeric_issue, shown_number
 from .circuits import SVG, UnsupportedCircuit, diagram, solve, validate_markup
-from .models import Verification, hashes
+from .models import Item, Verification, hashes
 from .recipes import CATALOG, VERSION, circuit_for, decimal_string, prompt_for, recipe_inputs, stem_for
 
-CHECKER_VERSION = "1"
+CHECKER_VERSION = "2"
 
 
 def verify(item, rules, *, supplied_svg=None):
@@ -25,6 +25,8 @@ def verify(item, rules, *, supplied_svg=None):
 
     if item.kind == "law":
         issue("E_LAW_REF_MISSING", "law_refs", "Official law registry and applicability have not been verified.")
+    elif item.law_refs:
+        issue("E_LAW_REF_UNEXPECTED", "law_refs", "Only law items can claim legal references.")
     if item.source_refs:
         issue("E_SOURCE_UNVERIFIED", "source_refs", "The prototype accepts original fixtures only.", "hold")
     if item.kind == "numeric":
@@ -95,11 +97,14 @@ def verify(item, rules, *, supplied_svg=None):
                             continue
                     issue("E_DIST_MODEL_MISMATCH", part.id, f"Misconception evidence differs for {choice.id}.")
             if part.depends_on:
-                prior = checked_parts[part.depends_on]
-                if not verdict and args is not None and prior.metric == "current" and part.metric == "power":
+                prior = checked_parts.get(part.depends_on)
+                if (not verdict and args is not None and prior is not None
+                        and prior.metric == "current" and part.metric == "power"):
                     try:
-                        prior_choice = next(c for c in prior.choices if c.id == prior.answer)
-                        rounded = normalized(displayed(prior_choice.value, prior.places), prior_choice.unit, "A")
+                        prior_choice = next((c for c in prior.choices if c.id == prior.answer), None)
+                        if prior_choice is None:
+                            raise ValueError("earlier response has no correct choice")
+                        rounded = normalized(shown_number(prior_choice, prior.places), prior_choice.unit, "A")
                         propagated = rounded**2 * Fraction(item.parameters["r"])
                         in_part_unit = propagated / normalized("1", part.unit, "W")
                         adjusted = part.model_copy(update={"interval": None, "expected": str(in_part_unit)})
@@ -115,9 +120,20 @@ def verify(item, rules, *, supplied_svg=None):
         if item.circuit is not None:
             issue("E_SCHEMA_INVALID", "circuit", "Unexpected circuit on qualitative item.")
         for part in item.parts:
-            texts = {choice.text.strip() for choice in part.choices if choice.text and choice.text.strip()}
-            if len(texts) != 5 or any(c.value is not None or not c.rationale.strip() for c in part.choices):
+            try:
+                texts = {" ".join(choice_label(c, part.places, numeric=False).split()) for c in part.choices}
+            except ValueError:
+                issue("E_CHOICE_FORMAT", part.id, "Qualitative choices must contain only text.")
+                continue
+            if len(texts) != 5 or any(not c.rationale.strip() for c in part.choices):
                 issue("E_KNOWLEDGE_EVIDENCE", part.id, "Five distinct statements and their rationales are required.")
+
+    # Direct callers can mutate Pydantic objects after loading them.
+    try:
+        Item.model_validate(item.model_dump())
+    except ValueError:
+        if not any(d["code"] in ("E_SCHEMA_INVALID", "E_CHOICE_FORMAT") for d in diagnostics):
+            issue("E_SCHEMA_INVALID", "item", "Staged item does not conform to the schema.")
 
     current = hashes(item, [svg, solution_svg], rules)
     original = current["problem_core"]
@@ -137,6 +153,16 @@ def verify(item, rules, *, supplied_svg=None):
     ]
     severities = {d["severity"] for d in diagnostics}
     status = "rejected" if "error" in severities else "hold" if "hold" in severities else "audit_pending"
-    return dict(status=status, hashes=current, diagnostics=diagnostics, figure=svg, solution_figure=solution_svg,
+    return dict(status=status, revision=item.revision, checker_version=CHECKER_VERSION, hashes=current,
+                diagnostics=diagnostics, figure=svg, solution_figure=solution_svg,
                 verification=[v.model_dump() for v in verification], difficulty={"status": "proxy", "steps": {
                     "current": 2, "power": 3} if item.kind == "numeric" else None})
+
+
+def require_current_result(item, rules, result):
+    current = hashes(item, [result["figure"], result["solution_figure"]], rules)
+    if (result["status"] != "audit_pending" or result["revision"] != item.revision
+            or result["checker_version"] != CHECKER_VERSION or result["hashes"] != current):
+        raise ValueError("The currently verified item differs from the fixed revision or checker.")
+    Item.model_validate(item.model_dump())
+    return current

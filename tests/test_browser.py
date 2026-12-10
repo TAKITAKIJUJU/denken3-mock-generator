@@ -17,8 +17,8 @@ def built(tmp_path_factory):
     directory = tmp_path_factory.mktemp("browser-fixture")
     job, out = directory / "job", directory / "out"
     generate(job)
-    run(job, out)
-    return (out / "phase0-r1.html").read_text(), (out / "phase0-r1-blind.html").read_text()
+    exam_id = run(job, out)["exam"]
+    return (out / f"{exam_id}.html").read_text(), (out / f"{exam_id}-blind.html").read_text()
 
 
 @pytest.fixture(scope="module")
@@ -168,6 +168,37 @@ def test_official_shape_synthetic_scoring_and_html_escape(browser):
         page.locator("#selection").select_option("b-18")
         grade(page, 100)
         expect(page.locator("#review [data-review-part]")).to_have_count(20)
+        assert not errors and not external
+    finally:
+        context.close()
+
+
+def test_numeric_options_are_identical_in_exam_and_blind_pack(tmp_path, browser):
+    from denken3.choices import shown_number
+    from denken3.job import save_json
+
+    job, out = tmp_path / "job", tmp_path / "output"
+    generate(job)
+    staged = job / "staging" / "dc-network.json"
+    item = Item.model_validate_json(staged.read_bytes())
+    part = item.parts[0]
+    correct = next(c for c in part.choices if c.id == part.answer)
+    correct.value = str(int(correct.value) * 1000)
+    correct.unit = "mA"
+    save_json(staged, item.model_dump())
+    exam_id = run(job, out)["exam"]
+    context, page, errors, external = open_exam(browser, (out / f"{exam_id}.html").read_text(), 320)
+    try:
+        blind = context.new_page()
+        blind.set_content((out / f"{exam_id}-blind.html").read_text())
+        for item_index, item_id in ((2, "ac-loop"), (3, "dc-network")):
+            item = Item.model_validate_json((job / "staging" / f"{item_id}.json").read_bytes())
+            page.locator("[data-jump]").nth(item_index).click()
+            for part_index, part in enumerate(item.parts):
+                expected = [f"{shown_number(c, part.places)} {c.unit}" for c in part.choices]
+                labels = page.locator(f'[data-item="{item_id}"] fieldset').nth(part_index).locator("label")
+                assert [text.strip() for text in labels.all_inner_texts()] == expected
+                assert blind.locator("section").nth(item_index).locator("ol").nth(part_index).locator("li").all_inner_texts() == expected
         assert not errors and not external
     finally:
         context.close()

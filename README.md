@@ -21,15 +21,16 @@ bash setup-phase0.sh
 で診断を取得します。入力の修正には新しい問題 revision、固定試作の変更には別の模試ID
 を使います。新しい試行には `--job` と `--output` で別のディレクトリを選べます。
 
-- [単一HTML](output/phase0-r1.html) と [固定構成・成果物ハッシュ](output/phase0-r1.json)
-- [ブラインド監査用HTML](output/phase0-r1-blind.html)
-- [仕様適合性、検証結果、再開条件](docs/phase0-verification.md)
+- [Android 実機確認用HTML](output/phase0-r2.html) と [版・成果物ハッシュ](output/phase0-r2.json)
+- [Gemini ブラインド監査用HTML](output/phase0-r2-blind.html)
+- [追加品質監査、受け渡し・再開手順](docs/phase0-quality-review.md)
+- [初回の仕様適合性・既知の制約](docs/phase0-verification.md)
 
 ## ローカル原典
 
 `python -m denken3 extract --help` で使用法を確認できます。PDFを手元で読み、
 ページ番号・SHA-256・抽出座標・必要なページ画像を記録します。抽出結果は確認待ちとして
-保存され、この状態を終了コード1で返します。構造化した出題回は `index` で登録し、
+保存され、この状態を終了コード1で返します。確認待ちの構造化出題回は `index` で登録し、
 `search` から検索します。所有PDFや未照合の出典を作問バンクに入れないでください。
 
 ## 配信基盤の開発前提

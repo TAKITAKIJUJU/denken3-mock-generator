@@ -4,11 +4,11 @@ import argparse
 import json
 from pathlib import Path
 
-from .audit import BlindResponse, record_response
+from .audit import BlindResponse, fixed_definition, record_response
 from .exam import ROOT, require_random_availability
 from .job import generate, job_lock, run, save_json, verify_staged
 from .models import Item
-from .sources import CanonicalPastQuestion, SourceIndex, extract
+from .sources import CanonicalPastQuestion, SourceIndex, extract, require_distinct_paths
 from .verify import verify
 
 
@@ -63,12 +63,14 @@ def main():
         elif args.command == "audit-record":
             response = BlindResponse.model_validate_json(args.response.read_bytes())
             manifest = json.loads(args.manifest.read_text())
+            definition = fixed_definition(manifest)
             with job_lock(args.job):
-                entries, _, _, _ = verify_staged(args.job, manifest["definition"]["rules"])
+                entries, _, _, _ = verify_staged(args.job, definition["rules"])
                 value = record_response(manifest, response, entries)
                 save_json(args.record, value, immutable=True)
             value = {k: value[k] for k in ("id", "revision", "technical_outcome", "approval_status")}
         elif args.command == "extract":
+            require_distinct_paths(args.pdf, args.image, args.cache)
             value = extract(args.pdf, page=args.page, kind=args.kind, origin=args.origin, image_path=args.image)
             save_json(args.cache, value)
             print(json.dumps({k: value[k] for k in ("status", "reason")}, ensure_ascii=False))

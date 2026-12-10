@@ -51,3 +51,53 @@ def test_twenty_query_relevance_cases(tmp_path):
     index.trigram = False
     assert index.search('abc"def')[0]["id"] == "sample-a"
     assert index.search("100%")[0]["id"] == "sample-a"
+
+
+def test_source_index_refuses_unreviewed_official_claims_and_conflicts(tmp_path):
+    import pytest
+
+    from pydantic import ValidationError
+
+    index = SourceIndex(tmp_path / "sources.db", {"synonyms": [], "related": []})
+    first = CanonicalPastQuestion(id="first", text="確認待ち", occurrences=[
+        dict(code="R5上-B15", subject="theory", source_id="local")
+    ])
+    index.put(first)
+    index.put(first)
+    for update in ({"official_answer": "1"}, {"review": "official_verified"}, {"subject": "typo"}):
+        invalid = first.model_copy(deep=True, update={"id": "invalid"})
+        for key, value in update.items():
+            setattr(invalid.occurrences[0], key, value)
+        with pytest.raises((ValidationError, ValueError)):
+            index.put(invalid)
+    with pytest.raises(ValueError, match="identity claims"):
+        index.put(first.model_copy(update={"identical_confirmed": True}))
+    with pytest.raises(ValueError, match="different content"):
+        index.put(first.model_copy(update={"text": "誤登録"}))
+    collision = first.model_copy(update={"id": "second", "text": "誤登録"})
+    with pytest.raises(ValueError, match="different canonical"):
+        index.put(collision)
+    assert index.search("R5上-B15") == [{"id": "first", "relevance": "occurrence"}]
+    assert not index.search("誤登録")
+    assert index.search("確認待ち") == [{"id": "first", "relevance": "literal"}]
+
+
+def test_extract_rejects_output_that_aliases_input(tmp_path, monkeypatch):
+    import sys
+
+    import pytest
+
+    from denken3.__main__ import main
+
+    source = tmp_path / "source.pdf"
+    source.write_bytes(b"source data")
+    alias = tmp_path / "image.png"
+    alias.hardlink_to(source)
+    with pytest.raises(ValueError, match="paths must be distinct"):
+        extract(source, page=1, kind="synthetic", origin="test", image_path=alias)
+    monkeypatch.setattr(sys, "argv", ["denken3", "extract", str(source), "--page", "1",
+                                     "--kind", "synthetic", "--origin", "test", "--cache", str(alias)])
+    with pytest.raises(SystemExit) as failure:
+        main()
+    assert failure.value.code == 1
+    assert source.read_bytes() == b"source data"

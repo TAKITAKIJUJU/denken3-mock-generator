@@ -173,7 +173,7 @@ def test_resume_and_immutable_outputs(tmp_path):
     assert report["reused"] == 2 and report["reverified"] == 3
     assert report["items"]["negative-control"]["status"] == "rejected"
     assert run(job, out)["reused"] == 5
-    output = out / "phase0-r1.html"
+    output = out / f"{report['exam']}.html"
     output.write_text("tampered")
     with pytest.raises(ValueError, match="Fixed delivery"):
         run(job, out)
@@ -200,8 +200,8 @@ def test_audit_reply_requires_current_hash(tmp_path):
 
     job, out = tmp_path / "job", tmp_path / "out"
     generate(job)
-    run(job, out)
-    manifest = json.loads((out / "phase0-r1.json").read_text())
+    report = run(job, out)
+    manifest = json.loads((out / f"{report['exam']}.json").read_text())
     items, _, _, _ = verify_staged(job, manifest["definition"]["rules"])
     ref = manifest["definition"]["items"][0]
     response = BlindResponse(question="Q1", audit_input_hash=audit_key(ref["hashes"]),

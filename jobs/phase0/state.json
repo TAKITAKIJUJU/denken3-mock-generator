@@ -3,14 +3,14 @@
     "ac-loop": {
       "accepted_input": "36cd52f17661628916a8958bb87773fc1eae0b087dcadd14a244603a7e89b09f",
       "accepted_revision": 1,
-      "basis": "643bf757cda9775244831ef35553f32142278a20e641ac6e3e2917c5530cf699",
+      "basis": "5f8bb32dbcbf063d73b246ca13a44d16bc51a78b8e4bd57e939109b729eaf9ce",
       "diagnostics": [],
-      "evidence_hash": "e137aa87cae52f33d286157ad80e3fa24f5a2c22a2d2aa4f2d365310211ce8e9",
+      "evidence_hash": "ab29698af7b0bba3fff6f84d2b425d0b0e68b10e891ff7f35875f3c39c7755bc",
       "hashes": {
         "explanation": "e3d03835620dba900caaeb50e69b63f66ed644a1322bc33b672c9c1d30e3a424",
         "figure": "bcdecee09d2b17b4a618889d60267860f26fe8ea689ad278307922a63e0bc217",
         "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e",
-        "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+        "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
       },
       "input_sha256": "36cd52f17661628916a8958bb87773fc1eae0b087dcadd14a244603a7e89b09f",
       "revisions": [
@@ -26,7 +26,7 @@
             "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e"
           },
           "status": "pass",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "expert-audit",
@@ -36,7 +36,7 @@
             "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "explanation-audit",
@@ -47,31 +47,31 @@
             "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "scoring",
           "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
           "inputs": {
             "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e",
-            "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+            "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         }
       ]
     },
     "charge": {
       "accepted_input": "12acba57d462f7a098060dadfb237d1c917ee93546da3e3703a86538d081e258",
       "accepted_revision": 1,
-      "basis": "b861e7529c70d51e13e06442aa26a31554fa78546910cee02d562a63aa7cee4f",
+      "basis": "7c470ce42856aaa648c3ccd65adaf7e42577d1da92f37ab815e412ccbee29f70",
       "diagnostics": [],
-      "evidence_hash": "ec1a5f8df37017566a50d16a0c000069dcb11f58ba4a4cb53b18f26028c0503c",
+      "evidence_hash": "ffb9393487f96481551f66cbd90e28590cbc14a8ef0ff7bcd831fe9f3a3689f8",
       "hashes": {
         "explanation": "9c0dd62ec85e70877ca3e3f61e9381eb34c3915c7e24b85506a39a2714fa9c0f",
         "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
         "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0",
-        "scoring_rule": "4f3a7d84f1a7b8d8147953cd5a9951dc39015e397270ea7ba3970d06ccdea300"
+        "scoring_rule": "1cfd5f649b95a7389fc17b86e76babb41a3ec1815ebd7b673eaf80670c112a48"
       },
       "input_sha256": "12acba57d462f7a098060dadfb237d1c917ee93546da3e3703a86538d081e258",
       "revisions": [
@@ -87,7 +87,7 @@
             "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0"
           },
           "status": "not_applicable",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "expert-audit",
@@ -97,7 +97,7 @@
             "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "explanation-audit",
@@ -108,31 +108,31 @@
             "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "scoring",
           "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
           "inputs": {
             "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0",
-            "scoring_rule": "4f3a7d84f1a7b8d8147953cd5a9951dc39015e397270ea7ba3970d06ccdea300"
+            "scoring_rule": "1cfd5f649b95a7389fc17b86e76babb41a3ec1815ebd7b673eaf80670c112a48"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         }
       ]
     },
     "dc-network": {
       "accepted_input": "518a6f7baa1af00697c17915a54bc537d354b390bf4741970b3c737449f0c7e0",
       "accepted_revision": 1,
-      "basis": "ff508a5d86cddf0046a72738d67b2099fe4d9fc1c013dcd73019a236f7e188c1",
+      "basis": "8ef85ea023736bfab0e422873d7618bf58a43d31f92f4c419a77d53ea982e4ca",
       "diagnostics": [],
-      "evidence_hash": "bb79b8cc0d9127ea5760d1ab7d029258d64c210e6ea5730cd60f5d7e95bb40fa",
+      "evidence_hash": "7383bc5d7290843a0abb8da9f6870a67a451a57ac4dfe9271c8a6de28c868afb",
       "hashes": {
         "explanation": "225e2f36d679c1c16f90d32f8912c763f899e726178a960ee87da32e8534f377",
         "figure": "171c3b29e2cb5c1793abe6828a878d0ed5dbb86a2d397e5c0da97b99cd8386c5",
         "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49",
-        "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+        "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
       },
       "input_sha256": "518a6f7baa1af00697c17915a54bc537d354b390bf4741970b3c737449f0c7e0",
       "revisions": [
@@ -148,7 +148,7 @@
             "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49"
           },
           "status": "pass",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "expert-audit",
@@ -158,7 +158,7 @@
             "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "explanation-audit",
@@ -169,31 +169,31 @@
             "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "scoring",
           "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
           "inputs": {
             "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49",
-            "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+            "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         }
       ]
     },
     "measurement": {
       "accepted_input": "2b0e600a50ab9c801d1654e853cfe95a461d2c4069af09cd221046a940f279ac",
       "accepted_revision": 1,
-      "basis": "809c4b799e85c61e876ec05326d2926c0c15298401916c96c8f950fe864a411c",
+      "basis": "682c3d2e02ac344782d82583412aca6bc8eefa69dccfdae4cd59794c72f87ab7",
       "diagnostics": [],
-      "evidence_hash": "5d5faf5a727ec213f33f9a1fd7dfb980ed9fddcac4a0e9be0f2f5c6f4a5bc183",
+      "evidence_hash": "5c5f1a3929526a14934cb9dee2fe310cef9a6776852b5e270ba83d06c44da8f1",
       "hashes": {
         "explanation": "f1a6edeade9c99f4be29d42cfabf7fce37e8e706cc24b59006c7e169f126da56",
         "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
         "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e",
-        "scoring_rule": "56aa45d8579851fadad6f3f84d9cf7696844add3efa02bd7855ee22383ac6a98"
+        "scoring_rule": "7c03b1095c300c1a78b76866592a5e709058cffa659233ad4142c03d11289da8"
       },
       "input_sha256": "2b0e600a50ab9c801d1654e853cfe95a461d2c4069af09cd221046a940f279ac",
       "revisions": [
@@ -209,7 +209,7 @@
             "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e"
           },
           "status": "not_applicable",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "expert-audit",
@@ -219,7 +219,7 @@
             "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "explanation-audit",
@@ -230,46 +230,46 @@
             "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "scoring",
           "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
           "inputs": {
             "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e",
-            "scoring_rule": "56aa45d8579851fadad6f3f84d9cf7696844add3efa02bd7855ee22383ac6a98"
+            "scoring_rule": "7c03b1095c300c1a78b76866592a5e709058cffa659233ad4142c03d11289da8"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         }
       ]
     },
     "negative-control": {
       "accepted_input": "e7db40355b356ee5c20daf61b6475fdf9cef09e98415e0899f54c2c09b8a02c5",
       "accepted_revision": 1,
-      "basis": "1978eae07a26598ea1729e503d2cfbb1964aabdfefd177a0f887e7769f74b228",
+      "basis": "16e6657e76709679f4c10ec52ed62652ea1395641a22cd2f982b362686a32c8b",
       "diagnostics": [
         {
-          "checker_version": "1",
+          "checker_version": "2",
           "code": "E_ANSWER_MISMATCH",
           "evidence": "Five displayed choices fail the numeric contract.",
           "location": "current",
           "severity": "error"
         },
         {
-          "checker_version": "1",
+          "checker_version": "2",
           "code": "E_IND_SOLVER_MISMATCH",
           "evidence": "The separate MNA equation disagrees with the staged answer.",
           "location": "current",
           "severity": "error"
         }
       ],
-      "evidence_hash": "08a6c2d24bc8a6fc4ca0d649d0f692637fd81c04259e0a052f9ca3a750d81b55",
+      "evidence_hash": "bad839617b01cb2e5a988b6b67325b5eee75a4418e1704eee85c305a538be3f2",
       "hashes": {
         "explanation": "225e2f36d679c1c16f90d32f8912c763f899e726178a960ee87da32e8534f377",
         "figure": "171c3b29e2cb5c1793abe6828a878d0ed5dbb86a2d397e5c0da97b99cd8386c5",
         "problem_core": "2a011e8050f3debf85669c87b9a0a5194d2bc31a5b1e14060709806f6dc4a07b",
-        "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+        "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
       },
       "input_sha256": "e7db40355b356ee5c20daf61b6475fdf9cef09e98415e0899f54c2c09b8a02c5",
       "revisions": [
@@ -285,7 +285,7 @@
             "problem_core": "2a011e8050f3debf85669c87b9a0a5194d2bc31a5b1e14060709806f6dc4a07b"
           },
           "status": "fail",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "expert-audit",
@@ -295,7 +295,7 @@
             "problem_core": "2a011e8050f3debf85669c87b9a0a5194d2bc31a5b1e14060709806f6dc4a07b"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "explanation-audit",
@@ -306,17 +306,17 @@
             "problem_core": "2a011e8050f3debf85669c87b9a0a5194d2bc31a5b1e14060709806f6dc4a07b"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         },
         {
           "checker": "scoring",
           "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
           "inputs": {
             "problem_core": "2a011e8050f3debf85669c87b9a0a5194d2bc31a5b1e14060709806f6dc4a07b",
-            "scoring_rule": "e12b598e03ce086a9238e9bcc91ca5cd0daacffae4002c2a84199f6d78602f68"
+            "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
           },
           "status": "not_run",
-          "version": "1"
+          "version": "2"
         }
       ]
     }

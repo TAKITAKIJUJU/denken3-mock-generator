@@ -1,0 +1,64 @@
+{
+  "exam": "phase0-r2",
+  "exam_hash": "0bbf96d8fb92f2f6b154afe024f67debf314f21c816b59817bed79e94db325bb",
+  "html_sha256": "b50c77c8abc82ed3307cc2190fc7bbb53f9649e02413c6fa00748f6aef5afbff",
+  "reverified": 5,
+  "reused": 0,
+  "items": {
+    "ac-loop": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "charge": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "dc-network": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "measurement": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "negative-control": {
+      "status": "rejected",
+      "diagnostics": [
+        "E_ANSWER_MISMATCH",
+        "E_IND_SOLVER_MISMATCH"
+      ]
+    }
+  }
+}
+{
+  "exam": "phase0-r2",
+  "exam_hash": "0bbf96d8fb92f2f6b154afe024f67debf314f21c816b59817bed79e94db325bb",
+  "html_sha256": "b50c77c8abc82ed3307cc2190fc7bbb53f9649e02413c6fa00748f6aef5afbff",
+  "reverified": 0,
+  "reused": 5,
+  "items": {
+    "ac-loop": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "charge": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "dc-network": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "measurement": {
+      "status": "audit_pending",
+      "diagnostics": []
+    },
+    "negative-control": {
+      "status": "rejected",
+      "diagnostics": [
+        "E_ANSWER_MISMATCH",
+        "E_IND_SOLVER_MISMATCH"
+      ]
+    }
+  }
+}

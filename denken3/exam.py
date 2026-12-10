@@ -8,9 +8,10 @@ from latex2mathml.converter import convert
 from markupsafe import Markup
 
 from .audit import audit_key
-from .choices import displayed
+from .choices import choice_label
 from .circuits import MATH, SVG, validate_markup
-from .models import digest
+from .models import FixedRules, digest
+from .verify import CHECKER_VERSION, require_current_result
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = Environment(loader=FileSystemLoader(ROOT / "templates"), undefined=StrictUndefined,
@@ -41,7 +42,7 @@ def public_item(entry):
         "parts": [
             {"id": p.id, "prompt": p.prompt, "choices": [{
                 "id": option_id(item.id, p.id, c.id),
-                "text": c.text if c.text is not None else f"{displayed(c.value, p.places)} {c.unit}",
+                "text": choice_label(c, p.places, numeric=item.kind == "numeric"),
             } for c in p.choices]}
             for p in item.parts
         ],
@@ -63,7 +64,7 @@ def check_fixed(rules, entries):
     mandatory, optional = rules["mandatory"], rules["select_one"]
     order = mandatory + optional
     if (len(optional) < 2 or len(order) != len(set(order)) or set(order) != set(entries)
-            or any(e.result["status"] != "audit_pending" for e in entries.values())):
+            or any(key != entry.item.id for key, entry in entries.items())):
         raise ValueError("prototype requires distinct locally verified items and a complete selection group")
     if any(entries[i].item.section != "B" for i in optional):
         raise ValueError("selection candidates must be intact B items")
@@ -76,11 +77,12 @@ def check_fixed(rules, entries):
 
 
 def build(rules, entries):
+    rules = FixedRules.model_validate(rules).model_dump()
     order = check_fixed(rules, entries)
     locked = {
-        "rules": rules, "purpose": "technical-only",
+        "rules": rules, "purpose": "technical-only", "checker_version": CHECKER_VERSION,
         "items": [
-            {"id": i, "revision": entries[i].item.revision, "hashes": entries[i].result["hashes"],
+            {"id": i, "revision": entries[i].item.revision, "hashes": require_current_result(entries[i].item, rules, entries[i].result),
              "choice_order": [[c.id for c in p.choices] for p in entries[i].item.parts]}
             for i in order
         ],

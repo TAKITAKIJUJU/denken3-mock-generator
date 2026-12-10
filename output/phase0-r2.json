@@ -1,0 +1,115 @@
+{
+  "blind_sha256": "cb4396aff0f6bbcb048f84896dec2a1a3f301d01658f6554e1f20305206c0515",
+  "definition": {
+    "checker_version": "2",
+    "items": [
+      {
+        "choice_order": [
+          [
+            "choice-1",
+            "choice-2",
+            "choice-3",
+            "choice-4",
+            "choice-5"
+          ]
+        ],
+        "hashes": {
+          "explanation": "9c0dd62ec85e70877ca3e3f61e9381eb34c3915c7e24b85506a39a2714fa9c0f",
+          "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+          "problem_core": "f76f690cc1ecca0d0c3035e197010f932817c0e3cdbf371810b0c3e043df2ca0",
+          "scoring_rule": "1cfd5f649b95a7389fc17b86e76babb41a3ec1815ebd7b673eaf80670c112a48"
+        },
+        "id": "charge",
+        "revision": 1
+      },
+      {
+        "choice_order": [
+          [
+            "choice-1",
+            "choice-2",
+            "choice-3",
+            "choice-4",
+            "choice-5"
+          ]
+        ],
+        "hashes": {
+          "explanation": "f1a6edeade9c99f4be29d42cfabf7fce37e8e706cc24b59006c7e169f126da56",
+          "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+          "problem_core": "35315c49e1af5c1615aa53f714cb60cf653a13ea3d536e6d5d3cb0bd4336680e",
+          "scoring_rule": "7c03b1095c300c1a78b76866592a5e709058cffa659233ad4142c03d11289da8"
+        },
+        "id": "measurement",
+        "revision": 1
+      },
+      {
+        "choice_order": [
+          [
+            "impedance-plus-r",
+            "impedance-times-two",
+            "correct",
+            "subtract-r",
+            "r-only"
+          ],
+          [
+            "linear-current",
+            "divide-by-two",
+            "correct",
+            "peak-power",
+            "apparent-power"
+          ]
+        ],
+        "hashes": {
+          "explanation": "e3d03835620dba900caaeb50e69b63f66ed644a1322bc33b672c9c1d30e3a424",
+          "figure": "bcdecee09d2b17b4a618889d60267860f26fe8ea689ad278307922a63e0bc217",
+          "problem_core": "7964a596d1b4f08c7ccdaaf9cc9edecb0016c2ca54a3dcfa0b1a3b202d3b7b5e",
+          "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
+        },
+        "id": "ac-loop",
+        "revision": 1
+      },
+      {
+        "choice_order": [
+          [
+            "impedance-plus-r",
+            "impedance-times-two",
+            "correct",
+            "subtract-r",
+            "r-only"
+          ],
+          [
+            "linear-current",
+            "divide-by-two",
+            "correct",
+            "peak-power",
+            "apparent-power"
+          ]
+        ],
+        "hashes": {
+          "explanation": "225e2f36d679c1c16f90d32f8912c763f899e726178a960ee87da32e8534f377",
+          "figure": "171c3b29e2cb5c1793abe6828a878d0ed5dbb86a2d397e5c0da97b99cd8386c5",
+          "problem_core": "492dec02bd55593b90753f18345b45ac996deb54de7c411bf73f26db8c957b49",
+          "scoring_rule": "f8c426786f9c4f87efdf39fe4f608c9ef737aa25a542c8bc3f34115708d55a19"
+        },
+        "id": "dc-network",
+        "revision": 1
+      }
+    ],
+    "purpose": "technical-only",
+    "rules": {
+      "id": "phase0-r2",
+      "mandatory": [
+        "charge",
+        "measurement"
+      ],
+      "select_one": [
+        "ac-loop",
+        "dc-network"
+      ],
+      "title": "電験三種 技術検証用",
+      "total_points": 100
+    }
+  },
+  "engine_hash": "0ae8765c3e4a800a0f98ebccb76523099aeb9e0148966eeba52457128dc872fb",
+  "exam_hash": "0bbf96d8fb92f2f6b154afe024f67debf314f21c816b59817bed79e94db325bb",
+  "html_sha256": "b50c77c8abc82ed3307cc2190fc7bbb53f9649e02413c6fa00748f6aef5afbff"
+}

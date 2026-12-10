@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .exam import ROOT, VerifiedItem, build
-from .models import Item, digest, duplicate_signature
+from .models import FixedRules, Item, digest, duplicate_signature
 from .recipes import build_numeric
 from .verify import verify
 
@@ -85,14 +85,15 @@ def verify_staged(directory, rules, *, checkpoints=None, max_revisions=MAX_REVIS
     verified = 0
     signatures = set()
     for path in sorted((directory / "staging").glob("*.json")):
-        fingerprint = file_digest(path)
+        staged = path.read_bytes()
+        fingerprint = sha256(staged).hexdigest()
         prior = state["items"].get(path.stem, {})
         working = directory / "working" / f"{path.stem}.json"
         revisions = prior.get("revisions", [])
         basis = digest([fingerprint, rules, provenance])
         item = None
         try:
-            item = Item.model_validate_json(path.read_bytes())
+            item = Item.model_validate_json(staged)
             if item.id != path.stem:
                 raise ValueError("staging ID does not match filename")
         except ValueError:
@@ -172,6 +173,7 @@ def deliver(destination, entries, rules):
 
 def run(directory, destination, *, checkpoints=None, rules=None):
     rules = rules or json.loads((ROOT / "config/exam_rules.json").read_text())["technical_prototype"]
+    rules = FixedRules.model_validate(rules).model_dump()
     if directory.resolve() == destination.resolve():
         raise ValueError("Job and delivery directories must be distinct.")
     with job_lock(directory):

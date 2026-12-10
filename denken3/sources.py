@@ -5,21 +5,22 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import sqlite3
+from typing import Literal
 
 import pymupdf
 from pydantic import Field
 
-from .models import ID, Model, Text
+from .models import ID, Model, Subject, Text
 
-CODE = re.compile(r"(?:[HSR][0-9]{1,2}(?:上|下)?)-[AB][0-9]{1,2}(?:-[ab])?")
+CODE = re.compile(r"(?:[HSR][1-9][0-9]?(?:上|下)?)-[AB][1-9][0-9]?(?:-[ab])?")
 
 
 class Occurrence(Model):
     code: Text
-    subject: ID
+    subject: Subject
     source_id: ID
     official_answer: str | None = None
-    review: str = "unverified"
+    review: Literal["unverified", "needs_human_review"] = "unverified"
 
 
 class CanonicalPastQuestion(Model):
@@ -29,8 +30,17 @@ class CanonicalPastQuestion(Model):
     identical_confirmed: bool = False
 
 
+def require_distinct_paths(*paths):
+    existing = [path for path in paths if path is not None]
+    for i, path in enumerate(existing):
+        for other in existing[:i]:
+            if path.resolve() == other.resolve() or (path.exists() and other.exists() and path.samefile(other)):
+                raise ValueError("Source, image and cache paths must be distinct.")
+
+
 def extract(path: Path, *, page: int, kind: str, origin: str, image_path: Path | None = None):
     """Cache one page for human review. No inferred official answer or OCR confidence."""
+    require_distinct_paths(path, image_path)
     cache = {"kind": kind, "origin": origin, "page": page, "status": "needs_human_review"}
     try:
         data = path.read_bytes()
@@ -73,19 +83,34 @@ class SourceIndex:
                 self.trigram = False
 
     def put(self, record: CanonicalPastQuestion):
-        with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("PRAGMA foreign_keys = ON")
-            db.execute("INSERT INTO items VALUES (?,?,?) ON CONFLICT(id) DO UPDATE "
-                       "SET content=excluded.content, record=excluded.record",
-                       (record.id, record.text, record.model_dump_json()))
-            db.execute("DELETE FROM occurrences WHERE id = ?", (record.id,))
-            for occurrence in record.occurrences:
-                if not CODE.fullmatch(occurrence.code):
-                    raise ValueError("invalid occurrence code")
-                db.execute("INSERT INTO occurrences VALUES (?,?,?)", (occurrence.subject, occurrence.code, record.id))
-            if self.trigram:
-                db.execute("DELETE FROM terms WHERE id = ?", (record.id,))
-                db.execute("INSERT INTO terms VALUES (?,?)", (record.id, record.text))
+        record = CanonicalPastQuestion.model_validate(record.model_dump())
+        if record.identical_confirmed or any(o.official_answer is not None for o in record.occurrences):
+            raise ValueError("Official answers and identity claims require reviewed primary sources.")
+        keys = [(o.subject, o.code) for o in record.occurrences]
+        if any(not CODE.fullmatch(code) for _, code in keys):
+            raise ValueError("invalid occurrence code")
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate occurrence in record")
+        try:
+            with closing(sqlite3.connect(self.path)) as db, db:
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("INSERT INTO items VALUES (?,?,?) ON CONFLICT(id) DO NOTHING",
+                           (record.id, record.text, record.model_dump_json()))
+                stored, = db.execute("SELECT record FROM items WHERE id = ?", (record.id,)).fetchone()
+                if CanonicalPastQuestion.model_validate_json(stored) != record:
+                    raise ValueError("Canonical source ID already has different content.")
+                db.executemany("INSERT INTO occurrences VALUES (?,?,?) ON CONFLICT(subject, code) DO NOTHING",
+                               [(subject, code, record.id) for subject, code in keys])
+                for subject, code in keys:
+                    owner, = db.execute("SELECT id FROM occurrences WHERE subject = ? AND code = ?",
+                                        (subject, code)).fetchone()
+                    if owner != record.id:
+                        raise ValueError("Occurrence belongs to a different canonical source record.")
+                if self.trigram:
+                    db.execute("DELETE FROM terms WHERE id = ?", (record.id,))
+                    db.execute("INSERT INTO terms VALUES (?,?)", (record.id, record.text))
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Source registration conflicts with the index.") from exc
 
     def search(self, term, subject=None):
         term = term.strip()
