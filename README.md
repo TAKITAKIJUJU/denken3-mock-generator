@@ -48,3 +48,10 @@ bash setup-phase0.sh
 
 理論・電力・法規の共通構造、検証、取込、再開手順は [原典カタログ](docs/catalog/README.md) を参照。
 Gemini Neon Task の分野別抽出には [抽出仕様](docs/catalog/gemini-extraction.md) を使用する。
+
+## 正式仕様と次のCodexセッション
+
+[正式原本 v3.0 研究監査補足版](電験三種_模試自動生成_Codex実装原本_v3.0_研究監査補足版.txt)と
+[v3.1 補足仕様](docs/design/2026-12-11-v3.1-supplement.md)を適用順に沿って参照する。
+`job/source-catalog` の[非公開R2の実測・再開手順](docs/catalog/r2-backup.md#v31-入力の実測と保存の保留)と
+[次期Wave計画](docs/design/next-wave-roadmap.md)で引き継ぐ。
