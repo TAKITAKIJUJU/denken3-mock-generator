@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "denken3-mock-generator"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "sympy", "pint", "pydantic", "pymupdf", "schemdraw", "jinja2", "latex2mathml",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "hypothesis", "playwright"]
+
+[tool.setuptools.packages.find]
+include = ["denken3*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

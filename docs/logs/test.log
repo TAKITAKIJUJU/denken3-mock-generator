@@ -1,0 +1,57 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- /workspace/scratch/denken3-final-venv/bin/python
+hypothesis profile 'default'
+rootdir: /workspace/denken3-mock-generator
+configfile: pyproject.toml
+testpaths: tests
+plugins: hypothesis-6.170.39, platformdirs-4.14.10
+collecting ... collected 46 items
+
+tests/test_browser.py::test_mobile_scoring_and_restore[320] PASSED       [  2%]
+tests/test_browser.py::test_mobile_scoring_and_restore[360] PASSED       [  4%]
+tests/test_browser.py::test_mobile_scoring_and_restore[390] PASSED       [  6%]
+tests/test_browser.py::test_mobile_scoring_and_restore[412] PASSED       [  8%]
+tests/test_browser.py::test_mobile_scoring_and_restore[1024] PASSED      [ 10%]
+tests/test_browser.py::test_storage_failure_and_unselected_candidate PASSED [ 13%]
+tests/test_browser.py::test_blind_projection_excludes_private_fields PASSED [ 15%]
+tests/test_browser.py::test_official_shape_synthetic_scoring_and_html_escape PASSED [ 17%]
+tests/test_core.py::test_nearest[values0-updates0-5-E_DIST_NEAREST_TIE] PASSED [ 19%]
+tests/test_core.py::test_nearest[values1-updates1-1.01-E_DIST_DISPLAY_DUP] PASSED [ 21%]
+tests/test_core.py::test_nearest[values2-updates2-1.06-E_DIST_NEAREST_TIE] PASSED [ 23%]
+tests/test_core.py::test_nearest[values3-updates3-0-None] PASSED         [ 26%]
+tests/test_core.py::test_nearest[values4-updates4--2-None] PASSED        [ 28%]
+tests/test_core.py::test_nearest[values5-updates5-5-E_NUMERIC_TOLERANCE] PASSED [ 30%]
+tests/test_core.py::test_nearest[values6-updates6-5-E_NUMERIC_TOLERANCE] PASSED [ 32%]
+tests/test_core.py::test_nearest[values7-updates7-5-E_DIST_GAP] PASSED   [ 34%]
+tests/test_core.py::test_no_expressions_or_non_finite_values[NaN] PASSED [ 36%]
+tests/test_core.py::test_no_expressions_or_non_finite_values[Inf] PASSED [ 39%]
+tests/test_core.py::test_no_expressions_or_non_finite_values[1/2] PASSED [ 41%]
+tests/test_core.py::test_no_expressions_or_non_finite_values[1e3] PASSED [ 43%]
+tests/test_core.py::test_no_expressions_or_non_finite_values[1+1] PASSED [ 45%]
+tests/test_core.py::test_units_and_ids PASSED                            [ 47%]
+tests/test_core.py::test_independent_mna_and_qualitative_na PASSED       [ 50%]
+tests/test_core.py::test_negative_cases PASSED                           [ 52%]
+tests/test_core.py::test_b_rounding_dependency PASSED                    [ 54%]
+tests/test_core.py::test_hash_invalidation PASSED                        [ 56%]
+tests/test_core.py::test_generated_numeric_items PASSED                  [ 58%]
+tests/test_core.py::test_strict_bank_shortage PASSED                     [ 60%]
+tests/test_core.py::test_resume_and_immutable_outputs PASSED             [ 63%]
+tests/test_core.py::test_retry_budget_and_changed_revision PASSED        [ 65%]
+tests/test_core.py::test_audit_reply_requires_current_hash PASSED        [ 67%]
+tests/test_environment.py::test_sqlite_search PASSED                     [ 69%]
+tests/test_environment.py::test_sympy_real_and_complex PASSED            [ 71%]
+tests/test_environment.py::test_pint PASSED                              [ 73%]
+tests/test_environment.py::test_pydantic PASSED                          [ 76%]
+tests/test_environment.py::test_hypothesis_unit_roundtrip PASSED         [ 78%]
+tests/test_environment.py::test_pymupdf PASSED                           [ 80%]
+tests/test_environment.py::test_svg PASSED                               [ 82%]
+tests/test_environment.py::test_mathml PASSED                            [ 84%]
+tests/test_environment.py::test_jinja2 PASSED                            [ 86%]
+tests/test_environment.py::test_playwright_offline[320] PASSED           [ 89%]
+tests/test_environment.py::test_playwright_offline[360] PASSED           [ 91%]
+tests/test_environment.py::test_playwright_offline[390] PASSED           [ 93%]
+tests/test_environment.py::test_playwright_offline[412] PASSED           [ 95%]
+tests/test_sources.py::test_source_extraction_failure_and_review PASSED  [ 97%]
+tests/test_sources.py::test_twenty_query_relevance_cases PASSED          [100%]
+
+============================= 46 passed in 23.47s ==============================

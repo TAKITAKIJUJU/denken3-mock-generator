@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ title }}</title>
+<style>
+:root{font:1rem/1.6 system-ui,sans-serif;color:#19312d;background:#f4f5ef}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:45rem;margin:auto;padding:clamp(.75rem,4vw,2rem)}
+h1{font-size:clamp(1.4rem,5vw,2rem);margin:0}
+h2{font-size:1.2rem}
+p{overflow-wrap:anywhere}
+fieldset{margin:0 0 1rem;padding:.6rem;min-width:0;border:1px solid #b8c9c2;border-radius:.55rem}
+label{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.35rem;cursor:pointer}
+input{accent-color:#166453;flex-shrink:0}
+button,select{font:inherit;min-height:44px;border:1px solid #466b62;border-radius:.45rem;padding:.35rem .65rem;background:white;color:inherit}
+button[type=submit]{background:#166453;color:white}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #a45b14;outline-offset:2px}
+nav,.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.8rem 0}
+nav button[aria-current=true]{background:#d1e7de;border-color:#166453}
+article,#results{background:white;border-radius:.75rem;padding:.8rem;margin:.8rem 0}
+figure{margin:.6rem auto;text-align:center}
+svg{max-width:100%;height:auto}
+math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>{{ title }}</h1>
+<p>非学習用の試作。B の2候補から1問を選択してください。</p>
+<form id="exam">
+<label for="selection">B選択
+<select id="selection">
+<option value="">選択してください</option>
+{% for q in questions if q.id in payload.optional %}
+<option value="{{ q.id }}">問{{ questions.index(q) + 1 }}</option>
+{% endfor %}
+</select>
+</label>
+<nav aria-label="問題一覧">
+{% for q in questions %}<button type="button" data-jump="{{ loop.index0 }}">問{{ loop.index }}</button>{% endfor %}
+</nav>
+{% for q in questions %}
+<article data-item="{{ q.id }}" {% if not loop.first %}hidden{% endif %}>
+<h2 tabindex="-1">問{{ loop.index }}</h2>
+<p>{{ q.stem }}</p>
+{% if q.figure %}<figure>{{ q.figure }}</figure>{% endif %}
+{% for p in q.parts %}
+<fieldset data-part="{{ p.id }}">
+<legend>{{ p.prompt }}</legend>
+{% for c in p.choices %}
+<label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.text }}</label>
+{% endfor %}
+</fieldset>
+{% endfor %}
+</article>
+{% endfor %}
+<div class="actions"><button type="button" id="back">前へ</button><button type="button" id="next">次へ</button><button type="submit">採点する</button></div>
+<p role="status" id="status"></p>
+<button hidden type="button" id="confirm">未解答のまま採点</button>
+</form>
+<section id="results" hidden>
+<h2 tabindex="-1">採点結果</h2>
+<p id="score" role="status"></p>
+<div id="review"></div>
+<button type="button" id="retry">同じ問題で再受験</button>
+</section>
+{% for s in solutions %}
+<template data-solution="{{ s.id }}">
+<figure>{% if s.figure %}{{ s.figure }}{% endif %}</figure>
+{% for p in s.parts %}
+<section data-review-part="{{ p.id }}">
+<h3>{{ loop.index }}. 解説</h3>
+{{ p.formula }}
+{% for line in p.lines %}<p>{{ line }}</p>{% endfor %}
+<ol>{% for reason in p.rationales %}<li>{{ reason }}</li>{% endfor %}</ol>
+</section>
+{% endfor %}
+</template>
+{% endfor %}
+<script type="application/json" id="exam-data">{{ payload | tojson | replace('\u2028','\\u2028') | replace('\u2029','\\u2029') }}</script>
+<script>
+"use strict";
+const data = JSON.parse(document.querySelector("#exam-data").textContent);
+const storageKey = "denken3:" + data.hash;
+const exam = document.querySelector("#exam");
+const selection = document.querySelector("#selection");
+const articles = [...exam.querySelectorAll("article")];
+const jumps = [...exam.querySelectorAll("[data-jump]")];
+const inputs = [...exam.querySelectorAll("input[type=radio]")];
+const status = document.querySelector("#status");
+const confirm = document.querySelector("#confirm");
+const results = document.querySelector("#results");
+const review = document.querySelector("#review");
+let cursor = 0;
+
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!saved || typeof saved !== "object") return;
+    if (data.optional.includes(saved.selected)) selection.value = saved.selected;
+    for (const input of inputs) input.checked = saved.answers?.[input.name] === input.value;
+    if (Number.isInteger(saved.cursor) && saved.cursor >= 0 && saved.cursor < articles.length) cursor = saved.cursor;
+  } catch {}
+}
+function answers() {
+  return Object.fromEntries(inputs.filter(input => input.checked).map(input => [input.name, input.value]));
+}
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({selected: selection.value, answers: answers(), cursor}));
+  } catch {}
+}
+function show(index, focus = false) {
+  cursor = index;
+  articles.forEach((article, n) => {
+    article.hidden = n !== index;
+    jumps[n].setAttribute("aria-current", String(n === index));
+  });
+  document.querySelector("#back").disabled = index === 0;
+  document.querySelector("#next").disabled = index === articles.length - 1;
+  if (focus) articles[index].querySelector("h2").focus();
+}
+function grade(allowBlank) {
+  if (!data.optional.includes(selection.value)) {
+    status.textContent = "採点するB候補を選んでください。";
+    selection.focus();
+    return;
+  }
+  const active = new Set([...data.mandatory, selection.value]);
+  const responses = answers();
+  const missing = [...active].reduce((count, id) => count +
+    Object.keys(data.items[id]).filter(part => !responses[id + ":" + part]).length, 0);
+  if (missing && !allowBlank) {
+    status.textContent = "未解答が " + missing + " 件あります。";
+    confirm.hidden = false;
+    confirm.focus();
+    return;
+  }
+
+  let total = 0;
+  review.replaceChildren();
+  for (const [index, article] of articles.entries()) {
+    const id = article.dataset.item;
+    if (!active.has(id)) continue;
+    const heading = document.createElement("h3");
+    heading.textContent = "問" + (index + 1);
+    review.append(heading);
+    const solution = document.querySelector('template[data-solution="' + id + '"]').content.cloneNode(true);
+    for (const section of solution.querySelectorAll("[data-review-part]")) {
+      const part = section.dataset.reviewPart;
+      const rule = data.items[id][part];
+      const picked = responses[id + ":" + part];
+      const correct = picked === rule.answer;
+      if (correct) total += rule.points;
+      const message = document.createElement("p");
+      const field = [...article.querySelectorAll("fieldset")].find(node => node.dataset.part === part);
+      const answer = [...field.querySelectorAll("input")].find(node => node.value === rule.answer);
+      message.textContent = (picked ? (correct ? "正解" : "不正解") : "未解答") +
+        "。正答: " + answer.parentElement.textContent.trim();
+      section.querySelector("h3").after(message);
+    }
+    review.append(solution);
+  }
+  document.querySelector("#score").textContent = total + " / " + data.maximum + " 点";
+  exam.hidden = true;
+  results.hidden = false;
+  results.querySelector("h2").focus();
+}
+exam.addEventListener("change", () => {
+  confirm.hidden = true;
+  status.textContent = "";
+  save();
+});
+exam.addEventListener("submit", event => { event.preventDefault(); grade(false); });
+confirm.addEventListener("click", () => grade(true));
+jumps.forEach((button, index) => button.addEventListener("click", () => { show(index, true); save(); }));
+document.querySelector("#back").addEventListener("click", () => { show(cursor - 1, true); save(); });
+document.querySelector("#next").addEventListener("click", () => { show(cursor + 1, true); save(); });
+document.querySelector("#retry").addEventListener("click", () => {
+  exam.reset();
+  confirm.hidden = true;
+  status.textContent = "";
+  review.replaceChildren();
+  results.hidden = true;
+  exam.hidden = false;
+  show(0, true);
+  save();
+});
+restore();
+show(cursor);
+</script>
+</main>
+</body>
+</html>

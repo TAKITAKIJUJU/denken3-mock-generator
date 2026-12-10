@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>独立監査用</title>
+<style>body{max-width:48rem;margin:auto;padding:1rem;font:1rem/1.6 system-ui}svg{max-width:100%;height:auto}code{overflow-wrap:anywhere}</style>
+<h1>独立監査用</h1>
+<p>各問を独立に解き、成立性・唯一性・図との一致を確認してください。回答に各問の番号と監査入力ハッシュを添えてください。</p>
+{% for q in questions %}
+<section>
+<h2>{{ q.number }}</h2>
+<code>{{ q.hash }}</code>
+<p>{{ q.stem }}</p>
+{{ q.figure }}
+{% for p in q.parts %}
+<p>{{ p.prompt }}</p>
+<ol>{% for c in p.choices %}<li>{{ c.text }}</li>{% endfor %}</ol>
+{% endfor %}
+</section>
+{% endfor %}
+</html>

@@ -1,0 +1,223 @@
+{
+  "circuit": {
+    "components": [
+      {
+        "id": "v1",
+        "kind": "source",
+        "minus": "gnd",
+        "plus": "supply",
+        "value": "30"
+      },
+      {
+        "id": "r1",
+        "kind": "resistor",
+        "minus": "junction",
+        "plus": "supply",
+        "value": "6"
+      },
+      {
+        "id": "r2",
+        "kind": "resistor",
+        "minus": "gnd",
+        "plus": "junction",
+        "value": "8"
+      },
+      {
+        "id": "r3",
+        "kind": "resistor",
+        "minus": "branch",
+        "plus": "junction",
+        "value": "4"
+      },
+      {
+        "id": "r4",
+        "kind": "resistor",
+        "minus": "gnd",
+        "plus": "branch",
+        "value": "4"
+      }
+    ],
+    "frequency_hz": "0",
+    "ground": "gnd",
+    "label_locations": {
+      "r1": "top",
+      "r2": "top",
+      "r3": "right",
+      "r4": "bottom",
+      "v1": "left"
+    },
+    "layout": {
+      "branch": {
+        "x": 4,
+        "y": 0
+      },
+      "gnd": {
+        "x": 0,
+        "y": 0
+      },
+      "junction": {
+        "x": 4,
+        "y": 4
+      },
+      "supply": {
+        "x": 0,
+        "y": 4
+      }
+    },
+    "source_phase_deg": 0,
+    "voltage_basis": "dc"
+  },
+  "family": "series-parallel",
+  "id": "negative-control",
+  "kind": "numeric",
+  "law_refs": [],
+  "objective": "等価回路から測定対象の量を求める。",
+  "parameters": {
+    "p": "8",
+    "q": "4",
+    "r": "6",
+    "s": "4",
+    "v": "30"
+  },
+  "parts": [
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "impedance-plus-r",
+          "model_id": "impedance-plus-r",
+          "rationale": "全体に含まれる直列抵抗を再び足しています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.875"
+        },
+        {
+          "id": "impedance-times-two",
+          "model_id": "impedance-times-two",
+          "rationale": "回路全体のインピーダンスを二度数えています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.5"
+        },
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "A",
+          "value": "3"
+        },
+        {
+          "id": "subtract-r",
+          "model_id": "subtract-r",
+          "rationale": "全体から測定抵抗を外した回路に置き換えています。",
+          "text": null,
+          "unit": "A",
+          "value": "7.5"
+        },
+        {
+          "id": "r-only",
+          "model_id": "r-only",
+          "rationale": "コイルや並列部の影響を省き、直列抵抗だけで割っています。",
+          "text": null,
+          "unit": "A",
+          "value": "5"
+        }
+      ],
+      "depends_on": null,
+      "expected": "0",
+      "explanation": [
+        "右下の直列枝の抵抗を足す。その枝と斜めの抵抗は同じ二節点につながるため、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。",
+        "全体のインピーダンスの大きさは約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。",
+        "表示する値は 3.0 A。"
+      ],
+      "id": "current",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "current",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1を流れる電流の大きさを求めよ。",
+      "unit": "A"
+    },
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "linear-current",
+          "model_id": "linear-current",
+          "rationale": "ジュール熱の式で電流を二乗していません。",
+          "text": null,
+          "unit": "W",
+          "value": "18"
+        },
+        {
+          "id": "divide-by-two",
+          "model_id": "divide-by-two",
+          "rationale": "平均電力への換算をもう一度適用しています。",
+          "text": null,
+          "unit": "W",
+          "value": "27"
+        },
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "W",
+          "value": "54"
+        },
+        {
+          "id": "peak-power",
+          "model_id": "peak-power",
+          "rationale": "実効値の代わりにピーク値を使うと抵抗の電力が倍になります。",
+          "text": null,
+          "unit": "W",
+          "value": "108"
+        },
+        {
+          "id": "apparent-power",
+          "model_id": "apparent-power",
+          "rationale": "電源の電圧を使って回路全体への供給量を求めています。",
+          "text": null,
+          "unit": "W",
+          "value": "90"
+        }
+      ],
+      "depends_on": null,
+      "expected": "54",
+      "explanation": [
+        "右下の直列枝の抵抗を足す。その枝と斜めの抵抗は同じ二節点につながるため、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。",
+        "全体のインピーダンスの大きさは約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。",
+        "この電流を二乗し、抵抗 6 Ω を掛ける。実効電流を使っているので、さらに平均化する必要はない。",
+        "表示する値は 54.0 W。"
+      ],
+      "id": "power",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "power",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1で消費される平均電力を求めよ。",
+      "unit": "W"
+    }
+  ],
+  "recipe": "series-parallel",
+  "recipe_version": "1",
+  "revision": 1,
+  "schema_version": 1,
+  "section": "B",
+  "seed": 15,
+  "source_refs": [],
+  "stem": "図の直流回路を考える。電源と導線は理想的であり、各抵抗の値は図のとおりである。",
+  "subject": "theory",
+  "topic": "dc"
+}

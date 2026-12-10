@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>電験三種 技術検証用</title>
+<style>
+:root{font:1rem/1.6 system-ui,sans-serif;color:#19312d;background:#f4f5ef}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:45rem;margin:auto;padding:clamp(.75rem,4vw,2rem)}
+h1{font-size:clamp(1.4rem,5vw,2rem);margin:0}
+h2{font-size:1.2rem}
+p{overflow-wrap:anywhere}
+fieldset{margin:0 0 1rem;padding:.6rem;min-width:0;border:1px solid #b8c9c2;border-radius:.55rem}
+label{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.35rem;cursor:pointer}
+input{accent-color:#166453;flex-shrink:0}
+button,select{font:inherit;min-height:44px;border:1px solid #466b62;border-radius:.45rem;padding:.35rem .65rem;background:white;color:inherit}
+button[type=submit]{background:#166453;color:white}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #a45b14;outline-offset:2px}
+nav,.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.8rem 0}
+nav button[aria-current=true]{background:#d1e7de;border-color:#166453}
+article,#results{background:white;border-radius:.75rem;padding:.8rem;margin:.8rem 0}
+figure{margin:.6rem auto;text-align:center}
+svg{max-width:100%;height:auto}
+math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>電験三種 技術検証用</h1>
+<p>非学習用の試作。B の2候補から1問を選択してください。</p>
+<form id="exam">
+<label for="selection">B選択
+<select id="selection">
+<option value="">選択してください</option>
+
+<option value="ac-loop">問3</option>
+
+<option value="dc-network">問4</option>
+
+</select>
+</label>
+<nav aria-label="問題一覧">
+<button type="button" data-jump="0">問1</button><button type="button" data-jump="1">問2</button><button type="button" data-jump="2">問3</button><button type="button" data-jump="3">問4</button>
+</nav>
+
+<article data-item="charge" >
+<h2 tabindex="-1">問1</h2>
+<p>理想コンデンサについて正しい記述を選べ。</p>
+
+
+<fieldset data-part="main">
+<legend>五つから一つを選択。</legend>
+
+<label><input type="radio" name="charge:main" value="option-06d353c31841cebb2db36e6d"> 直流の定常状態でも電流が流れ続ける。</label>
+
+<label><input type="radio" name="charge:main" value="option-1b0fbb59441cc08ecd5dfe44"> 電圧を一定に保つと蓄えられる電荷は減り続ける。</label>
+
+<label><input type="radio" name="charge:main" value="option-7387dea3b674b4fbbd7203bf"> 容量が同じなら、端子電圧の大きさを増すと蓄える電荷の大きさは増す。</label>
+
+<label><input type="radio" name="charge:main" value="option-bf1bc6eedde4699d27e169cb"> 電圧が変わらなくても充電電流は増え続ける。</label>
+
+<label><input type="radio" name="charge:main" value="option-002bed1523a03d9f5a53d71a"> 無充電の状態でも正の電気エネルギーを蓄えている。</label>
+
+</fieldset>
+
+</article>
+
+<article data-item="measurement" hidden>
+<h2 tabindex="-1">問2</h2>
+<p>理想電圧計と理想電流計の接続について、正しい記述を選べ。</p>
+
+
+<fieldset data-part="main">
+<legend>五つから一つを選択。</legend>
+
+<label><input type="radio" name="measurement:main" value="option-f7e7f0ccc4f6d861664c7b13"> 電圧計は測定対象の枝に直列に接続する。</label>
+
+<label><input type="radio" name="measurement:main" value="option-74f45ef697cfd7aafd880e35"> 電流計は測りたい電流が通る枝に直列に接続する。</label>
+
+<label><input type="radio" name="measurement:main" value="option-0f7d3f8674b90c8451a29aef"> 理想電圧計の内部抵抗はゼロである。</label>
+
+<label><input type="radio" name="measurement:main" value="option-9b8a5f2290d23fba8c603b32"> 理想電流計の内部抵抗は無限大である。</label>
+
+<label><input type="radio" name="measurement:main" value="option-8b3023dcc44b417ccda0c74d"> 電流計で枝電流を測るときは計器をその枝と並列に接続する。</label>
+
+</fieldset>
+
+</article>
+
+<article data-item="ac-loop" hidden>
+<h2 tabindex="-1">問3</h2>
+<p>図の理想コイルと抵抗の直列回路に、周波数 50 Hz の正弦波交流を加える。定常状態とし、電圧・電流は実効値で扱う。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" height="202.84000000000003pt" width="262.52pt" viewBox="-111.22 -175.20000000000002 262.52 202.84000000000003"><circle cx="0" cy="-72" r="18" stroke="black" fill="none" stroke-width="2.0" /><path d="M 84.73 -84.73 a 4.5 4.5 135 1 1 -6.37 6.37" stroke="black" fill="none" stroke-width="2.0" /><path d="M 78.36 -78.36 a 4.5 4.5 135 1 1 -6.36 6.36" stroke="black" fill="none" stroke-width="2.0" /><path d="M 72 -72 a 4.5 4.5 135 1 1 -6.36 6.36" stroke="black" fill="none" stroke-width="2.0" /><path d="M 65.64 -65.64 a 4.5 4.5 135 1 1 -6.37 6.37" stroke="black" fill="none" stroke-width="2.0" /><path d="M 0.0,-0.0 L 0,-54 L 0,-54 M 0,-90 L 0,-90 L 0,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 9.000000000000004,-72.0 L 8.25,-73.863 L 7.5,-75.6 L 6.75,-77.091 L 6,-78.235 L 5.25,-78.955 L 4.5,-79.2 L 3.75,-78.955 L 3,-78.235 L 2.25,-77.091 L 1.5,-75.6 L 0.75,-73.863 L 0,-72 L -0.75,-70.137 L -1.5,-68.4 L -2.25,-66.909 L -3,-65.765 L -3.75,-65.045 L -4.5,-64.8 L -5.25,-65.045 L -6,-65.765 L -6.75,-66.909 L -7.5,-68.4 L -8.25,-70.137 L -9,-72" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-144.0 L 54,-144 L 57,-153 L 63,-135 L 69,-153 L 75,-135 L 81,-153 L 87,-135 L 90,-144 L 144,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 84.728,-84.728 M 59.272,-59.272 L 0,0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-0.0 L 0,14.4 L -9,14.4 L 9,14.4 M -6.3,18.72 L 6.3,18.72 M -1.8,23.04 L 1.8,23.04" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><text x="-30.599999999999998" y="-89.60000000000001" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="-30.599999999999998" dy="14.0">V1 50 V rms</tspan></text><text x="72.0" y="-170.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R1 9 Ω</tspan></text><text x="77.72754916218089" y="-80.2724508378191" dominant-baseline="hanging" fill="black" font-size="14.0" font-family="sans" text-anchor="start"><tspan x="77.72754916218089" dy="14.0">L1 0.045 H</tspan></text><text x="-10.080000000000002" y="-152.90883117545684" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-10.080000000000002" dy="14.0">+</tspan></text><text x="-10.080000000000002" y="-8.908831175456857" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-10.080000000000002" dy="14.0">−</tspan></text><circle cx="0" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="144" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /></svg></figure>
+
+<fieldset data-part="current">
+<legend>R1を流れる電流の大きさを求めよ。最も近い値を選べ。</legend>
+
+<label><input type="radio" name="ac-loop:current" value="option-a2c1b1da6118f8a03cd771dc"> 1.9 A</label>
+
+<label><input type="radio" name="ac-loop:current" value="option-6b5a8211edd580d184b8613d"> 1.5 A</label>
+
+<label><input type="radio" name="ac-loop:current" value="option-53ba6abf5cc00f09d7bb14d1"> 3.0 A</label>
+
+<label><input type="radio" name="ac-loop:current" value="option-b0596c58ddac2e40c6a532a5"> 6.4 A</label>
+
+<label><input type="radio" name="ac-loop:current" value="option-5e7b0067f22610ac2c8c016b"> 5.6 A</label>
+
+</fieldset>
+
+<fieldset data-part="power">
+<legend>R1で消費される平均電力を求めよ。最も近い値を選べ。</legend>
+
+<label><input type="radio" name="ac-loop:power" value="option-4b0c810c63a99541bfcccfba"> 26.9 W</label>
+
+<label><input type="radio" name="ac-loop:power" value="option-c9253a7eadfb08fc99a933ad"> 40.1 W</label>
+
+<label><input type="radio" name="ac-loop:power" value="option-b81b07e6630ff328514c21f2"> 80.1 W</label>
+
+<label><input type="radio" name="ac-loop:power" value="option-13e702da2813b9bf8982b279"> 160.2 W</label>
+
+<label><input type="radio" name="ac-loop:power" value="option-59f8eac5c04145aa9d64f1ab"> 149.2 W</label>
+
+</fieldset>
+
+</article>
+
+<article data-item="dc-network" hidden>
+<h2 tabindex="-1">問4</h2>
+<p>図の直流回路を考える。電源と導線は理想的であり、各抵抗の値は図のとおりである。</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" height="206.4pt" width="254.44400000000002pt" viewBox="-84.172 -175.20000000000002 254.44400000000002 206.4"><circle cx="0" cy="-72" r="18" stroke="black" fill="none" stroke-width="2.0" /><path d="M 0.0,-0.0 L 0,-54 L 0,-54 M 0,-90 L 0,-90 L 0,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 3.600000000000004,-63.0 L -3.6,-63" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 4.739383112700256e-15,-77.39999999999999 L 0,-84.6" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 3.600000000000005,-81.0 L -3.6,-81" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-144.0 L 54,-144 L 57,-153 L 63,-135 L 69,-153 L 75,-135 L 81,-153 L 87,-135 L 90,-144 L 144,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 84.728,-84.728 L 88.971,-76.243 L 72,-84.728 L 80.485,-67.757 L 63.515,-76.243 L 72,-59.272 L 55.029,-67.757 L 59.272,-59.272 L 0,0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 144,-90 L 153,-87 L 135,-81 L 153,-75 L 135,-69 L 153,-63 L 135,-57 L 144,-54 L 144,-0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-0.0 L 90,-0 L 87,9 L 81,-9 L 75,9 L 69,-9 L 63,9 L 57,-9 L 54,-0 L 0,-0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-0.0 L 0,14.4 L -9,14.4 L 9,14.4 M -6.3,18.72 L 6.3,18.72 M -1.8,23.04 L 1.8,23.04" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><text x="-30.599999999999998" y="-89.60000000000001" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="-30.599999999999998" dy="14.0">V1 30 V</tspan></text><text x="72.0" y="-170.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R1 6 Ω</tspan></text><text x="63.090454557049505" y="-94.90954544295047" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="63.090454557049505" dy="14.0">R2 8 Ω</tspan></text><text x="144.0" y="-161.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="144.0" dy="14.0">R3 4 Ω</tspan></text><text x="72.0" y="-1.4000000000000092" dominant-baseline="hanging" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R4 4 Ω</tspan></text><text x="-13.680000000000001" y="-154.4" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-13.680000000000001" dy="14.0">+</tspan></text><text x="-13.680000000000001" y="-10.4" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-13.680000000000001" dy="14.0">−</tspan></text><circle cx="144" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="144" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /></svg></figure>
+
+<fieldset data-part="current">
+<legend>R1を流れる電流の大きさを求めよ。</legend>
+
+<label><input type="radio" name="dc-network:current" value="option-0742a87e1e8946906007611b"> 1.9 A</label>
+
+<label><input type="radio" name="dc-network:current" value="option-e900e4fd6b43f27be714421d"> 1.5 A</label>
+
+<label><input type="radio" name="dc-network:current" value="option-f78ca06c37ba2fa5317a8aea"> 3.0 A</label>
+
+<label><input type="radio" name="dc-network:current" value="option-76d3df6ee082acf83b63b02b"> 7.5 A</label>
+
+<label><input type="radio" name="dc-network:current" value="option-2c18de9f103fe5bc2119abad"> 5.0 A</label>
+
+</fieldset>
+
+<fieldset data-part="power">
+<legend>R1で消費される平均電力を求めよ。</legend>
+
+<label><input type="radio" name="dc-network:power" value="option-aa536f16e76bd698271ebda9"> 18.0 W</label>
+
+<label><input type="radio" name="dc-network:power" value="option-6bee051ae4540dd9f1591b5b"> 27.0 W</label>
+
+<label><input type="radio" name="dc-network:power" value="option-dcff2bdf731c4f41a4817f65"> 54.0 W</label>
+
+<label><input type="radio" name="dc-network:power" value="option-f38d1bdb74476e27c6073ee7"> 108.0 W</label>
+
+<label><input type="radio" name="dc-network:power" value="option-65e77c6518271b89fa01d7e2"> 90.0 W</label>
+
+</fieldset>
+
+</article>
+
+<div class="actions"><button type="button" id="back">前へ</button><button type="button" id="next">次へ</button><button type="submit">採点する</button></div>
+<p role="status" id="status"></p>
+<button hidden type="button" id="confirm">未解答のまま採点</button>
+</form>
+<section id="results" hidden>
+<h2 tabindex="-1">採点結果</h2>
+<p id="score" role="status"></p>
+<div id="review"></div>
+<button type="button" id="retry">同じ問題で再受験</button>
+</section>
+
+<template data-solution="charge">
+<figure></figure>
+
+<section data-review-part="main">
+<h3>1. 解説</h3>
+
+<p>蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。</p>
+<ol><li>理想コンデンサでは定常時に電圧の時間変化がなく、電流は流れません。</li><li>電圧と容量が一定なら蓄える電荷も一定です。</li><li>蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。</li><li>充電電流は電圧の時間変化に対応します。</li><li>理想コンデンサの蓄積エネルギーは電圧がゼロならゼロです。</li></ol>
+</section>
+
+</template>
+
+<template data-solution="measurement">
+<figure></figure>
+
+<section data-review-part="main">
+<h3>1. 解説</h3>
+
+<p>直列に挿入すると枝の電流がそのまま計器を通ります。</p>
+<ol><li>電圧計は測りたい電位差がかかる二点に接続します。</li><li>直列に挿入すると枝の電流がそのまま計器を通ります。</li><li>理想電圧計の内部抵抗は無限大で、測定対象から電流を取りません。</li><li>理想電流計の内部抵抗はゼロで、枝に電圧降下を追加しません。</li><li>並列は枝を短絡する可能性があり、枝電流の測定には直列接続を使います。</li></ol>
+</section>
+
+</template>
+
+<template data-solution="ac-loop">
+<figure><svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" height="202.84000000000003pt" width="280.1515491621809pt" viewBox="-111.22 -175.20000000000002 280.1515491621809 202.84000000000003"><circle cx="0" cy="-72" r="18" stroke="black" fill="none" stroke-width="2.0" /><path d="M 84.73 -84.73 a 4.5 4.5 135 1 1 -6.37 6.37" stroke="black" fill="none" stroke-width="2.0" /><path d="M 78.36 -78.36 a 4.5 4.5 135 1 1 -6.36 6.36" stroke="black" fill="none" stroke-width="2.0" /><path d="M 72 -72 a 4.5 4.5 135 1 1 -6.36 6.36" stroke="black" fill="none" stroke-width="2.0" /><path d="M 65.64 -65.64 a 4.5 4.5 135 1 1 -6.37 6.37" stroke="black" fill="none" stroke-width="2.0" /><path d="M 0.0,-0.0 L 0,-54 L 0,-54 M 0,-90 L 0,-90 L 0,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 9.000000000000004,-72.0 L 8.25,-73.863 L 7.5,-75.6 L 6.75,-77.091 L 6,-78.235 L 5.25,-78.955 L 4.5,-79.2 L 3.75,-78.955 L 3,-78.235 L 2.25,-77.091 L 1.5,-75.6 L 0.75,-73.863 L 0,-72 L -0.75,-70.137 L -1.5,-68.4 L -2.25,-66.909 L -3,-65.765 L -3.75,-65.045 L -4.5,-64.8 L -5.25,-65.045 L -6,-65.765 L -6.75,-66.909 L -7.5,-68.4 L -8.25,-70.137 L -9,-72" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-144.0 L 54,-144 L 57,-153 L 63,-135 L 69,-153 L 75,-135 L 81,-153 L 87,-135 L 90,-144 L 144,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 84.728,-84.728 M 59.272,-59.272 L 0,0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-0.0 L 0,14.4 L -9,14.4 L 9,14.4 M -6.3,18.72 L 6.3,18.72 M -1.8,23.04 L 1.8,23.04" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><text x="-30.599999999999998" y="-89.60000000000001" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="-30.599999999999998" dy="14.0">V1 50 V rms</tspan></text><text x="72.0" y="-170.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R1 9 Ω（枝）</tspan></text><text x="77.72754916218089" y="-80.2724508378191" dominant-baseline="hanging" fill="black" font-size="14.0" font-family="sans" text-anchor="start"><tspan x="77.72754916218089" dy="14.0">L1 0.045 H（枝）</tspan></text><text x="-10.080000000000002" y="-152.90883117545684" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-10.080000000000002" dy="14.0">+</tspan></text><text x="-10.080000000000002" y="-8.908831175456857" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-10.080000000000002" dy="14.0">−</tspan></text><circle cx="0" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="144" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /></svg></figure>
+
+<section data-review-part="current">
+<h3>1. 解説</h3>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>I</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>V</mi></mrow><mrow><msqrt><mrow><msup><mi>R</mi><mrow><mn>2</mn></mrow></msup><mo>&#x0002B;</mo><mo stretchy="false">&#x00028;</mo><mn>2</mn><mi>&#x003C0;</mi><mi>f</mi><mi>L</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mn>2</mn></mrow></msup></mrow></msqrt></mrow></mfrac></mrow></math>
+<p>コイルのリアクタンスは周波数とインダクタンスの積に 2π を掛けて求める。抵抗分とリアクタンス分は位相が直交するので、二乗和の平方根で全体の大きさを得る。</p><p>全体のインピーダンスの大きさは約 16.759 Ω。電源電圧 50 V をこの値で割ると、R1 の電流は約 2.983 A。途中の計算は丸めずに進める。</p><p>表示する値は 3.0 A。</p>
+<ol><li>全体に含まれる直列抵抗を再び足しています。</li><li>回路全体のインピーダンスを二度数えています。</li><li>回路全体の関係と測定対象の条件を満たします。</li><li>全体から測定抵抗を外した回路に置き換えています。</li><li>コイルや並列部の影響を省き、直列抵抗だけで割っています。</li></ol>
+</section>
+
+<section data-review-part="power">
+<h3>2. 解説</h3>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>P</mi><mo>&#x0003D;</mo><msup><mi>I</mi><mrow><mn>2</mn></mrow></msup><mi>R</mi></mrow></math>
+<p>コイルのリアクタンスは周波数とインダクタンスの積に 2π を掛けて求める。抵抗分とリアクタンス分は位相が直交するので、二乗和の平方根で全体の大きさを得る。</p><p>全体のインピーダンスの大きさは約 16.759 Ω。電源電圧 50 V をこの値で割ると、R1 の電流は約 2.983 A。途中の計算は丸めずに進める。</p><p>この電流を二乗し、抵抗 9 Ω を掛ける。実効電流を使っているので、さらに平均化する必要はない。</p><p>表示する値は 80.1 W。</p>
+<ol><li>ジュール熱の式で電流を二乗していません。</li><li>平均電力への換算をもう一度適用しています。</li><li>回路全体の関係と測定対象の条件を満たします。</li><li>実効値の代わりにピーク値を使うと抵抗の電力が倍になります。</li><li>電源の電圧を使って回路全体への供給量を求めています。</li></ol>
+</section>
+
+</template>
+
+<template data-solution="dc-network">
+<figure><svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" height="206.4pt" width="263.894pt" viewBox="-84.172 -175.20000000000002 263.894 206.4"><circle cx="0" cy="-72" r="18" stroke="black" fill="none" stroke-width="2.0" /><path d="M 0.0,-0.0 L 0,-54 L 0,-54 M 0,-90 L 0,-90 L 0,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 3.600000000000004,-63.0 L -3.6,-63" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 4.739383112700256e-15,-77.39999999999999 L 0,-84.6" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 3.600000000000005,-81.0 L -3.6,-81" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-144.0 L 54,-144 L 57,-153 L 63,-135 L 69,-153 L 75,-135 L 81,-153 L 87,-135 L 90,-144 L 144,-144" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 84.728,-84.728 L 88.971,-76.243 L 72,-84.728 L 80.485,-67.757 L 63.515,-76.243 L 72,-59.272 L 55.029,-67.757 L 59.272,-59.272 L 0,0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-144.0 L 144,-90 L 153,-87 L 135,-81 L 153,-75 L 135,-69 L 153,-63 L 135,-57 L 144,-54 L 144,-0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 144.0,-0.0 L 90,-0 L 87,9 L 81,-9 L 75,9 L 69,-9 L 63,9 L 57,-9 L 54,-0 L 0,-0" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><path d="M 0.0,-0.0 L 0,14.4 L -9,14.4 L 9,14.4 M -6.3,18.72 L 6.3,18.72 M -1.8,23.04 L 1.8,23.04" stroke="black" fill="none" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" /><text x="-30.599999999999998" y="-89.60000000000001" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="-30.599999999999998" dy="14.0">V1 30 V</tspan></text><text x="72.0" y="-170.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R1 6 Ω（枝）</tspan></text><text x="63.090454557049505" y="-94.90954544295047" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="end"><tspan x="63.090454557049505" dy="14.0">R2 8 Ω（枝）</tspan></text><text x="144.0" y="-161.6" dominant-baseline="ideographic" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="144.0" dy="14.0">R3 4 Ω（枝）</tspan></text><text x="72.0" y="-1.4000000000000092" dominant-baseline="hanging" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="72.0" dy="14.0">R4 4 Ω（枝）</tspan></text><text x="-13.680000000000001" y="-154.4" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-13.680000000000001" dy="14.0">+</tspan></text><text x="-13.680000000000001" y="-10.4" dominant-baseline="central" fill="black" font-size="14.0" font-family="sans" text-anchor="middle"><tspan x="-13.680000000000001" dy="14.0">−</tspan></text><circle cx="144" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-0" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="144" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /><circle cx="0" cy="-144" r="2.7" stroke="black" fill="black" stroke-width="2.0" /></svg></figure>
+
+<section data-review-part="current">
+<h3>1. 解説</h3>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>I</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>V</mi></mrow><mrow><msub><mi>R</mi><mrow><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">l</mi></mrow></mrow></msub></mrow></mfrac></mrow></math>
+<p>右下の直列枝の抵抗を足す。その枝と斜めの抵抗は同じ二節点につながるため、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。</p><p>全体のインピーダンスの大きさは約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。</p><p>表示する値は 3.0 A。</p>
+<ol><li>全体に含まれる直列抵抗を再び足しています。</li><li>回路全体のインピーダンスを二度数えています。</li><li>回路全体の関係と測定対象の条件を満たします。</li><li>全体から測定抵抗を外した回路に置き換えています。</li><li>コイルや並列部の影響を省き、直列抵抗だけで割っています。</li></ol>
+</section>
+
+<section data-review-part="power">
+<h3>2. 解説</h3>
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>P</mi><mo>&#x0003D;</mo><msup><mi>I</mi><mrow><mn>2</mn></mrow></msup><mi>R</mi></mrow></math>
+<p>右下の直列枝の抵抗を足す。その枝と斜めの抵抗は同じ二節点につながるため、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。</p><p>全体のインピーダンスの大きさは約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。</p><p>この電流を二乗し、抵抗 6 Ω を掛ける。実効電流を使っているので、さらに平均化する必要はない。</p><p>表示する値は 54.0 W。</p>
+<ol><li>ジュール熱の式で電流を二乗していません。</li><li>平均電力への換算をもう一度適用しています。</li><li>回路全体の関係と測定対象の条件を満たします。</li><li>実効値の代わりにピーク値を使うと抵抗の電力が倍になります。</li><li>電源の電圧を使って回路全体への供給量を求めています。</li></ol>
+</section>
+
+</template>
+
+<script type="application/json" id="exam-data">{"hash": "920ebfd1f45be162d9a959650c3521ba3f473bcd45c362c8d9f9a6054b1757a3", "items": {"ac-loop": {"current": {"answer": "option-53ba6abf5cc00f09d7bb14d1", "points": 10}, "power": {"answer": "option-b81b07e6630ff328514c21f2", "points": 10}}, "charge": {"main": {"answer": "option-7387dea3b674b4fbbd7203bf", "points": 40}}, "dc-network": {"current": {"answer": "option-f78ca06c37ba2fa5317a8aea", "points": 10}, "power": {"answer": "option-dcff2bdf731c4f41a4817f65", "points": 10}}, "measurement": {"main": {"answer": "option-74f45ef697cfd7aafd880e35", "points": 40}}}, "mandatory": ["charge", "measurement"], "maximum": 100, "optional": ["ac-loop", "dc-network"]}</script>
+<script>
+"use strict";
+const data = JSON.parse(document.querySelector("#exam-data").textContent);
+const storageKey = "denken3:" + data.hash;
+const exam = document.querySelector("#exam");
+const selection = document.querySelector("#selection");
+const articles = [...exam.querySelectorAll("article")];
+const jumps = [...exam.querySelectorAll("[data-jump]")];
+const inputs = [...exam.querySelectorAll("input[type=radio]")];
+const status = document.querySelector("#status");
+const confirm = document.querySelector("#confirm");
+const results = document.querySelector("#results");
+const review = document.querySelector("#review");
+let cursor = 0;
+
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!saved || typeof saved !== "object") return;
+    if (data.optional.includes(saved.selected)) selection.value = saved.selected;
+    for (const input of inputs) input.checked = saved.answers?.[input.name] === input.value;
+    if (Number.isInteger(saved.cursor) && saved.cursor >= 0 && saved.cursor < articles.length) cursor = saved.cursor;
+  } catch {}
+}
+function answers() {
+  return Object.fromEntries(inputs.filter(input => input.checked).map(input => [input.name, input.value]));
+}
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({selected: selection.value, answers: answers(), cursor}));
+  } catch {}
+}
+function show(index, focus = false) {
+  cursor = index;
+  articles.forEach((article, n) => {
+    article.hidden = n !== index;
+    jumps[n].setAttribute("aria-current", String(n === index));
+  });
+  document.querySelector("#back").disabled = index === 0;
+  document.querySelector("#next").disabled = index === articles.length - 1;
+  if (focus) articles[index].querySelector("h2").focus();
+}
+function grade(allowBlank) {
+  if (!data.optional.includes(selection.value)) {
+    status.textContent = "採点するB候補を選んでください。";
+    selection.focus();
+    return;
+  }
+  const active = new Set([...data.mandatory, selection.value]);
+  const responses = answers();
+  const missing = [...active].reduce((count, id) => count +
+    Object.keys(data.items[id]).filter(part => !responses[id + ":" + part]).length, 0);
+  if (missing && !allowBlank) {
+    status.textContent = "未解答が " + missing + " 件あります。";
+    confirm.hidden = false;
+    confirm.focus();
+    return;
+  }
+
+  let total = 0;
+  review.replaceChildren();
+  for (const [index, article] of articles.entries()) {
+    const id = article.dataset.item;
+    if (!active.has(id)) continue;
+    const heading = document.createElement("h3");
+    heading.textContent = "問" + (index + 1);
+    review.append(heading);
+    const solution = document.querySelector('template[data-solution="' + id + '"]').content.cloneNode(true);
+    for (const section of solution.querySelectorAll("[data-review-part]")) {
+      const part = section.dataset.reviewPart;
+      const rule = data.items[id][part];
+      const picked = responses[id + ":" + part];
+      const correct = picked === rule.answer;
+      if (correct) total += rule.points;
+      const message = document.createElement("p");
+      const field = [...article.querySelectorAll("fieldset")].find(node => node.dataset.part === part);
+      const answer = [...field.querySelectorAll("input")].find(node => node.value === rule.answer);
+      message.textContent = (picked ? (correct ? "正解" : "不正解") : "未解答") +
+        "。正答: " + answer.parentElement.textContent.trim();
+      section.querySelector("h3").after(message);
+    }
+    review.append(solution);
+  }
+  document.querySelector("#score").textContent = total + " / " + data.maximum + " 点";
+  exam.hidden = true;
+  results.hidden = false;
+  results.querySelector("h2").focus();
+}
+exam.addEventListener("change", () => {
+  confirm.hidden = true;
+  status.textContent = "";
+  save();
+});
+exam.addEventListener("submit", event => { event.preventDefault(); grade(false); });
+confirm.addEventListener("click", () => grade(true));
+jumps.forEach((button, index) => button.addEventListener("click", () => { show(index, true); save(); }));
+document.querySelector("#back").addEventListener("click", () => { show(cursor - 1, true); save(); });
+document.querySelector("#next").addEventListener("click", () => { show(cursor + 1, true); save(); });
+document.querySelector("#retry").addEventListener("click", () => {
+  exam.reset();
+  confirm.hidden = true;
+  status.textContent = "";
+  review.replaceChildren();
+  results.hidden = true;
+  exam.hidden = false;
+  show(0, true);
+  save();
+});
+restore();
+show(cursor);
+</script>
+</main>
+</body>
+</html>

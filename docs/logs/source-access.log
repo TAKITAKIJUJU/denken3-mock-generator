@@ -1,0 +1,6 @@
+https://www.shiken.or.jp/chief/third/qa/
+curl: (56) CONNECT tunnel failed, response 403
+HTTP 000; proxy CONNECT 403
+https://www.shiken.or.jp/shiken/faq/faq08/000082.html
+curl: (56) CONNECT tunnel failed, response 403
+HTTP 000; proxy CONNECT 403

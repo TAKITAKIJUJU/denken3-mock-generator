@@ -1,0 +1,4 @@
+Chromium 156.0.8078.79
+Page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR at file:///workspace/denken3-mock-generator/output/phase0-r1.html
+Call log:
+  - navigating to "file:///workspace/denken3-mock-generator/output/phase0-r1.html", waiting until "load"

@@ -1,0 +1,63 @@
+Python 3.12.14 | SQLite 3.53.1
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+Collecting annotated-types==0.8.0 (from -r requirements.lock (line 1))
+  Downloading annotated_types-0.8.0-py3-none-any.whl (13 kB)
+Collecting flexcache==0.3 (from -r requirements.lock (line 2))
+  Downloading flexcache-0.3-py3-none-any.whl (13 kB)
+Collecting flexparser==0.4 (from -r requirements.lock (line 3))
+  Downloading flexparser-0.4-py3-none-any.whl (27 kB)
+Collecting greenlet==3.5.6 (from -r requirements.lock (line 4))
+  Downloading greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 61.0 MB/s eta 0:00:00
+Collecting hypothesis==6.170.39 (from -r requirements.lock (line 5))
+  Downloading hypothesis-6.170.39-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (1.2 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.2/1.2 MB 66.6 MB/s eta 0:00:00
+Collecting iniconfig==2.3.1 (from -r requirements.lock (line 6))
+  Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+Collecting jinja2==3.1.6 (from -r requirements.lock (line 7))
+  Downloading jinja2-3.1.6-py3-none-any.whl (134 kB)
+Collecting latex2mathml==3.81.1 (from -r requirements.lock (line 8))
+  Downloading latex2mathml-3.81.1-py3-none-any.whl (79 kB)
+Collecting markupsafe==3.0.4 (from -r requirements.lock (line 9))
+  Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
+Collecting mpmath==1.3.0 (from -r requirements.lock (line 10))
+  Downloading mpmath-1.3.0-py3-none-any.whl (536 kB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 536.2/536.2 kB 50.2 MB/s eta 0:00:00
+Collecting packaging==26.4 (from -r requirements.lock (line 11))
+  Downloading packaging-26.4-py3-none-any.whl (140 kB)
+Collecting pint==0.26.2 (from -r requirements.lock (line 12))
+  Downloading pint-0.26.2-py3-none-any.whl (351 kB)
+Collecting platformdirs==4.14.10 (from -r requirements.lock (line 13))
+  Downloading platformdirs-4.14.10-py3-none-any.whl (94 kB)
+Collecting playwright==1.65.3 (from -r requirements.lock (line 14))
+  Downloading playwright-1.65.3-py3-none-manylinux1_x86_64.whl (54.4 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 54.4/54.4 MB 74.1 MB/s eta 0:00:00
+Collecting pluggy==1.7.0 (from -r requirements.lock (line 15))
+  Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+Collecting pydantic==2.14.4 (from -r requirements.lock (line 16))
+  Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+Collecting pydantic-core==2.50.5 (from -r requirements.lock (line 17))
+  Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 66.4 MB/s eta 0:00:00
+Collecting pygments==2.21.0 (from -r requirements.lock (line 18))
+  Downloading pygments-2.21.0-py3-none-any.whl (1.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.3/1.3 MB 73.4 MB/s eta 0:00:00
+Collecting pymupdf==1.28.2 (from -r requirements.lock (line 19))
+  Downloading pymupdf-1.28.2-cp310-abi3-manylinux_2_28_x86_64.whl (25.8 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 25.8/25.8 MB 69.0 MB/s eta 0:00:00
+Collecting pytest==9.2.0 (from -r requirements.lock (line 20))
+  Downloading pytest-9.2.0-py3-none-any.whl (411 kB)
+Collecting schemdraw==0.23 (from -r requirements.lock (line 21))
+  Downloading schemdraw-0.23-py3-none-any.whl (152 kB)
+Collecting sortedcontainers==2.4.0 (from -r requirements.lock (line 22))
+  Downloading sortedcontainers-2.4.0-py2.py3-none-any.whl (29 kB)
+Collecting sympy==1.14.0 (from -r requirements.lock (line 23))
+  Downloading sympy-1.14.0-py3-none-any.whl (6.3 MB)
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6.3/6.3 MB 62.6 MB/s eta 0:00:00
+Collecting typing-extensions==4.16.0 (from -r requirements.lock (line 24))
+  Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Collecting typing-inspection==0.4.5 (from -r requirements.lock (line 25))
+  Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+Installing collected packages: sortedcontainers, mpmath, typing-extensions, sympy, schemdraw, pymupdf, pygments, pluggy, platformdirs, packaging, markupsafe, latex2mathml, iniconfig, hypothesis, greenlet, annotated-types, typing-inspection, pytest, pydantic-core, playwright, jinja2, flexparser, flexcache, pydantic, pint
+Successfully installed annotated-types-0.8.0 flexcache-0.3 flexparser-0.4 greenlet-3.5.6 hypothesis-6.170.39 iniconfig-2.3.1 jinja2-3.1.6 latex2mathml-3.81.1 markupsafe-3.0.4 mpmath-1.3.0 packaging-26.4 pint-0.26.2 platformdirs-4.14.10 playwright-1.65.3 pluggy-1.7.0 pydantic-2.14.4 pydantic-core-2.50.5 pygments-2.21.0 pymupdf-1.28.2 pytest-9.2.0 schemdraw-0.23 sortedcontainers-2.4.0 sympy-1.14.0 typing-extensions-4.16.0 typing-inspection-0.4.5
+No broken requirements found.

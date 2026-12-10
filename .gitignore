@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local source material and mutable job workspace
+*.pdf
+sources/private/
+*.sqlite3*
+jobs/**/.lock
+jobs/**/.tmp-*
+jobs/**/working/
+output/.lock
+!docs/logs/*.log

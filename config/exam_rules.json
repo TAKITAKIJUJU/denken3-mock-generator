@@ -1,0 +1,14 @@
+{
+  "official_rules": {
+    "status": "unverified",
+    "exam_session": null,
+    "reference": "https://www.shiken.or.jp/chief/third/qa/"
+  },
+  "technical_prototype": {
+    "id": "phase0-r1",
+    "title": "電験三種 技術検証用",
+    "mandatory": ["charge", "measurement"],
+    "select_one": ["ac-loop", "dc-network"],
+    "total_points": 100
+  }
+}

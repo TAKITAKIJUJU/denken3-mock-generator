@@ -1,0 +1,83 @@
+{
+  "circuit": null,
+  "family": "instrument",
+  "id": "measurement",
+  "kind": "knowledge",
+  "law_refs": [],
+  "objective": "理想素子と測定の前提を説明できる。",
+  "parameters": {},
+  "parts": [
+    {
+      "answer": "choice-2",
+      "choices": [
+        {
+          "id": "choice-1",
+          "model_id": null,
+          "rationale": "電圧計は測りたい電位差がかかる二点に接続します。",
+          "text": "電圧計は測定対象の枝に直列に接続する。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-2",
+          "model_id": null,
+          "rationale": "直列に挿入すると枝の電流がそのまま計器を通ります。",
+          "text": "電流計は測りたい電流が通る枝に直列に接続する。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-3",
+          "model_id": null,
+          "rationale": "理想電圧計の内部抵抗は無限大で、測定対象から電流を取りません。",
+          "text": "理想電圧計の内部抵抗はゼロである。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-4",
+          "model_id": null,
+          "rationale": "理想電流計の内部抵抗はゼロで、枝に電圧降下を追加しません。",
+          "text": "理想電流計の内部抵抗は無限大である。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-5",
+          "model_id": null,
+          "rationale": "並列は枝を短絡する可能性があり、枝電流の測定には直列接続を使います。",
+          "text": "電流計で枝電流を測るときは計器をその枝と並列に接続する。",
+          "unit": null,
+          "value": null
+        }
+      ],
+      "depends_on": null,
+      "expected": null,
+      "explanation": [
+        "直列に挿入すると枝の電流がそのまま計器を通ります。"
+      ],
+      "id": "main",
+      "interval": null,
+      "margin": "0",
+      "measurement": null,
+      "metric": null,
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 40,
+      "prompt": "五つから一つを選択。",
+      "unit": null
+    }
+  ],
+  "recipe": null,
+  "recipe_version": null,
+  "revision": 1,
+  "schema_version": 1,
+  "section": "A",
+  "seed": null,
+  "source_refs": [],
+  "stem": "理想電圧計と理想電流計の接続について、正しい記述を選べ。",
+  "subject": "theory",
+  "topic": "instrument"
+}

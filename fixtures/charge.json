@@ -1,0 +1,83 @@
+{
+  "id": "charge",
+  "revision": 1,
+  "schema_version": 1,
+  "subject": "theory",
+  "kind": "knowledge",
+  "section": "A",
+  "topic": "capacitor",
+  "family": "capacitor",
+  "objective": "理想素子と測定の前提を説明できる。",
+  "stem": "理想コンデンサについて正しい記述を選べ。",
+  "source_refs": [],
+  "law_refs": [],
+  "circuit": null,
+  "recipe": null,
+  "recipe_version": null,
+  "seed": null,
+  "parameters": {},
+  "parts": [
+    {
+      "id": "main",
+      "prompt": "五つから一つを選択。",
+      "choices": [
+        {
+          "id": "choice-1",
+          "text": "直流の定常状態でも電流が流れ続ける。",
+          "value": null,
+          "unit": null,
+          "model_id": null,
+          "rationale": "理想コンデンサでは定常時に電圧の時間変化がなく、電流は流れません。"
+        },
+        {
+          "id": "choice-2",
+          "text": "電圧を一定に保つと蓄えられる電荷は減り続ける。",
+          "value": null,
+          "unit": null,
+          "model_id": null,
+          "rationale": "電圧と容量が一定なら蓄える電荷も一定です。"
+        },
+        {
+          "id": "choice-3",
+          "text": "容量が同じなら、端子電圧の大きさを増すと蓄える電荷の大きさは増す。",
+          "value": null,
+          "unit": null,
+          "model_id": null,
+          "rationale": "蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。"
+        },
+        {
+          "id": "choice-4",
+          "text": "電圧が変わらなくても充電電流は増え続ける。",
+          "value": null,
+          "unit": null,
+          "model_id": null,
+          "rationale": "充電電流は電圧の時間変化に対応します。"
+        },
+        {
+          "id": "choice-5",
+          "text": "無充電の状態でも正の電気エネルギーを蓄えている。",
+          "value": null,
+          "unit": null,
+          "model_id": null,
+          "rationale": "理想コンデンサの蓄積エネルギーは電圧がゼロならゼロです。"
+        }
+      ],
+      "answer": "choice-3",
+      "points": 40,
+      "explanation": [
+        "蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。"
+      ],
+      "expected": null,
+      "unit": null,
+      "measurement": null,
+      "metric": null,
+      "places": 1,
+      "mode": "exact",
+      "interval": null,
+      "margin": "0",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "depends_on": null
+    }
+  ]
+}
