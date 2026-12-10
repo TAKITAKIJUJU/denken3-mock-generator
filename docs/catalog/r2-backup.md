@@ -32,17 +32,19 @@ checkpoint_id='<checkpoint-id>'
 すでに存在する場合は、別のディレクトリ名で実行する。
 
 コマンド出力の `database` がSQLiteのファイル名。既存のカタログCLIを使う際は
-通常の開発依存もセットアップし、復元したSQLiteに対して
-`python -m denken3.catalog stats --db "$db"` を実行する。復元した監査記録と照合キューを
+通常の開発依存もセットアップする。`stats` は起動時にDBを初期化するため、
+検証済みの復元DBは保全し、Git管理外に作った検査用コピーに対して
+`python -m denken3.catalog stats --db "$db_copy"` を実行する。復元した監査記録と照合キューを
 読んで再開地点を確認する。新しい入力があるときだけ
 [原典カタログの差分取込手順](README.md)を使う。
 
 ## 初回の統合チェックポイントを保存する
 
-[最新の実測と保留条件](#v31-入力の実測と保存の保留)を先に確認する。
-保存前に旧認証情報の失効と対象バケット専用の新しい認証情報の設定をユーザー確認で確定する。
-指定アーカイブの利用権限とバケットの非公開設定も確認する。S3の一覧取得だけでは
-認証情報の更新や、管理側の公開設定を確認できない。条件が揃うまで以下の保存手順は保留する。
+[初回チェックポイントの実測](#v31-初回チェックポイントの実測)を先に確認する。
+保存前に、認証情報の更新と対象バケットへの権限、アーカイブの利用権限、
+管理側の非公開設定を確認する。S3の一覧取得だけでは認証情報の更新や公開設定を確認できない。
+下記の実地検証では、利用権限と非公開設定の確認に加え、ユーザーの明示指示により
+当該保存に限って現行の認証情報を利用した。
 
 ```bash
 set -e
@@ -116,7 +118,8 @@ if len(expected) != 34 or len(actual) != 34 or expected != actual:
 print(json.dumps(verify_tree(restored, initial=True), ensure_ascii=False, indent=2))
 print("全34ファイルが一致")
 PYTHON
-"$PY" -m denken3.catalog stats --db "$restore_root/restored/catalog.sqlite3"
+install -m 600 "$restore_root/restored/catalog.sqlite3" "$restore_root/catalog-inspection.sqlite3"
+"$PY" -m denken3.catalog stats --db "$restore_root/catalog-inspection.sqlite3"
 ```
 
 ## 以降の版を保存する
@@ -185,7 +188,7 @@ SQLiteの整合性検査は `ok`、外部キー違反は0件。収録件数は�
 
 外部通信の確認は各サイトのトップページへのHTTPS GETで行った。
 
-## v3.1 入力の実測と保存の保留
+## v3.1 初回チェックポイントの実測
 
 v3.1（2026-12-11 JST）の検証。実行用の分離チェックアウト開始点は
 `job/source-catalog` の `e92b6022d7123c74dfaf33c051286b4e3009c8e3`。
@@ -196,11 +199,18 @@ v3.1（2026-12-11 JST）の検証。実行用の分離チェックアウト開�
 |---|---|
 | Drive | `catalog-private-three-subjects-complete.tar.gz`、ID `1bQklWKnQwhJaBsFUNflEeT6q9PDwjVAF`、MIME `application/gzip`、メタデータの `shared=false` を確認。認証済みDriveコネクタのファイル参照から、ワークスペースのファイル取り込み機能で実バイト列を取得した。参照URLへCloudシェルから直接接続する経路はプロキシのCONNECTがHTTP 403。送信ポリシーは変更せず、連携のファイル取り込み機能で取得できた。 |
 | 圧縮ファイル | 27,501,997バイト。SHA-256 `b6eb5ea84880654eb4f778de639f3d5de9c231444582250f70148236d73408e0`、補助MD5 `4328810efdedb3110e30df6ddaad292b`。期待値と一致。gzip識別子と既存コードによる安全展開を確認。検証前後の入力SHA-256は一致した。 |
-| 展開 | 通常ファイル34件。相対パスとSHA-256の台帳はGit管理外で権限0600。復元側との照合は保存・復元の実施後。 |
+| 展開 | 通常ファイル34件。相対パスとSHA-256の台帳はGit管理外で権限0600。別ディレクトリへの復元後、34件すべてでパスとSHA-256が一致。 |
 | SQLite・変換済み文書 | `catalog.sqlite3` のSHA-256 `5829ab8528209fbf73cf7f50ceca3c22ef1027ce29d11e726b7c3293a682e59c` がマニフェストと一致。読み取り専用で `integrity_check=ok`、外部キー違反0。現行22文書のID・正規化ファイル・SHA-256が一致。 |
-| R2読取 | 4つの環境変数が設定済み。既存CLIの `history` が成功し、チェックポイントは0件。R2の設定値・資格情報は記録していない。 |
-| R2書込と復元 | **保留**。ユーザー確認で認証情報の更新は未確認。利用権限と管理側の非公開設定も保存前に確認する。予定キーは `catalog/checkpoints/v1/three-subjects-complete-2026-12-10.tar.gz`。保存、R2読み戻し、同一環境での復元、全34ファイルの比較、別セッションの復元は未実施。 |
+| 認証・利用権限 | 接続用の環境変数4項目が設定済み。利用者が個人学習用・非公開保存の利用権限を確認して書き込みを明示許可。今回に限り現行認証情報を継続利用する訂正指示を適用。認証更新は未確認。 |
+| 非公開設定 | 管理APIを読み取り、S3の接続先と同一アカウントのバケット `denken3-private` で `r2.dev` 無効、カスタムドメイン0件を確認。公開、共有、アクセス設定を変更していない。 |
+| R2保存 | `saved`。キーは `catalog/checkpoints/v1/three-subjects-complete-2026-12-10.tar.gz`。保存前の `history` は0件、保存後は対象IDが1件。保存時刻は `2026-12-10T19:17:56.859Z`（2026-12-11 04:17:56.859 JST）。`HeadObject` はHTTP 200で27,501,997バイト、SHA-256メタデータはローカル実測と一致。 |
+| R2復元 | 同一Codex環境で新規ディレクトリへ復元。独立測定した圧縮SHA-256で読み戻しを照合し、全34ファイルと復元DBを検証。復元後の3科目集計と22文書のハッシュは保存前に一致。新規Codex環境から添付なしでの復元は未実施。 |
 | 自動テスト | Linux x86_64、Python 3.12.14、SQLite 3.53.1（FTS5 trigram）、Chromium 156.0.8078.79。両lockをハッシュ検証付きで導入し、`PYTHONDONTWRITEBYTECODE=1 python -m pytest -q` で162合格、失敗・skip・xfail・未実行0、27.87秒。システムのanyioプラグインによるpytest非推奨警告1件。合成R2回帰とブラウザ試験を含む。Android実機、公式サイト・APIの再試験、実R2データ往復は別工程。 |
+
+`save --initial` と `restore --initial --sha256` は既存の `e92b602` の実装を使用した。
+既存オブジェクトの上書きや削除、意図的な衝突試験は行っていない。復元DBへ
+`stats` を直接かけると初期化処理が書き込むため、検査用コピーだけを使用し、
+復元DBのSHA-256が不変であることを再確認した。
 
 ### 科目別の実測集計
 
@@ -211,7 +221,8 @@ v3.1（2026-12-11 JST）の検証。実行用の分離チェックアウト開�
 | 法規 | 4 | 546 | 253 | 323 | 1615 | 300 |
 | 合計 | 22 | 2460 | 1182 | 1413 | 7065 | 1391 |
 
-すべて初回の期待値と一致。申告頁は資料メタデータの合計、大問は親問題、解答対象は採点単位、
+元データとR2復元データでいずれも初回の期待値と一致した。復元側は読み取り専用検証と
+検査用コピーへの `stats` の双方で確認した。申告頁は資料メタデータの合計、大問は親問題、解答対象は採点単位、
 出題履歴は公式照合済み一意回数とは別の候補数。法規の大問は法令系47、技術基準・解釈系115、
 電気施設管理64、旧年度B問題27。対象3科目と法規の書誌範囲は[補足仕様](../design/2026-12-11-v3.1-supplement.md#対象科目と母集団)を参照。
 
@@ -253,13 +264,12 @@ v3.1（2026-12-11 JST）の検証。実行用の分離チェックアウト開�
 次のタスクへは次の指示で再開できる。
 
 > job/source-catalog の最新版から AGENTS.md、正式原本、v3.1補足と次期計画を読み、
-> R2運用記録の初回入力の実測を確認してください。旧R2認証の失効と新しい限定キーの設定、
-> 利用権限、非公開を確認後、必要なら指定Drive IDから正規取得し、同じSHA-256で
-> 初回チェックポイントを保存して別ディレクトリへ復元し、34ファイルを照合してください。
-> その後、新規Codex環境でも復元を再検証してください。原典の再取込、公開、mainマージは不要です。
+> R2運用記録に従い、新規Codex環境から `three-subjects-complete-2026-12-10` を
+> 記録済みSHA-256で復元し、SQLite、22文書と科目別集計を確認してください。
+> 原典の再取込、公開、mainマージは不要です。検証後は指定されたWaveから再開してください。
 
-完全に新しい環境での受入試験は、初回保存が成功し `history` に登録された後に行う。
-上記4変数と両lockを用意し、ブランチのルートから次を実行する。
+新規環境での受入試験には、対象バケットの読取権限を持つ上記4変数と両lockを用意する。
+`history` で初回IDとバイト数を確認し、ブランチのルートから次を実行する。
 
 ```bash
 set -e
@@ -272,5 +282,6 @@ mkdir -m 700 -p .catalog-data
 restore_root="$(mktemp -d .catalog-data/initial-verify.XXXXXXXX)"
 "$PY" -m denken3.catalog.backup restore --initial --sha256 "$archive_sha256" \
   "$checkpoint_id" "$restore_root/restored"
-"$PY" -m denken3.catalog stats --db "$restore_root/restored/catalog.sqlite3"
+install -m 600 "$restore_root/restored/catalog.sqlite3" "$restore_root/catalog-inspection.sqlite3"
+"$PY" -m denken3.catalog stats --db "$restore_root/catalog-inspection.sqlite3"
 ```
