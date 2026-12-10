@@ -1,6 +1,6 @@
 {
   "id": "measurement",
-  "revision": 1,
+  "revision": 2,
   "schema_version": 1,
   "subject": "theory",
   "kind": "knowledge",
@@ -8,7 +8,7 @@
   "topic": "instrument",
   "family": "instrument",
   "objective": "理想素子と測定の前提を説明できる。",
-  "stem": "理想電圧計と理想電流計の接続について、正しい記述を選べ。",
+  "stem": "理想電圧計と理想電流計の性質および接続について考える。",
   "source_refs": [],
   "law_refs": [],
   "circuit": null,
@@ -19,7 +19,7 @@
   "parts": [
     {
       "id": "main",
-      "prompt": "五つから一つを選択。",
+      "prompt": "次の記述のうち、正しいものを一つ選べ。",
       "choices": [
         {
           "id": "choice-1",
@@ -59,7 +59,7 @@
           "value": null,
           "unit": null,
           "model_id": null,
-          "rationale": "並列は枝を短絡する可能性があり、枝電流の測定には直列接続を使います。"
+          "rationale": "内部抵抗がゼロの理想電流計を枝と並列につなぐと、枝の両端を短絡します。枝電流の測定には直列接続を使います。"
         }
       ],
       "answer": "choice-2",

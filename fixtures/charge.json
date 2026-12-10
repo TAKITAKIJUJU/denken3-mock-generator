@@ -1,6 +1,6 @@
 {
   "id": "charge",
-  "revision": 1,
+  "revision": 2,
   "schema_version": 1,
   "subject": "theory",
   "kind": "knowledge",
@@ -8,7 +8,7 @@
   "topic": "capacitor",
   "family": "capacitor",
   "objective": "理想素子と測定の前提を説明できる。",
-  "stem": "理想コンデンサについて正しい記述を選べ。",
+  "stem": "理想コンデンサについて考える。",
   "source_refs": [],
   "law_refs": [],
   "circuit": null,
@@ -19,7 +19,7 @@
   "parts": [
     {
       "id": "main",
-      "prompt": "五つから一つを選択。",
+      "prompt": "次の記述のうち、正しいものを一つ選べ。",
       "choices": [
         {
           "id": "choice-1",
@@ -35,11 +35,11 @@
           "value": null,
           "unit": null,
           "model_id": null,
-          "rationale": "電圧と容量が一定なら蓄える電荷も一定です。"
+          "rationale": "電圧と静電容量が一定なら蓄える電荷も一定です。"
         },
         {
           "id": "choice-3",
-          "text": "容量が同じなら、端子電圧の大きさを増すと蓄える電荷の大きさは増す。",
+          "text": "静電容量が同じなら、端子電圧の大きさを増すと蓄える電荷の大きさは増す。",
           "value": null,
           "unit": null,
           "model_id": null,

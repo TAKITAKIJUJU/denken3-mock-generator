@@ -10,7 +10,7 @@ import sympy as sp
 from .choices import displayed, numeric_issue
 from .models import Circuit, Choice, Item, Part
 
-VERSION = "1"
+VERSION = "2"
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,22 @@ POWER = (
     Misconception("divide-by-two", "平均電力への換算をもう一度適用しています。", lambda v, r, z, i: i*i*r/2),
     Misconception("linear-current", "ジュール熱の式で電流を二乗していません。", lambda v, r, z, i: i*r),
 )
-CATALOG = {"current": CURRENT, "power": POWER}
+DC_CURRENT = (
+    Misconception("r-only", "並列部の抵抗を無視し、R1だけで割っています。", lambda v, r, z, i: v/r),
+    Misconception("resistance-times-two", "回路全体の合成抵抗を二度数えています。", lambda v, r, z, i: v/(2*z)),
+    Misconception("resistance-plus-r", "合成抵抗に含まれるR1を再び足しています。", lambda v, r, z, i: v/(z+r)),
+    Misconception("subtract-r", "回路全体の合成抵抗からR1を除いた値で割っています。", lambda v, r, z, i: v/(z-r)),
+)
+DC_POWER = (
+    Misconception("source-power", "電源電圧と電流の積は回路全体の消費電力です。", lambda v, r, z, i: v*i),
+    Misconception("double-power", "R1の消費電力を二度数えています。", lambda v, r, z, i: 2*i*i*r),
+    Misconception("half-power", "直流の消費電力に不要な係数1/2を掛けています。", lambda v, r, z, i: i*i*r/2),
+    POWER[-1],
+)
+CATALOG = {
+    "rl-loop": {"current": CURRENT, "power": POWER},
+    "series-parallel": {"current": DC_CURRENT, "power": DC_POWER},
+}
 
 
 def decimal_string(number):
@@ -45,22 +60,26 @@ def circuit_for(recipe, params):
         raise ValueError("unknown recipe")
     if set(params) != ({"v", "r", "l", "f"} if ac else {"v", "r", "p", "q", "s"}):
         raise ValueError("unexpected parameter set")
-    layout = {"gnd": (0, 0), "supply": (0, 4), "junction": (4, 4)}
+    layout = {"gnd": (0, 0), "supply": (0, 4), "junction": (5, 4)}
     edges = [("v1", "source", "supply", "gnd", params["v"], "left"),
              ("r1", "resistor", "supply", "junction", params["r"], "top")]
     if ac:
-        edges.append(("l1", "inductor", "junction", "gnd", params["l"], "bottom"))
+        edges.append(("l1", "inductor", "junction", "gnd", params["l"], "right"))
+        routes = {"l1": ([(5, 0)], 0)}
     else:
-        layout["branch"] = (4, 0)
-        edges.extend([("r2", "resistor", "junction", "gnd", params["p"], "top"),
+        layout = {"gnd": (4, 0), "supply": (0, 4), "junction": (4, 4), "branch": (8, 2)}
+        edges.extend([("r2", "resistor", "junction", "gnd", params["p"], "right"),
                       ("r3", "resistor", "junction", "branch", params["q"], "right"),
-                      ("r4", "resistor", "branch", "gnd", params["s"], "bottom")])
+                      ("r4", "resistor", "branch", "gnd", params["s"], "right")])
+        routes = {"v1": ([(0, 0)], 0), "r3": ([(8, 4)], 1), "r4": ([(8, 0)], 0)}
     return Circuit(
         ground="gnd", voltage_basis="rms" if ac else "dc", frequency_hz=params.get("f", "0"),
         components=[dict(id=id_, kind=kind, plus=a, minus=b, value=value)
                     for id_, kind, a, b, value, _ in edges],
         layout={node: dict(x=x, y=y) for node, (x, y) in layout.items()},
         label_locations={edge[0]: edge[-1] for edge in edges},
+        routes={id_: dict(bends=[dict(x=x, y=y) for x, y in bends], symbol_segment=segment)
+                for id_, (bends, segment) in routes.items()},
     )
 
 
@@ -85,8 +104,12 @@ def stem_for(recipe, params):
     return "図の直流回路を考える。電源と導線は理想的であり、各抵抗の値は図のとおりである。"
 
 
-def prompt_for(metric, rounded):
-    term = {"current": "R1を流れる電流の大きさ", "power": "R1で消費される平均電力"}[metric]
+def prompt_for(recipe, metric, rounded):
+    terms = {
+        "rl-loop": {"current": "R1を流れる電流の実効値", "power": "R1の平均消費電力"},
+        "series-parallel": {"current": "R1を流れる電流の大きさ", "power": "R1の消費電力"},
+    }
+    term = terms[recipe][metric]
     return f"{term}を求めよ。" + ("最も近い値を選べ。" if rounded else "")
 
 
@@ -111,28 +134,34 @@ def build_numeric(recipe, seed, *, limit=64):
         for metric, unit, expected in (("current", "A", i), ("power", "W", i*i*r)):
             values = [Choice(id="correct", value=decimal_string(expected), unit=unit,
                              rationale="回路全体の関係と測定対象の条件を満たします。")]
-            for model in CATALOG[metric]:
+            for model in CATALOG[recipe][metric]:
                 values.append(Choice(id=model.id, value=decimal_string(model.evaluate(*args)),
                                      unit=unit, model_id=model.id, rationale=model.reason))
-            rng.shuffle(values)
+            Random(f"{recipe}:{seed}:{metric}").shuffle(values)
             procedure = (
                 "コイルのリアクタンスは周波数とインダクタンスの積に 2π を掛けて求める。"
                 "抵抗分とリアクタンス分は位相が直交するので、二乗和の平方根で全体の大きさを得る。"
                 if ac else
-                "右下の直列枝の抵抗を足す。その枝と斜めの抵抗は同じ二節点につながるため、逆数を足して並列部の合成抵抗を求める。"
+                "R3とR4を直列に足す。その直列枝とR2の両端は同じ二節点なので、逆数を足して並列部の合成抵抗を求める。"
                 "最後に R1 を直列に足す。"
             )
-            explanation = [procedure, f"全体のインピーダンスの大きさは約 {displayed(decimal_string(z), 3)} Ω。電源電圧 {v} V をこの値で割ると、R1 の電流は約 {displayed(decimal_string(i), 3)} A。途中の計算は丸めずに進める。"]
+            total = "インピーダンスの大きさ" if ac else "合成抵抗"
+            explanation = [procedure,
+                           f"回路全体の{total}は約 {displayed(decimal_string(z), 3)} Ω。"
+                           f"電源電圧 {v} V をこの値で割ると、R1 の電流は約 {displayed(decimal_string(i), 3)} A。"
+                           "途中の計算は丸めずに進める。"]
             if metric == "power":
-                explanation.append(f"この電流を二乗し、抵抗 {r} Ω を掛ける。実効電流を使っているので、さらに平均化する必要はない。")
+                explanation.append(f"この電流を二乗し、抵抗 {r} Ω を掛ける。")
+                if ac:
+                    explanation.append("実効電流を使っているので、さらに平均化する必要はない。")
             explanation.append(f"表示する値は {displayed(decimal_string(expected), 1)} {unit}。")
             parts.append(Part(
-                id=metric, prompt=prompt_for(metric, ac), choices=values, answer="correct", points=10,
+                id=metric, prompt=prompt_for(recipe, metric, ac), choices=values, answer="correct", points=10,
                 expected=decimal_string(expected), unit=unit, measurement="r1", metric=metric,
                 mode="nearest" if ac else "exact", explanation=explanation,
             ))
         if not any(numeric_issue(part) for part in parts):
-            return Item(id="ac-loop" if ac else "dc-network", kind="numeric", section="B",
+            return Item(id="ac-loop" if ac else "dc-network", revision=2, kind="numeric", section="B",
                         topic="ac" if ac else "dc", family=recipe, objective="等価回路から測定対象の量を求める。",
                         stem=stem_for(recipe, params), circuit=circuit_for(recipe, params),
                         recipe=recipe, recipe_version=VERSION, seed=seed, parameters=params, parts=parts)

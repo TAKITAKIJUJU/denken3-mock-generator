@@ -14,7 +14,7 @@
 <p>{{ q.stem }}</p>
 {{ q.figure }}
 {% for p in q.parts %}
-<p>{{ p.prompt }}</p>
+<p>{% if p.number %}{{ p.number }} {% endif %}{{ p.prompt }}</p>
 <ol>{% for c in p.choices %}<li>{{ c.text }}</li>{% endfor %}</ol>
 {% endfor %}
 </section>

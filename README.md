@@ -15,15 +15,16 @@ bash setup-phase0.sh
 .venv/bin/python -m denken3 resume
 ```
 
-`demo` はレシピ2問、作問 JSON 2問、棄却確認1問を `jobs/phase0/staging/` に
+`demo` はレシピ2問、作問 JSON 2問、棄却確認1問を `jobs/phase0-r3/staging/` に
 用意します。`resume` は `state.json` とローカルの検証結果を読み、必要な問題から
 再開します。新しい作問は Codex または人が JSON を用意し、`python -m denken3 verify`
 で診断を取得します。入力の修正には新しい問題 revision、固定試作の変更には別の模試ID
 を使います。新しい試行には `--job` と `--output` で別のディレクトリを選べます。
 
-- [Android 実機確認用HTML](output/phase0-r2.html) と [版・成果物ハッシュ](output/phase0-r2.json)
-- [Gemini ブラインド監査用HTML](output/phase0-r2-blind.html)
-- [追加品質監査、受け渡し・再開手順](docs/phase0-quality-review.md)
+- [Android 実機確認用HTML](output/phase0-r3.html) と [版・成果物ハッシュ](output/phase0-r3.json)
+- [Gemini ブラインド監査用HTML](output/phase0-r3-blind.html)
+- [Gemini Neon 監査への対応、受け渡し・再開手順](docs/phase0-blind-review.md)
+- [r2 の追加品質監査と受け渡し手順](docs/phase0-quality-review.md)
 - [初回の仕様適合性・既知の制約](docs/phase0-verification.md)
 
 ## ローカル原典

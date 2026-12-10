@@ -1,0 +1,58 @@
+{
+  "items": [
+    {
+      "changed_hashes": [
+        "explanation",
+        "problem_core",
+        "scoring_rule"
+      ],
+      "id": "charge",
+      "new_revision": 2,
+      "new_revision_status": "audit_pending",
+      "old_audit_status_for_new_revision": "stale",
+      "old_revision": 1
+    },
+    {
+      "changed_hashes": [
+        "explanation",
+        "problem_core",
+        "scoring_rule"
+      ],
+      "id": "measurement",
+      "new_revision": 2,
+      "new_revision_status": "audit_pending",
+      "old_audit_status_for_new_revision": "stale",
+      "old_revision": 1
+    },
+    {
+      "changed_hashes": [
+        "explanation",
+        "figure",
+        "problem_core",
+        "scoring_rule"
+      ],
+      "id": "ac-loop",
+      "new_revision": 2,
+      "new_revision_status": "audit_pending",
+      "old_audit_status_for_new_revision": "stale",
+      "old_revision": 1
+    },
+    {
+      "changed_hashes": [
+        "explanation",
+        "figure",
+        "problem_core",
+        "scoring_rule"
+      ],
+      "id": "dc-network",
+      "new_revision": 2,
+      "new_revision_status": "audit_pending",
+      "old_audit_status_for_new_revision": "stale",
+      "old_revision": 1
+    }
+  ],
+  "new_checker_version": "3",
+  "new_exam_hash": "a28e182dc5108fc1fad554928c28cfca4dbd7c1051338d2b1cdaa0689db192c3",
+  "old_checker_version": "2",
+  "source_exam_hash": "0bbf96d8fb92f2f6b154afe024f67debf314f21c816b59817bed79e94db325bb"
+}

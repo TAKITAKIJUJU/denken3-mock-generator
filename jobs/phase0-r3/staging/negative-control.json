@@ -1,0 +1,253 @@
+{
+  "circuit": {
+    "components": [
+      {
+        "id": "v1",
+        "kind": "source",
+        "minus": "gnd",
+        "plus": "supply",
+        "value": "30"
+      },
+      {
+        "id": "r1",
+        "kind": "resistor",
+        "minus": "junction",
+        "plus": "supply",
+        "value": "6"
+      },
+      {
+        "id": "r2",
+        "kind": "resistor",
+        "minus": "gnd",
+        "plus": "junction",
+        "value": "8"
+      },
+      {
+        "id": "r3",
+        "kind": "resistor",
+        "minus": "branch",
+        "plus": "junction",
+        "value": "4"
+      },
+      {
+        "id": "r4",
+        "kind": "resistor",
+        "minus": "gnd",
+        "plus": "branch",
+        "value": "4"
+      }
+    ],
+    "frequency_hz": "0",
+    "ground": "gnd",
+    "ground_symbol": null,
+    "label_locations": {
+      "r1": "top",
+      "r2": "right",
+      "r3": "right",
+      "r4": "right",
+      "v1": "left"
+    },
+    "layout": {
+      "branch": {
+        "x": 8,
+        "y": 2
+      },
+      "gnd": {
+        "x": 4,
+        "y": 0
+      },
+      "junction": {
+        "x": 4,
+        "y": 4
+      },
+      "supply": {
+        "x": 0,
+        "y": 4
+      }
+    },
+    "routes": {
+      "r3": {
+        "bends": [
+          {
+            "x": 8,
+            "y": 4
+          }
+        ],
+        "symbol_segment": 1
+      },
+      "r4": {
+        "bends": [
+          {
+            "x": 8,
+            "y": 0
+          }
+        ],
+        "symbol_segment": 0
+      },
+      "v1": {
+        "bends": [
+          {
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "symbol_segment": 0
+      }
+    },
+    "source_phase_deg": 0,
+    "voltage_basis": "dc"
+  },
+  "family": "series-parallel",
+  "id": "negative-control",
+  "kind": "numeric",
+  "law_refs": [],
+  "objective": "等価回路から測定対象の量を求める。",
+  "parameters": {
+    "p": "8",
+    "q": "4",
+    "r": "6",
+    "s": "4",
+    "v": "30"
+  },
+  "parts": [
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "r-only",
+          "model_id": "r-only",
+          "rationale": "並列部の抵抗を無視し、R1だけで割っています。",
+          "text": null,
+          "unit": "A",
+          "value": "5"
+        },
+        {
+          "id": "resistance-plus-r",
+          "model_id": "resistance-plus-r",
+          "rationale": "合成抵抗に含まれるR1を再び足しています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.875"
+        },
+        {
+          "id": "subtract-r",
+          "model_id": "subtract-r",
+          "rationale": "回路全体の合成抵抗からR1を除いた値で割っています。",
+          "text": null,
+          "unit": "A",
+          "value": "7.5"
+        },
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "A",
+          "value": "3"
+        },
+        {
+          "id": "resistance-times-two",
+          "model_id": "resistance-times-two",
+          "rationale": "回路全体の合成抵抗を二度数えています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.5"
+        }
+      ],
+      "depends_on": null,
+      "expected": "0",
+      "explanation": [
+        "R3とR4を直列に足す。その直列枝とR2の両端は同じ二節点なので、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。",
+        "回路全体の合成抵抗は約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。",
+        "表示する値は 3.0 A。"
+      ],
+      "id": "current",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "current",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1を流れる電流の大きさを求めよ。",
+      "unit": "A"
+    },
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "W",
+          "value": "54"
+        },
+        {
+          "id": "linear-current",
+          "model_id": "linear-current",
+          "rationale": "ジュール熱の式で電流を二乗していません。",
+          "text": null,
+          "unit": "W",
+          "value": "18"
+        },
+        {
+          "id": "half-power",
+          "model_id": "half-power",
+          "rationale": "直流の消費電力に不要な係数1/2を掛けています。",
+          "text": null,
+          "unit": "W",
+          "value": "27"
+        },
+        {
+          "id": "double-power",
+          "model_id": "double-power",
+          "rationale": "R1の消費電力を二度数えています。",
+          "text": null,
+          "unit": "W",
+          "value": "108"
+        },
+        {
+          "id": "source-power",
+          "model_id": "source-power",
+          "rationale": "電源電圧と電流の積は回路全体の消費電力です。",
+          "text": null,
+          "unit": "W",
+          "value": "90"
+        }
+      ],
+      "depends_on": null,
+      "expected": "54",
+      "explanation": [
+        "R3とR4を直列に足す。その直列枝とR2の両端は同じ二節点なので、逆数を足して並列部の合成抵抗を求める。最後に R1 を直列に足す。",
+        "回路全体の合成抵抗は約 10.000 Ω。電源電圧 30 V をこの値で割ると、R1 の電流は約 3.000 A。途中の計算は丸めずに進める。",
+        "この電流を二乗し、抵抗 6 Ω を掛ける。",
+        "表示する値は 54.0 W。"
+      ],
+      "id": "power",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "power",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1の消費電力を求めよ。",
+      "unit": "W"
+    }
+  ],
+  "recipe": "series-parallel",
+  "recipe_version": "2",
+  "revision": 2,
+  "schema_version": 1,
+  "section": "B",
+  "seed": 15,
+  "source_refs": [],
+  "stem": "図の直流回路を考える。電源と導線は理想的であり、各抵抗の値は図のとおりである。",
+  "subject": "theory",
+  "topic": "dc"
+}

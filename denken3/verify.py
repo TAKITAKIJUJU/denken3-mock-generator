@@ -9,7 +9,7 @@ from .circuits import SVG, UnsupportedCircuit, diagram, solve, validate_markup
 from .models import Item, Verification, hashes
 from .recipes import CATALOG, VERSION, circuit_for, decimal_string, prompt_for, recipe_inputs, stem_for
 
-CHECKER_VERSION = "2"
+CHECKER_VERSION = "3"
 
 
 def verify(item, rules, *, supplied_svg=None):
@@ -66,13 +66,13 @@ def verify(item, rules, *, supplied_svg=None):
         except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
             issue("E_CIRCUIT_CONTRACT", "parameters", str(exc))
         checked_parts = {}
+        recipe_catalog = CATALOG.get(item.recipe, {})
         for part in item.parts:
             verdict = numeric_issue(part)
             if verdict:
                 issue(verdict, part.id, "Five displayed choices fail the numeric contract.")
-            if part.metric is None or part.measurement != "r1" or part.prompt != prompt_for(
-                part.metric, part.mode == "nearest"
-            ):
+            if (part.metric not in recipe_catalog or part.measurement != "r1"
+                    or part.prompt != prompt_for(item.recipe, part.metric, part.mode == "nearest")):
                 issue("E_MEASUREMENT_MISMATCH", part.id, "Measurement or question wording differs.")
             if measurements is not None:
                 solved = measurements.get(part.measurement, {}).get(part.metric)
@@ -84,8 +84,8 @@ def verify(item, rules, *, supplied_svg=None):
                 if solved is None or expected is None or not isclose(solved, expected, abs_tol=5.1e-9, rel_tol=0):
                     independent = "fail"
                     issue("E_IND_SOLVER_MISMATCH", part.id, "The separate MNA equation disagrees with the staged answer.")
-            if args is not None and part.metric in CATALOG and not verdict:
-                catalog = {model.id: model for model in CATALOG[part.metric]}
+            if args is not None and part.metric in recipe_catalog and not verdict:
+                catalog = {model.id: model for model in recipe_catalog[part.metric]}
                 for choice in part.choices:
                     if choice.id == part.answer:
                         continue

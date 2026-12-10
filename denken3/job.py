@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .exam import ROOT, VerifiedItem, build
+from .exam import ROOT, VerifiedItem, answer_position_warnings, build
 from .models import FixedRules, Item, digest, duplicate_signature
 from .recipes import build_numeric
 from .verify import verify
@@ -184,6 +184,7 @@ def run(directory, destination, *, checkpoints=None, rules=None):
         "exam_hash": manifest["exam_hash"],
         "html_sha256": manifest["html_sha256"],
         "reverified": verified, "reused": reused,
+        "answer_position_warnings": answer_position_warnings(rules, entries),
         "items": {k: {"status": v["status"], "diagnostics": [d["code"] for d in v["diagnostics"]]}
                   for k, v in state["items"].items()},
     }

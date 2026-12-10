@@ -51,7 +51,7 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 {% if q.figure %}<figure>{{ q.figure }}</figure>{% endif %}
 {% for p in q.parts %}
 <fieldset data-part="{{ p.id }}">
-<legend>{{ p.prompt }}</legend>
+<legend>{% if p.number %}{{ p.number }} {% endif %}{{ p.prompt }}</legend>
 {% for c in p.choices %}
 <label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.text }}</label>
 {% endfor %}
@@ -74,7 +74,7 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 <figure>{% if s.figure %}{{ s.figure }}{% endif %}</figure>
 {% for p in s.parts %}
 <section data-review-part="{{ p.id }}">
-<h3>{{ loop.index }}. 解説</h3>
+<h3>{% if p.number %}{{ p.number }} {% endif %}解説</h3>
 {{ p.formula }}
 {% for line in p.lines %}<p>{{ line }}</p>{% endfor %}
 <ol>{% for reason in p.rationales %}<li>{{ reason }}</li>{% endfor %}</ol>

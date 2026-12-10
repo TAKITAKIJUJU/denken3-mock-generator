@@ -1,6 +1,8 @@
 """Fixed technical exam and standalone blind-review projection."""
 
+from collections import Counter
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
@@ -35,16 +37,20 @@ def option_id(item_id, part_id, choice_id):
     return "option-" + digest([item_id, part_id, choice_id])[:24]
 
 
+def part_number(item, index):
+    return ("(a)", "(b)")[index] if item.section == "B" else ""
+
+
 def public_item(entry):
     item = entry.item
     return {
         "id": item.id, "stem": item.stem, "figure": trusted(entry.result["figure"], SVG, "svg"),
         "parts": [
-            {"id": p.id, "prompt": p.prompt, "choices": [{
+            {"id": p.id, "number": part_number(item, index), "prompt": p.prompt, "choices": [{
                 "id": option_id(item.id, p.id, c.id),
                 "text": choice_label(c, p.places, numeric=item.kind == "numeric"),
             } for c in p.choices]}
-            for p in item.parts
+            for index, p in enumerate(item.parts)
         ],
     }
 
@@ -101,7 +107,8 @@ def build(rules, entries):
         }
         solutions.append({
             "id": key, "figure": trusted(entry.result["solution_figure"], SVG, "svg"),
-            "parts": [{"id": part.id, **explanation(entry, part)} for part in entry.item.parts],
+            "parts": [{"id": part.id, "number": part_number(entry.item, index), **explanation(entry, part)}
+                      for index, part in enumerate(entry.item.parts)],
         })
 
     html = ENV.get_template("exam.html.j2").render(
@@ -119,3 +126,19 @@ def require_random_availability(approved_count, required_count):
     if approved_count < required_count:
         raise ValueError(f"Approved bank short by {required_count - approved_count} items")
     raise ValueError("Random assembly is deferred to Phase 3")
+
+
+def answer_position_warnings(rules, entries):
+    """Editorial warnings for each actually graded path, without reordering choices."""
+    warnings = {}
+    for optional in rules["select_one"]:
+        positions = [next(i for i, choice in enumerate(part.choices, 1) if choice.id == part.answer)
+                     for item_id in [*rules["mandatory"], optional] for part in entries[item_id].item.parts]
+        codes = []
+        if any(count >= 4 and count * 5 > len(positions) * 2 for count in Counter(positions).values()):
+            codes.append("W_ANSWER_POSITION_CONCENTRATION")
+        if any(sum(1 for _ in run) >= 3 for _, run in groupby(positions)):
+            codes.append("W_ANSWER_POSITION_RUN")
+        if codes:
+            warnings[optional] = codes
+    return warnings

@@ -1,3 +1,4 @@
+from itertools import combinations
 import json
 import shutil
 
@@ -199,6 +200,38 @@ def test_numeric_options_are_identical_in_exam_and_blind_pack(tmp_path, browser)
                 labels = page.locator(f'[data-item="{item_id}"] fieldset').nth(part_index).locator("label")
                 assert [text.strip() for text in labels.all_inner_texts()] == expected
                 assert blind.locator("section").nth(item_index).locator("ol").nth(part_index).locator("li").all_inner_texts() == expected
+        assert not errors and not external
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [320, 412])
+def test_orthogonal_labels_and_b_numbering_in_html(built, browser, width):
+    context, page, errors, external = open_exam(browser, built[0], width)
+    try:
+        for index, item in ((2, "ac-loop"), (3, "dc-network")):
+            page.locator("[data-jump]").nth(index).click()
+            article = page.locator(f'[data-item="{item}"]')
+            expect(article.locator("legend").first).to_contain_text("(a)")
+            expect(article.locator("legend").last).to_contain_text("(b)")
+            limits = article.locator("svg").bounding_box()
+            labels = article.locator("svg text")
+            rects = {t.text_content().split()[0]: t.bounding_box() for t in labels.all()}
+            assert set(rects) == ({"V1", "R1", "L1"} if index == 2 else {"V1", "R1", "R2", "R3", "R4"})
+            for rect in rects.values():
+                assert rect["height"] >= 8
+                assert rect["x"] >= limits["x"] - 1
+                assert rect["x"] + rect["width"] <= limits["x"] + limits["width"] + 1
+            for a, b in combinations(rects.values(), 2):
+                assert (a["x"] + a["width"] <= b["x"] or b["x"] + b["width"] <= a["x"]
+                        or a["y"] + a["height"] <= b["y"] or b["y"] + b["height"] <= a["y"])
+            if item == "dc-network":
+                assert rects["R3"]["x"] == pytest.approx(rects["R4"]["x"], abs=1)
+                assert rects["R3"]["y"] < rects["R2"]["y"] < rects["R4"]["y"]
+        blind = context.new_page()
+        blind.set_content(built[1])
+        expect(blind.locator("section").nth(2).get_by_text("(a)", exact=False)).to_be_visible()
+        expect(blind.locator("section").nth(3).get_by_text("(b)", exact=False)).to_be_visible()
         assert not errors and not external
     finally:
         context.close()

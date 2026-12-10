@@ -1,0 +1,324 @@
+{
+  "items": {
+    "ac-loop": {
+      "accepted_input": "c311e9ddef17465fb9ac56d6bd425ed7ddf558beca1973678014ebc2eb703ca5",
+      "accepted_revision": 2,
+      "basis": "53fc77ceec0596c8c0737fefa620a9fee7209b3b0821dbafc164fbc5b104ccf4",
+      "diagnostics": [],
+      "evidence_hash": "a8fdfaf2fe0e34279cd00fdc2c4b0a644beaa173edd8ace5bc81c5666df89e1c",
+      "hashes": {
+        "explanation": "6827759822766d4037d42eaafcd883db056824406d7a11bbc7ee993b7f26f464",
+        "figure": "ace3c53ab26eacf843db0bc84bbe7cc7d87421ad68a05305f807ec6dbfc52d48",
+        "problem_core": "bef3d4a73846a5d69a4194ee2599b8ef55038d324887079aa7de37fed2b3442d",
+        "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+      },
+      "input_sha256": "c311e9ddef17465fb9ac56d6bd425ed7ddf558beca1973678014ebc2eb703ca5",
+      "revisions": [
+        "c311e9ddef17465fb9ac56d6bd425ed7ddf558beca1973678014ebc2eb703ca5"
+      ],
+      "status": "audit_pending",
+      "verification": [
+        {
+          "checker": "independent-solver",
+          "evidence": "MNA for numeric items; qualitative items require expert review.",
+          "inputs": {
+            "figure": "ace3c53ab26eacf843db0bc84bbe7cc7d87421ad68a05305f807ec6dbfc52d48",
+            "problem_core": "bef3d4a73846a5d69a4194ee2599b8ef55038d324887079aa7de37fed2b3442d"
+          },
+          "status": "pass",
+          "version": "3"
+        },
+        {
+          "checker": "expert-audit",
+          "evidence": "No external expert/blind assessment has been imported.",
+          "inputs": {
+            "figure": "ace3c53ab26eacf843db0bc84bbe7cc7d87421ad68a05305f807ec6dbfc52d48",
+            "problem_core": "bef3d4a73846a5d69a4194ee2599b8ef55038d324887079aa7de37fed2b3442d"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "explanation-audit",
+          "evidence": "Explanation adequacy requires editorial review.",
+          "inputs": {
+            "explanation": "6827759822766d4037d42eaafcd883db056824406d7a11bbc7ee993b7f26f464",
+            "figure": "ace3c53ab26eacf843db0bc84bbe7cc7d87421ad68a05305f807ec6dbfc52d48",
+            "problem_core": "bef3d4a73846a5d69a4194ee2599b8ef55038d324887079aa7de37fed2b3442d"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "scoring",
+          "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
+          "inputs": {
+            "problem_core": "bef3d4a73846a5d69a4194ee2599b8ef55038d324887079aa7de37fed2b3442d",
+            "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+          },
+          "status": "not_run",
+          "version": "3"
+        }
+      ]
+    },
+    "charge": {
+      "accepted_input": "1a3230aafaf92e816c0415e6bc2961af9c87a37407ce7b7bd15578a08db9fb50",
+      "accepted_revision": 2,
+      "basis": "4c4b6328d411509bfb61168d5f2f725b7088159b541932a6e309908a1e886f29",
+      "diagnostics": [],
+      "evidence_hash": "b5ab739367e15ffef3e510a6e70e3ad65613e532fbd9ce9261600a31a390eb8c",
+      "hashes": {
+        "explanation": "3356da6958a746b20effe434baec34603f5651f95d9f6bc795c1a8d8c3573225",
+        "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+        "problem_core": "b59db2179f5863a733dea2edf375cc553140559e32d3304fadf479cb73838fe8",
+        "scoring_rule": "fbb5b744ce33fcf0639d75299c15d0c1ba902db73610e4501b9e04ddc2253aec"
+      },
+      "input_sha256": "1a3230aafaf92e816c0415e6bc2961af9c87a37407ce7b7bd15578a08db9fb50",
+      "revisions": [
+        "1a3230aafaf92e816c0415e6bc2961af9c87a37407ce7b7bd15578a08db9fb50"
+      ],
+      "status": "audit_pending",
+      "verification": [
+        {
+          "checker": "independent-solver",
+          "evidence": "MNA for numeric items; qualitative items require expert review.",
+          "inputs": {
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "b59db2179f5863a733dea2edf375cc553140559e32d3304fadf479cb73838fe8"
+          },
+          "status": "not_applicable",
+          "version": "3"
+        },
+        {
+          "checker": "expert-audit",
+          "evidence": "No external expert/blind assessment has been imported.",
+          "inputs": {
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "b59db2179f5863a733dea2edf375cc553140559e32d3304fadf479cb73838fe8"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "explanation-audit",
+          "evidence": "Explanation adequacy requires editorial review.",
+          "inputs": {
+            "explanation": "3356da6958a746b20effe434baec34603f5651f95d9f6bc795c1a8d8c3573225",
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "b59db2179f5863a733dea2edf375cc553140559e32d3304fadf479cb73838fe8"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "scoring",
+          "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
+          "inputs": {
+            "problem_core": "b59db2179f5863a733dea2edf375cc553140559e32d3304fadf479cb73838fe8",
+            "scoring_rule": "fbb5b744ce33fcf0639d75299c15d0c1ba902db73610e4501b9e04ddc2253aec"
+          },
+          "status": "not_run",
+          "version": "3"
+        }
+      ]
+    },
+    "dc-network": {
+      "accepted_input": "c40f10e2310914368aa01cfa75625a327fe656fcd640928929c927c787663db0",
+      "accepted_revision": 2,
+      "basis": "db50332f0ccd52150db84a371a6d824def74bbc12fdd8f201ca611be71e4095f",
+      "diagnostics": [],
+      "evidence_hash": "f34e01baaa6ecbd392bf5639c4cabf3b8d167253d56e96f5312565dbfd201cc6",
+      "hashes": {
+        "explanation": "5a65d563ffa0098d9efdd269a98274a5b78bfb1d35bb1460d87f75f7955deb3b",
+        "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+        "problem_core": "a8961520d30473049a4ae476b0b984e47284d377ddedbe7bea064c4bab411916",
+        "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+      },
+      "input_sha256": "c40f10e2310914368aa01cfa75625a327fe656fcd640928929c927c787663db0",
+      "revisions": [
+        "c40f10e2310914368aa01cfa75625a327fe656fcd640928929c927c787663db0"
+      ],
+      "status": "audit_pending",
+      "verification": [
+        {
+          "checker": "independent-solver",
+          "evidence": "MNA for numeric items; qualitative items require expert review.",
+          "inputs": {
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8961520d30473049a4ae476b0b984e47284d377ddedbe7bea064c4bab411916"
+          },
+          "status": "pass",
+          "version": "3"
+        },
+        {
+          "checker": "expert-audit",
+          "evidence": "No external expert/blind assessment has been imported.",
+          "inputs": {
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8961520d30473049a4ae476b0b984e47284d377ddedbe7bea064c4bab411916"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "explanation-audit",
+          "evidence": "Explanation adequacy requires editorial review.",
+          "inputs": {
+            "explanation": "5a65d563ffa0098d9efdd269a98274a5b78bfb1d35bb1460d87f75f7955deb3b",
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8961520d30473049a4ae476b0b984e47284d377ddedbe7bea064c4bab411916"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "scoring",
+          "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
+          "inputs": {
+            "problem_core": "a8961520d30473049a4ae476b0b984e47284d377ddedbe7bea064c4bab411916",
+            "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+          },
+          "status": "not_run",
+          "version": "3"
+        }
+      ]
+    },
+    "measurement": {
+      "accepted_input": "618720f3025db45cc2b649995eab1647af0a3cbe87364d41ba0891e2803c3874",
+      "accepted_revision": 2,
+      "basis": "c9339fc87311d9560d7e95c477ce2a9b747ec8d1540a489250201007d9cf453d",
+      "diagnostics": [],
+      "evidence_hash": "8a7b609b718f6426a08fb78d00b543e72d0fb215a1bb34cf9c1cf294d25abd17",
+      "hashes": {
+        "explanation": "11fc4ca227d71f2da3b81d121c8d4a07f96ba04249cbd01ab8f24865b71816e2",
+        "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+        "problem_core": "85786b98aeb7f1300dd4c62a3b626576196b66c47e11c243a4be814486c9ebe3",
+        "scoring_rule": "1ebf3b0afaff71f1c22516b79526fac31a083d375b8e985db17573532fd78418"
+      },
+      "input_sha256": "618720f3025db45cc2b649995eab1647af0a3cbe87364d41ba0891e2803c3874",
+      "revisions": [
+        "618720f3025db45cc2b649995eab1647af0a3cbe87364d41ba0891e2803c3874"
+      ],
+      "status": "audit_pending",
+      "verification": [
+        {
+          "checker": "independent-solver",
+          "evidence": "MNA for numeric items; qualitative items require expert review.",
+          "inputs": {
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "85786b98aeb7f1300dd4c62a3b626576196b66c47e11c243a4be814486c9ebe3"
+          },
+          "status": "not_applicable",
+          "version": "3"
+        },
+        {
+          "checker": "expert-audit",
+          "evidence": "No external expert/blind assessment has been imported.",
+          "inputs": {
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "85786b98aeb7f1300dd4c62a3b626576196b66c47e11c243a4be814486c9ebe3"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "explanation-audit",
+          "evidence": "Explanation adequacy requires editorial review.",
+          "inputs": {
+            "explanation": "11fc4ca227d71f2da3b81d121c8d4a07f96ba04249cbd01ab8f24865b71816e2",
+            "figure": "823507d14f013163b033bec6c1729d1deead020d6bc068b95108a9989d699c8f",
+            "problem_core": "85786b98aeb7f1300dd4c62a3b626576196b66c47e11c243a4be814486c9ebe3"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "scoring",
+          "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
+          "inputs": {
+            "problem_core": "85786b98aeb7f1300dd4c62a3b626576196b66c47e11c243a4be814486c9ebe3",
+            "scoring_rule": "1ebf3b0afaff71f1c22516b79526fac31a083d375b8e985db17573532fd78418"
+          },
+          "status": "not_run",
+          "version": "3"
+        }
+      ]
+    },
+    "negative-control": {
+      "accepted_input": "17eb1bf76f537b96fc7a6cfa6a51b7ee44cb23bde3b6e91f416f0e0aa3938473",
+      "accepted_revision": 2,
+      "basis": "ab85385185d0e330057be8e92d4899256db2efa174bcdad37066a033960c51ac",
+      "diagnostics": [
+        {
+          "checker_version": "3",
+          "code": "E_ANSWER_MISMATCH",
+          "evidence": "Five displayed choices fail the numeric contract.",
+          "location": "current",
+          "severity": "error"
+        },
+        {
+          "checker_version": "3",
+          "code": "E_IND_SOLVER_MISMATCH",
+          "evidence": "The separate MNA equation disagrees with the staged answer.",
+          "location": "current",
+          "severity": "error"
+        }
+      ],
+      "evidence_hash": "3a6de93b258712623599c71c6269aec4b17d4ef4f27ecfeee5c72031153a9857",
+      "hashes": {
+        "explanation": "5a65d563ffa0098d9efdd269a98274a5b78bfb1d35bb1460d87f75f7955deb3b",
+        "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+        "problem_core": "a8ea1b17f58a9049477bb0fc0a59dcf4c5ddaeab6b165e5e5a67ff0a19c91a5c",
+        "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+      },
+      "input_sha256": "17eb1bf76f537b96fc7a6cfa6a51b7ee44cb23bde3b6e91f416f0e0aa3938473",
+      "revisions": [
+        "17eb1bf76f537b96fc7a6cfa6a51b7ee44cb23bde3b6e91f416f0e0aa3938473"
+      ],
+      "status": "rejected",
+      "verification": [
+        {
+          "checker": "independent-solver",
+          "evidence": "MNA for numeric items; qualitative items require expert review.",
+          "inputs": {
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8ea1b17f58a9049477bb0fc0a59dcf4c5ddaeab6b165e5e5a67ff0a19c91a5c"
+          },
+          "status": "fail",
+          "version": "3"
+        },
+        {
+          "checker": "expert-audit",
+          "evidence": "No external expert/blind assessment has been imported.",
+          "inputs": {
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8ea1b17f58a9049477bb0fc0a59dcf4c5ddaeab6b165e5e5a67ff0a19c91a5c"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "explanation-audit",
+          "evidence": "Explanation adequacy requires editorial review.",
+          "inputs": {
+            "explanation": "5a65d563ffa0098d9efdd269a98274a5b78bfb1d35bb1460d87f75f7955deb3b",
+            "figure": "06f507240b4dcfd92cf84c9923aa1ced4fb02a8b3a6419705664ec0160cd5ff4",
+            "problem_core": "a8ea1b17f58a9049477bb0fc0a59dcf4c5ddaeab6b165e5e5a67ff0a19c91a5c"
+          },
+          "status": "not_run",
+          "version": "3"
+        },
+        {
+          "checker": "scoring",
+          "evidence": "Exam scoring is checked by the fixed exam builder and E2E tests.",
+          "inputs": {
+            "problem_core": "a8ea1b17f58a9049477bb0fc0a59dcf4c5ddaeab6b165e5e5a67ff0a19c91a5c",
+            "scoring_rule": "febac4c8afdce1f935d8b2ccb794d8413ff3e4c8222b1af990f888e8f814efd2"
+          },
+          "status": "not_run",
+          "version": "3"
+        }
+      ]
+    }
+  }
+}

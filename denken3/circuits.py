@@ -1,5 +1,6 @@
 """Independent phasor MNA and diagrams for the bounded circuit contract."""
 
+from collections import Counter
 from itertools import combinations
 import re
 from xml.etree import ElementTree as ET
@@ -22,7 +23,7 @@ def solve(circuit: Circuit):
     if (omega < 0 or (circuit.voltage_basis == "dc") != (omega == 0)
             or any(sp.Rational(e.value) <= 0 for e in circuit.components)):
         raise ValueError("invalid frequency, voltage basis or component value")
-    nodes = sorted(set(circuit.layout) - {circuit.ground})
+    nodes = sorted({node for e in circuit.components for node in (e.plus, e.minus)} - {circuit.ground})
     index = {node: i for i, node in enumerate(nodes)}
     size = len(nodes)
     matrix = sp.zeros(size + 1)
@@ -66,55 +67,105 @@ def solve(circuit: Circuit):
     return measurements
 
 
-def quantity_label(e, circuit):
-    unit = {"source": "V", "resistor": "Ω", "inductor": "H", "capacitor": "F"}[e.kind]
-    basis = " rms" if e.kind == "source" and circuit.voltage_basis == "rms" else ""
-    return f"{e.id.upper()} {e.value} {unit}{basis}"
+def quantity_label(component):
+    unit = {"source": "V", "resistor": "Ω", "inductor": "H", "capacitor": "F"}[component.kind]
+    return f"{component.id.upper()} = {component.value} {unit}"
+
+
+def bounds(a, b):
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1]))
+
+
+def intersection(a, b):
+    x1, y1, x2, y2 = max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+    return (x1, y1, x2, y2) if x1 <= x2 and y1 <= y2 else None
+
+
+def circuit_geometry(circuit):
+    """Plan orthogonal routes and page-relative labels before calling Schemdraw."""
+    nodes = {key: (p.x, p.y) for key, p in circuit.layout.items()}
+    plans = []
+    segments = []
+    labels = []
+    symbols = []
+    for e in circuit.components:
+        route = circuit.routes.get(e.id)
+        points = [nodes[e.plus], *((p.x, p.y) for p in route.bends)] if route else [nodes[e.plus]]
+        points.append(nodes[e.minus])
+        symbol = route.symbol_segment if route else 0
+        if symbol >= len(points) - 1:
+            raise ValueError("invalid symbol segment")
+        for n, (a, b) in enumerate(zip(points, points[1:])):
+            if (a[0] == b[0]) == (a[1] == b[1]):
+                raise ValueError("circuit routes require nonzero orthogonal segments")
+            terminals = {p for p in (nodes[e.plus], nodes[e.minus]) if p in (a, b)}
+            segments.append((e.id, n, bounds(a, b), terminals))
+        a, b = points[symbol:symbol + 2]
+        if abs(a[0] - b[0]) + abs(a[1] - b[1]) < 2:
+            raise ValueError("symbol segment is too short")
+        x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        symbols.append((x - .57, y - .57, x + .57, y + .57))
+        side = circuit.label_locations[e.id]
+        label = quantity_label(e)
+        # Conservative text bounds in drawing units. Browser tests verify the rendered bounds.
+        width, height = len(label) * .25, .54
+        if a[1] == b[1] and side in ("top", "bottom"):
+            y += .85 if side == "top" else -.85
+            align = "center"
+            left = x - width / 2
+        elif a[0] == b[0] and side in ("left", "right"):
+            x += .85 if side == "right" else -.85
+            align = "left" if side == "right" else "right"
+            left = x if side == "right" else x - width
+        else:
+            raise ValueError("label must sit beside its symbol segment")
+        labels.append((left, y - height / 2, left + width, y + height / 2))
+        plans.append((e, points, symbol, label, (x, y), align))
+
+    for (id_a, n_a, a, terminals_a), (id_b, n_b, b, terminals_b) in combinations(segments, 2):
+        overlap = intersection(a, b)
+        if overlap is None:
+            continue
+        point = overlap[:2]
+        if point == overlap[2:] and (point in terminals_a & terminals_b
+                                     or (id_a == id_b and n_b == n_a + 1)):
+            continue
+        raise ValueError("wires cross or overlap without a shared terminal")
+    if (any(intersection(label, segment) for label in labels for _, _, segment, _ in segments)
+            or any(intersection(label, symbol) for label in labels for symbol in symbols)
+            or any(intersection(a, b) for a, b in combinations(labels, 2))):
+        raise ValueError("circuit label overlaps wiring, a symbol or another label")
+    return nodes, plans
 
 
 def diagram(circuit: Circuit, *, solution=False):
-    """Render only structured values. Mark source polarity explicitly."""
-    def area(a, b, c):
-        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-
-    segments = [(circuit.layout[e.plus], circuit.layout[e.minus]) for e in circuit.components]
-    for a, b in segments:
-        for node in circuit.layout.values():
-            if node not in (a, b) and area(a, b, node) == 0 and (
-                min(a.x, b.x) <= node.x <= max(a.x, b.x)
-                and min(a.y, b.y) <= node.y <= max(a.y, b.y)
-            ):
-                raise ValueError("layout places a node on an unrelated edge")
-    for (a, b), (c, d) in combinations(segments, 2):
-        if area(a, b, c) * area(a, b, d) < 0 and area(c, d, a) * area(c, d, b) < 0:
-            raise ValueError("unsupported crossing edges")
-
+    """Render explicit electrical symbols, using the internal zero node only in MNA."""
+    nodes, plans = circuit_geometry(circuit)
     source_class = elements.SourceSin if circuit.voltage_basis == "rms" else elements.SourceV
-    element_type = {"source": source_class, "resistor": elements.Resistor,
+    element_type = {"source": source_class, "resistor": elements.ResistorIEC,
                     "inductor": elements.Inductor, "capacitor": elements.Capacitor}
     with schemdraw.Drawing(show=False, canvas="svg") as drawing:
-        for e in circuit.components:
-            a, b = circuit.layout[e.plus], circuit.layout[e.minus]
-            start, end = (b, a) if e.kind == "source" else (a, b)
-            label = quantity_label(e, circuit)
-            if solution and e.kind != "source":
-                label += "（枝）"
-            element = element_type[e.kind]().at((start.x, start.y)).to((end.x, end.y))
-            if e.kind == "source":
-                drawing += element
-                middle = (start.y + end.y) / 2
-                drawing += elements.Label().at((min(start.x, end.x) - .75, middle)).label(
-                    label, halign="right", valign="center")
-            else:
-                drawing += element.label(label, loc=circuit.label_locations[e.id])
-        for node, loc in circuit.layout.items():
-            drawing += elements.Dot().at((loc.x, loc.y))
-            if node == circuit.ground:
-                drawing += elements.Ground().at((loc.x, loc.y))
-        supply = next(e for e in circuit.components if e.kind == "source")
-        for key, mark in ((supply.plus, "+"), (supply.minus, "−")):
-            p = circuit.layout[key]
-            drawing += elements.Label().at((p.x - .28, p.y)).label(mark)
+        for component, points, symbol, label, position, align in plans:
+            for n, (start, end) in enumerate(zip(points, points[1:])):
+                kind = component.kind
+                if n == symbol:
+                    # SourceV places its positive mark toward the end of the element.
+                    if kind == "source":
+                        start, end = end, start
+                    element = element_type[kind]()
+                    if solution and kind != "source":
+                        element.color("navy")
+                else:
+                    element = elements.Line()
+                drawing += element.at(start).to(end)
+            drawing += elements.Label().at(position).theta(0).label(
+                label, halign=align, valign="center", fontsize=17, ofst=0)
+        degree = Counter(node for e in circuit.components for node in (e.plus, e.minus))
+        for node, count in degree.items():
+            if count >= 3:
+                drawing += elements.Dot().at(nodes[node])
+        if circuit.ground_symbol:
+            drawing += elements.Ground().at(nodes[circuit.ground_symbol])
     root = ET.fromstring(drawing.get_imagedata("svg"))
     for element in root.iter():
         for pair in element.attrib.pop("style", "").rstrip(";").split(";"):

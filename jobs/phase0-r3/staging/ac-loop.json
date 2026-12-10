@@ -1,0 +1,215 @@
+{
+  "circuit": {
+    "components": [
+      {
+        "id": "v1",
+        "kind": "source",
+        "minus": "gnd",
+        "plus": "supply",
+        "value": "50"
+      },
+      {
+        "id": "r1",
+        "kind": "resistor",
+        "minus": "junction",
+        "plus": "supply",
+        "value": "9"
+      },
+      {
+        "id": "l1",
+        "kind": "inductor",
+        "minus": "gnd",
+        "plus": "junction",
+        "value": "0.045"
+      }
+    ],
+    "frequency_hz": "50",
+    "ground": "gnd",
+    "ground_symbol": null,
+    "label_locations": {
+      "l1": "right",
+      "r1": "top",
+      "v1": "left"
+    },
+    "layout": {
+      "gnd": {
+        "x": 0,
+        "y": 0
+      },
+      "junction": {
+        "x": 5,
+        "y": 4
+      },
+      "supply": {
+        "x": 0,
+        "y": 4
+      }
+    },
+    "routes": {
+      "l1": {
+        "bends": [
+          {
+            "x": 5,
+            "y": 0
+          }
+        ],
+        "symbol_segment": 0
+      }
+    },
+    "source_phase_deg": 0,
+    "voltage_basis": "rms"
+  },
+  "family": "rl-loop",
+  "id": "ac-loop",
+  "kind": "numeric",
+  "law_refs": [],
+  "objective": "等価回路から測定対象の量を求める。",
+  "parameters": {
+    "f": "50",
+    "l": "0.045",
+    "r": "9",
+    "v": "50"
+  },
+  "parts": [
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "subtract-r",
+          "model_id": "subtract-r",
+          "rationale": "全体から測定抵抗を外した回路に置き換えています。",
+          "text": null,
+          "unit": "A",
+          "value": "6.44424318"
+        },
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "A",
+          "value": "2.98349596"
+        },
+        {
+          "id": "impedance-plus-r",
+          "model_id": "impedance-plus-r",
+          "rationale": "全体に含まれる直列抵抗を再び足しています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.94107946"
+        },
+        {
+          "id": "impedance-times-two",
+          "model_id": "impedance-times-two",
+          "rationale": "回路全体のインピーダンスを二度数えています。",
+          "text": null,
+          "unit": "A",
+          "value": "1.49174798"
+        },
+        {
+          "id": "r-only",
+          "model_id": "r-only",
+          "rationale": "コイルや並列部の影響を省き、直列抵抗だけで割っています。",
+          "text": null,
+          "unit": "A",
+          "value": "5.55555556"
+        }
+      ],
+      "depends_on": null,
+      "expected": "2.98349596",
+      "explanation": [
+        "コイルのリアクタンスは周波数とインダクタンスの積に 2π を掛けて求める。抵抗分とリアクタンス分は位相が直交するので、二乗和の平方根で全体の大きさを得る。",
+        "回路全体のインピーダンスの大きさは約 16.759 Ω。電源電圧 50 V をこの値で割ると、R1 の電流は約 2.983 A。途中の計算は丸めずに進める。",
+        "表示する値は 3.0 A。"
+      ],
+      "id": "current",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "current",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "nearest",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1を流れる電流の実効値を求めよ。最も近い値を選べ。",
+      "unit": "A"
+    },
+    {
+      "answer": "correct",
+      "choices": [
+        {
+          "id": "divide-by-two",
+          "model_id": "divide-by-two",
+          "rationale": "平均電力への換算をもう一度適用しています。",
+          "text": null,
+          "unit": "W",
+          "value": "40.05561655"
+        },
+        {
+          "id": "linear-current",
+          "model_id": "linear-current",
+          "rationale": "ジュール熱の式で電流を二乗していません。",
+          "text": null,
+          "unit": "W",
+          "value": "26.85146361"
+        },
+        {
+          "id": "correct",
+          "model_id": null,
+          "rationale": "回路全体の関係と測定対象の条件を満たします。",
+          "text": null,
+          "unit": "W",
+          "value": "80.1112331"
+        },
+        {
+          "id": "apparent-power",
+          "model_id": "apparent-power",
+          "rationale": "電源の電圧を使って回路全体への供給量を求めています。",
+          "text": null,
+          "unit": "W",
+          "value": "149.17479782"
+        },
+        {
+          "id": "peak-power",
+          "model_id": "peak-power",
+          "rationale": "実効値の代わりにピーク値を使うと抵抗の電力が倍になります。",
+          "text": null,
+          "unit": "W",
+          "value": "160.22246619"
+        }
+      ],
+      "depends_on": null,
+      "expected": "80.1112331",
+      "explanation": [
+        "コイルのリアクタンスは周波数とインダクタンスの積に 2π を掛けて求める。抵抗分とリアクタンス分は位相が直交するので、二乗和の平方根で全体の大きさを得る。",
+        "回路全体のインピーダンスの大きさは約 16.759 Ω。電源電圧 50 V をこの値で割ると、R1 の電流は約 2.983 A。途中の計算は丸めずに進める。",
+        "この電流を二乗し、抵抗 9 Ω を掛ける。",
+        "実効電流を使っているので、さらに平均化する必要はない。",
+        "表示する値は 80.1 W。"
+      ],
+      "id": "power",
+      "interval": null,
+      "margin": "0",
+      "measurement": "r1",
+      "metric": "power",
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "nearest",
+      "places": 1,
+      "points": 10,
+      "prompt": "R1の平均消費電力を求めよ。最も近い値を選べ。",
+      "unit": "W"
+    }
+  ],
+  "recipe": "rl-loop",
+  "recipe_version": "2",
+  "revision": 2,
+  "schema_version": 1,
+  "section": "B",
+  "seed": 15,
+  "source_refs": [],
+  "stem": "図の理想コイルと抵抗の直列回路に、周波数 50 Hz の正弦波交流を加える。定常状態とし、電圧・電流は実効値で扱う。",
+  "subject": "theory",
+  "topic": "ac"
+}

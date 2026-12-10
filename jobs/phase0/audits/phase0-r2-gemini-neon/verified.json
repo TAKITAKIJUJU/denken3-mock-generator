@@ -1,0 +1,54 @@
+{
+  "exam": "phase0-r2",
+  "exam_hash": "0bbf96d8fb92f2f6b154afe024f67debf314f21c816b59817bed79e94db325bb",
+  "matched_parts": 6,
+  "matched_questions": 4,
+  "records": [
+    {
+      "answer_match": true,
+      "approval_status": "audit_pending",
+      "audit_input_hash": "967b477b06b1edef1c5f97091b4b39cddae4ac6763c8291b9d8ce79394507c0a",
+      "id": "charge",
+      "matched_parts": 1,
+      "question": "Q1",
+      "reported_defects": 2,
+      "revision": 1,
+      "technical_outcome": "review_required"
+    },
+    {
+      "answer_match": true,
+      "approval_status": "audit_pending",
+      "audit_input_hash": "091a183c7c5bb52a202d2ed9160551c941168e19b8c444fc60d488d4dc268acf",
+      "id": "measurement",
+      "matched_parts": 1,
+      "question": "Q2",
+      "reported_defects": 2,
+      "revision": 1,
+      "technical_outcome": "review_required"
+    },
+    {
+      "answer_match": true,
+      "approval_status": "audit_pending",
+      "audit_input_hash": "30d8481db5965b694a62902580ba52c7c6ccdfb5de6290720e1c8633c9b714d9",
+      "id": "ac-loop",
+      "matched_parts": 2,
+      "question": "Q3",
+      "reported_defects": 5,
+      "revision": 1,
+      "technical_outcome": "review_required"
+    },
+    {
+      "answer_match": true,
+      "approval_status": "audit_pending",
+      "audit_input_hash": "a318d56a50b77b2a20c814477c95759910706ab38511f595044f6d3460cdbe59",
+      "id": "dc-network",
+      "matched_parts": 2,
+      "question": "Q4",
+      "reported_defects": 5,
+      "revision": 1,
+      "technical_outcome": "review_required"
+    }
+  ],
+  "response_sha256": "72a2828b387b2bec907c5cfb4b75d1cb46aaa1ac38eb511069397028c711767a",
+  "reviewer": "Gemini Neon"
+}

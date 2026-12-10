@@ -33,14 +33,21 @@ class Position(Model):
     y: Annotated[int, Field(ge=-12, le=12)]
 
 
+class Route(Model):
+    bends: list[Position] = Field(default_factory=list, max_length=4)
+    symbol_segment: Annotated[int, Field(ge=0, le=4)] = 0
+
+
 class Circuit(Model):
-    ground: ID
+    ground: ID  # Zero-potential reference for MNA.
     frequency_hz: Number
     source_phase_deg: Literal[0] = 0
     voltage_basis: Literal["rms", "dc"]
     components: list[Component] = Field(min_length=2, max_length=8)
     layout: dict[ID, Position]
     label_locations: dict[ID, Literal["top", "bottom", "left", "right"]]
+    routes: dict[ID, Route] = Field(default_factory=dict)
+    ground_symbol: ID | None = None
 
     @model_validator(mode="after")
     def topology(self):
@@ -50,6 +57,8 @@ class Circuit(Model):
             raise ValueError("node/layout mismatch")
         if len(ids) != len(self.components) or set(self.label_locations) != ids:
             raise ValueError("component IDs and label locations must match")
+        if set(self.routes) - ids or (self.ground_symbol is not None and self.ground_symbol not in nodes):
+            raise ValueError("invalid route or displayed ground reference")
         if len({(p.x, p.y) for p in self.layout.values()}) != len(nodes):
             raise ValueError("coincident nodes")
         pairs = {frozenset((e.plus, e.minus)) for e in self.components}
@@ -168,7 +177,7 @@ def hashes(item, svg, rules):
     for part in core:
         for choice in part["choices"]:
             choice.pop("rationale")
-    topology = item.circuit.model_dump(exclude={"layout", "label_locations"}) if item.circuit else None
+    topology = item.circuit.model_dump(exclude={"layout", "label_locations", "routes", "ground_symbol"}) if item.circuit else None
     return {
         "problem_core": digest([record, core, topology]),
         "figure": digest([item.circuit.model_dump() if item.circuit else None, svg]),
@@ -192,7 +201,7 @@ def duplicate_signature(item):
     """Use rendered content and exact topology, independent of seed and display order."""
     from .choices import choice_label
 
-    topology = item.circuit.model_dump(exclude={"layout", "label_locations"}) if item.circuit else None
+    topology = item.circuit.model_dump(exclude={"layout", "label_locations", "routes", "ground_symbol"}) if item.circuit else None
     parts = [[part.prompt.split(), part.metric, part.measurement,
               sorted(" ".join(choice_label(choice, part.places, numeric=item.kind == "numeric").split())
                      for choice in part.choices)] for part in item.parts]

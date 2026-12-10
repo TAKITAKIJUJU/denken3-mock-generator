@@ -1,0 +1,83 @@
+{
+  "circuit": null,
+  "family": "capacitor",
+  "id": "charge",
+  "kind": "knowledge",
+  "law_refs": [],
+  "objective": "理想素子と測定の前提を説明できる。",
+  "parameters": {},
+  "parts": [
+    {
+      "answer": "choice-3",
+      "choices": [
+        {
+          "id": "choice-1",
+          "model_id": null,
+          "rationale": "理想コンデンサでは定常時に電圧の時間変化がなく、電流は流れません。",
+          "text": "直流の定常状態でも電流が流れ続ける。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-2",
+          "model_id": null,
+          "rationale": "電圧と静電容量が一定なら蓄える電荷も一定です。",
+          "text": "電圧を一定に保つと蓄えられる電荷は減り続ける。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-3",
+          "model_id": null,
+          "rationale": "蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。",
+          "text": "静電容量が同じなら、端子電圧の大きさを増すと蓄える電荷の大きさは増す。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-4",
+          "model_id": null,
+          "rationale": "充電電流は電圧の時間変化に対応します。",
+          "text": "電圧が変わらなくても充電電流は増え続ける。",
+          "unit": null,
+          "value": null
+        },
+        {
+          "id": "choice-5",
+          "model_id": null,
+          "rationale": "理想コンデンサの蓄積エネルギーは電圧がゼロならゼロです。",
+          "text": "無充電の状態でも正の電気エネルギーを蓄えている。",
+          "unit": null,
+          "value": null
+        }
+      ],
+      "depends_on": null,
+      "expected": null,
+      "explanation": [
+        "蓄える電荷の大きさは静電容量と端子電圧の大きさの積です。"
+      ],
+      "id": "main",
+      "interval": null,
+      "margin": "0",
+      "measurement": null,
+      "metric": null,
+      "min_abs_gap": "0",
+      "min_rel_gap": "0",
+      "mode": "exact",
+      "places": 1,
+      "points": 40,
+      "prompt": "次の記述のうち、正しいものを一つ選べ。",
+      "unit": null
+    }
+  ],
+  "recipe": null,
+  "recipe_version": null,
+  "revision": 2,
+  "schema_version": 1,
+  "section": "A",
+  "seed": null,
+  "source_refs": [],
+  "stem": "理想コンデンサについて考える。",
+  "subject": "theory",
+  "topic": "capacitor"
+}

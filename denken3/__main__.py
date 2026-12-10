@@ -14,11 +14,13 @@ from .verify import verify
 
 def main():
     parser = argparse.ArgumentParser(prog="python -m denken3")
+    current_rules = json.loads((ROOT / "config/exam_rules.json").read_text())["technical_prototype"]
+    current_job = ROOT / "jobs" / current_rules["id"]
     actions = parser.add_subparsers(dest="command", required=True)
     demo = actions.add_parser("demo", help="stage and run the technical prototype")
     resume = actions.add_parser("resume", help="continue from staged inputs/checkpoints")
     for cmd in (demo, resume):
-        cmd.add_argument("--job", type=Path, default=ROOT / "jobs" / "phase0")
+        cmd.add_argument("--job", type=Path, default=current_job)
         cmd.add_argument("--output", type=Path, default=ROOT / "output")
     verify_one = actions.add_parser("verify", help="verify one staged item")
     verify_one.add_argument("item", type=Path)
@@ -27,7 +29,7 @@ def main():
     audit.add_argument("manifest", type=Path)
     audit.add_argument("response", type=Path)
     audit.add_argument("record", type=Path)
-    audit.add_argument("--job", type=Path, default=ROOT / "jobs" / "phase0")
+    audit.add_argument("--job", type=Path, default=current_job)
     source = actions.add_parser("extract", help="create a review-pending cache from a local PDF")
     source.add_argument("pdf", type=Path)
     source.add_argument("--page", type=int, required=True)
@@ -53,8 +55,7 @@ def main():
                     generate(args.job)
             value = run(args.job, args.output)
         elif args.command == "verify":
-            rules = json.loads((ROOT / "config/exam_rules.json").read_text())["technical_prototype"]
-            result = verify(Item.model_validate_json(args.item.read_bytes()), rules)
+            result = verify(Item.model_validate_json(args.item.read_bytes()), current_rules)
             if args.record:
                 save_json(args.record, result)
             value = {k: result[k] for k in ("status", "diagnostics", "hashes")}

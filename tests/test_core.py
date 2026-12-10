@@ -105,7 +105,9 @@ def test_negative_cases(dc):
     assert "E_FIGURE_MISMATCH" in codes(dc, supplied_svg="<svg>")
     assert "E_FIGURE_MISMATCH" in codes(dc, supplied_svg='<svg xmlns="http://www.w3.org/2000/svg"/>')
     bad = deepcopy(dc)
-    bad.circuit.components = bad.circuit.components[:2]
+    source, resistor = bad.circuit.components[:2]
+    resistor.plus, resistor.minus = "junction", "branch"
+    bad.circuit.components = [source, resistor]
     with pytest.raises(UnsupportedCircuit):
         solve(bad.circuit)
 
