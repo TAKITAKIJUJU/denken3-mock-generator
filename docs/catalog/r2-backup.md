@@ -285,3 +285,34 @@ restore_root="$(mktemp -d .catalog-data/initial-verify.XXXXXXXX)"
 install -m 600 "$restore_root/restored/catalog.sqlite3" "$restore_root/catalog-inspection.sqlite3"
 "$PY" -m denken3.catalog stats --db "$restore_root/catalog-inspection.sqlite3"
 ```
+
+## 新規Codex環境での復元受入試験
+
+2026-12-10 UTC（2026-12-11 JST）に**合格**。GitHubで
+`job/source-catalog` の先端が `0c28d675d533b65835a777f46c64e73f64f4d7dc`
+であることを確認し、新規Codex Cloudインスタンスの分離作業ツリーで試験した。
+`AGENTS.md`、正式原本v3.0、v3.1補足仕様、次期Wave計画、本運用記録を確認した。
+正式原本のSHA-256はv3.1補足仕様の記載と一致した。
+
+| 確認項目 | 実測結果 |
+|---|---|
+| 実行環境と依存 | Linux x86_64、Python 3.12.14、SQLite 3.53.1（FTS5 trigram）、Chromium 156.0.8078.79。新規 `.venv` に `setup-phase0.sh` で通常依存25件を、`requirements-r2.lock` でR2依存7件を導入。両方ともハッシュ検証付きのホイールのみを使用し、導入後の `pip check` は成功。 |
+| R2取得と復元 | 環境設定済みの4変数を使い、既存CLIの `history` で `three-subjects-complete-2026-12-10`（27,501,997バイト）を確認した。上記の `restore --initial --sha256` で新規ディレクトリに復元し、ダウンロード実測のSHA-256は指定値 `b6eb5ea84880654eb4f778de639f3d5de9c231444582250f70148236d73408e0` と一致した。 |
+| 復元ファイル | 通常ファイル34件。ルートの12件（SQLite、マニフェスト、集計・監査・照合用ファイル等）と、マニフェストに列挙された正規化JSON 22件の存在を確認した。全34件の相対パスと復元後のハッシュ台帳をGit管理外に保存した。 |
+| SQLiteと22文書 | 復元先を読み取り専用で再検査し、`integrity_check=ok`、`foreign_key_check` 0件、スキーマ版1を確認した。SQLiteのSHA-256は `5829ab8528209fbf73cf7f50ceca3c22ef1027ce29d11e726b7c3293a682e59c`。DBと正規化JSON 22件すべてのSHA-256が同梱マニフェストと一致した。 |
+| カタログCLI | DBの検査用コピーで `stats` を実行し、全22行が同梱の `stats.json` と一致した。理論の出題回コード `H22-B15`、短語「抵抗」、電力の「インピーダンス」、法規の「電気工作物」を科目指定で `search` し、各結果の先頭を `show` で取得した。`show --production` でこれらの項目が除外されることと、CLI実行後も復元した全34ファイルのSHA-256が実行前と一致することを確認した。 |
+| 既存テスト | `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a` は162件合格、27.23秒。失敗・スキップ・xfail・警告は0件。既存のR2回帰テストとPlaywrightブラウザ試験を含む。 |
+
+現行revisionを対象に、読み取り専用の復元検証と検査用コピーの `stats` の双方で
+以下の科目別件数を確認した。科目・分野の重複を除いた組は22件だった。
+
+| 科目 | 分野 | 申告頁 | 大問 | 解答対象 | 選択肢 | 出題履歴候補 |
+|---|---:|---:|---:|---:|---:|---:|
+| 理論 | 9 | 1,014 | 476 | 569 | 2,845 | 562 |
+| 電力 | 9 | 900 | 453 | 521 | 2,605 | 529 |
+| 法規 | 4 | 546 | 253 | 323 | 1,615 | 300 |
+| 合計 | 22 | 2,460 | 1,182 | 1,413 | 7,065 | 1,391 |
+
+データの取得元は非公開R2のみ。添付ファイル、Drive、既存ローカルデータを使用せず、
+原典の再解析、R2への書き込み、認証情報の再発行は実施していない。今回の完了点は
+復元受入試験。Wave 0の実装は次の指示から開始する。
