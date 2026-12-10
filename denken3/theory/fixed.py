@@ -18,6 +18,8 @@ from ..verify import verify
 from .generate import CONCEPTS, NUMERIC, generate, method_for, signature_for
 from .similarity import compare
 from .source import ANSWER, PAPER, Analyzer
+from .skills import assembly_profile, demand, predictable_positions, quality_flags
+from .knowledge_formats import make as make_knowledge
 
 A = ("capacitor-energy", "plate-gap", "induction-turns", "magnetic-force", "loaded-divider", "ac-branch",
      "three-phase-delta", "rc-half-time", "meter-series", "meter-shunt", "semiconductor-carriers",
@@ -36,13 +38,22 @@ B2_REQUIRED = ("floating-star-fault", "separate-meter-adapters")
 B2_CHOICE = ("dielectric-two-boundaries", "opamp-inverting")
 RULES_V2 = FixedRules(id="theory-r7-upper-r2", title="理論 令和7年度上期形式 改訂候補",
                       mandatory=[*A2, *B2_REQUIRED], select_one=list(B2_CHOICE), total_points=100)
-ACTIVE_REVISION = 2
+A3 = ("charge-sharing-loss", "symbolic-gap-ratio", "magnetic-force", "coupled-ramp-heat",
+      "loaded-divider", "bridge-rebalanced", "pulse-resistor-power", "asymmetric-delta-line",
+      "rlc-frequency-change", "rc-trace-comparison", "carrier-completion", "diode-bias-transfer",
+      "transistor-load-line", "ideal-circuit-statements")
+B3_REQUIRED = ("delta-identify-reconnect", "meter-calibration-load")
+B3_CHOICE = ("capacitor-reconnection", "summing-amplifier-limit")
+RULES_V3 = FixedRules(id="theory-r7-upper-r3", title="理論 令和7年度上期形式 改訂候補",
+                      mandatory=[*A3, *B3_REQUIRED], select_one=list(B3_CHOICE), total_points=100)
+ACTIVE_REVISION = 3
+BLUEPRINTS = {1: RULES, 2: RULES_V2, 3: RULES_V3}
 
 
 def rules_for(revision):
-    if revision not in (1, ACTIVE_REVISION):
+    if revision not in BLUEPRINTS:
         raise ValueError("unsupported fixed campaign revision")
-    return RULES_V2 if revision == ACTIVE_REVISION else RULES
+    return BLUEPRINTS[revision]
 
 
 def order_for(rules):
@@ -54,9 +65,9 @@ AST = TypeAdapter(Expression)
 
 def check_blueprint(rules, entries):
     """Check the official scoring shape independently of the generic fixed assembler."""
-    if rules not in (RULES, RULES_V2) or set(entries) != set(order_for(rules)):
+    if rules not in BLUEPRINTS.values() or set(entries) != set(order_for(rules)):
         raise ValueError("fixed set differs from the registered official blueprint")
-    expected_revision = ACTIVE_REVISION if rules == RULES_V2 else 1
+    expected_revision = next(revision for revision, profile in BLUEPRINTS.items() if rules == profile)
     for item_id, entry in entries.items():
         section = "A" if item_id in rules.mandatory[:14] else "B"
         if entry.item.revision != expected_revision:
@@ -71,12 +82,15 @@ def _plan(seed, revision):
     blueprint = rules_for(revision)
     rules = blueprint.model_dump()
     for attempt in range(128):
-        items = {name: generate(name, (seed + attempt*97 + slot*17) % 2**32)
-                 .model_copy(update={"revision": revision})
+        items = {name: generate(name, (seed + attempt*97 + slot*17) % 2**32, revision=revision)
                  for slot, name in enumerate(order_for(blueprint))}
         entries = {name: VerifiedItem(item, {}) for name, item in items.items()}
-        if not answer_position_warnings(rules, entries):
-            return items, attempt
+        if answer_position_warnings(rules, entries):
+            continue
+        if revision == ACTIVE_REVISION and (predictable_positions(rules, items)
+                                            or any(quality_flags(item)["far-outlier"] for item in items.values())):
+            continue
+        return items, attempt
     raise ValueError("answer-position editorial budget exhausted")
 
 
@@ -98,8 +112,12 @@ def _register(registry, item, lead, revision, artifact_refs, *, day, rules):
         origin="catalog", title=f"理論分野索引 {lead.code}", sha256=lead.pointer.input_sha256, catalog=lead.pointer))
     signature = Signature(numbers=signature_for(name))
     scope = _scope(signature)
-    description = (" ".join(part.walkthrough for part in NUMERIC[name].parts)
-                   if name in NUMERIC else CONCEPTS[name].explanation)
+    if name in NUMERIC:
+        description = " ".join(part.walkthrough for part in NUMERIC[name].parts)
+    elif name in CONCEPTS:
+        description = CONCEPTS[name].explanation
+    else:
+        description = make_knowledge(name, item.seed)[1][0].explanation[0]
     registry.register_atom(atom_ref, Atom(
         origin="ai_analysis", author="Wave 1/2 candidate preparation", effective=Period(start=day),
         citations=[Citation(evidence=source_ref, locator=f"{lead.code} 分野・条件の確認候補")],
@@ -144,16 +162,18 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
 
     registry = Registry(registry_path, catalog=catalog) if catalog else None
     analyzer = Analyzer(catalog) if catalog else None
+    closest = analyzer.closest_wording(items.values()) if analyzer and revision == ACTIVE_REVISION else {}
+    if any(score >= 0.85 for score in closest.values()):
+        raise ValueError("candidate wording is too close to an existing catalog question")
     artifact_refs = []
-    historical_ids = set()
+    candidates = {}
     if registry:
         with registry.transaction(write=False) as db:
-            if revision == ACTIVE_REVISION:
-                historical_ids = {row["id"] for row in db.execute(
-                    """SELECT id FROM records WHERE kind='problem'
-                       AND json_extract(body, '$.rules_sha256')=?""",
-                    (digest(RULES.model_dump()),),
-                )}
+            candidates = {row["id"]: row for row in db.execute("""
+                SELECT r.id,r.revision,json_extract(r.body,'$.rules_sha256') AS rules_sha
+                FROM heads h JOIN records r USING (id,revision)
+                WHERE r.kind='problem'
+            """)}
             prior_artifacts = {row["id"]: row for row in db.execute("""
                 SELECT r.id,r.revision,r.sha256 FROM heads h
                 JOIN records r USING (id,revision)
@@ -172,11 +192,16 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
         item = items[name]
         if analyzer:
             official_code = f"R7上-{item.section}{slot}"
-            selected = list(analyzer.select(item, preferred=official_code))
+            needs = demand(name).skills if revision == ACTIVE_REVISION else ()
+            selected = list(analyzer.select(item, preferred=official_code, needs=needs))
             if not selected:
                 raise ValueError(f"no original catalog reference for {item.topic}")
+            if revision == ACTIVE_REVISION and any(
+                    lead.metadata(item)["masked_text_similarity"] >= 0.85 for lead in selected):
+                raise ValueError("candidate presentation is too close to the source lead")
             leads.extend(lead.metadata(item) for lead in selected)
-            record_revision = 2 if f"candidate-{name}" in historical_ids else 1
+            prior = candidates.get(f"candidate-{name}")
+            record_revision = 1 if not prior else prior["revision"] + (prior["rules_sha"] != digest(rules))
             ref, status = _register(registry, item, selected[0], record_revision, artifact_refs,
                                     day=day, rules=blueprint)
             decisions[name] = {"ref": ref.model_dump(), "status": status}
@@ -194,6 +219,12 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
         "replacement_count": sum(name not in ORDER for name in order),
         "source_candidates": len(leads), "review_decisions": Counter(value["status"] for value in decisions.values()),
     }
+    if revision == ACTIVE_REVISION:
+        summary["demand_profile"] = assembly_profile(items)
+        summary["schematics_and_plots"] = sum(bool(entry.result["figure"]) for entry in entries.values())
+        if analyzer:
+            summary["catalog_skills"] = analyzer.coverage()
+            summary["catalog_masked_max"] = round(max(closest.values()), 4)
     manifest = {"summary": summary, "rules": rules, "sources": leads, "decisions": decisions,
                 "inputs": [{"question": f"Q{slot}", "item": name, "revision": item.revision,
                             "audit_sha256": audit_key(entries[name].result["hashes"]),

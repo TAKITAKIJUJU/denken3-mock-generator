@@ -18,7 +18,7 @@ from denken3.knowledge.models import Atom, Evidence, Period, ProblemReview, Reci
 from denken3.knowledge.workflow import Registry, artifact, recipe_sha256
 from denken3.models import canonical, digest
 from denken3.theory.__main__ import intake
-from denken3.theory.fixed import A, B_CHOICE, ORDER, RULES, RULES_V2, check_blueprint, order_for, prepare
+from denken3.theory.fixed import A, B_CHOICE, ORDER, RULES, RULES_V2, RULES_V3, check_blueprint, order_for, prepare
 from denken3.theory.generate import IMPLEMENTATIONS, generate, signature_for
 from denken3.theory.release import Release, deliver, load_items, signing_statement
 from denken3.theory.similarity import circuit_match, compare
@@ -151,7 +151,7 @@ def test_fixed_blind_projection_and_audit_intake(prepared):
 
 
 def _review(store, ref, item, fingerprint):
-    result = verify(item, RULES_V2.model_dump())
+    result = verify(item, RULES_V3.model_dump())
     store.review(ref, ProblemReview(
         reviewer="Fixture reviewer", evidence="Synthetic proof of gate behavior only",
         subject_sha256=fingerprint, decision="pass", method="human_specialist",
@@ -167,11 +167,11 @@ def _review(store, ref, item, fingerprint):
 
 def test_release_requires_live_approval_and_independent_signature(prepared, tmp_path, monkeypatch):
     historical, _ = prepared
-    root = tmp_path / "r2"
-    prepare(root, revision=2)
+    root = tmp_path / "r3"
+    prepare(root, revision=3)
     items = load_items(root)
     registry = Registry(tmp_path / "integration.sqlite3")
-    order = order_for(RULES_V2)
+    order = order_for(RULES_V3)
     references = {name: Ref(id=f"candidate-{name}", revision=1) for name in order}
     with pytest.raises(ValueError, match="superseded"):
         signing_statement(registry, load_items(historical), references)
@@ -203,7 +203,7 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
             verifiers=[templates["quality-gates"], templates["logic-verifier"]],
         ))
         report, rebuilt = registry.generate(references[name], recipe_ref, seed=items[name].seed,
-                                            knowledge_date=DAY, rules=RULES_V2, presentation_revision=2)
+                                            knowledge_date=DAY, rules=RULES_V3, presentation_revision=3)
         assert rebuilt == items[name]
         if name == order[0]:
             with pytest.raises(ValueError, match="unapproved"):

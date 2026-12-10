@@ -22,7 +22,9 @@ ARTIFACTS = {
     "quality-gates": ("verifier", ("denken3/verify.py", "denken3/circuits.py", "denken3/choices.py",
                                     "denken3/models.py", "denken3/audit.py", "denken3/theory/generate.py",
                                     "denken3/theory/numeric.py", "denken3/theory/advanced.py",
-                                    "denken3/theory/concepts.py", "requirements.lock")),
+                                    "denken3/theory/concepts.py", "denken3/theory/compose.py",
+                                    "denken3/theory/figures.py", "denken3/theory/knowledge_formats.py",
+                                    "denken3/theory/skills.py", "denken3/theory/fixed.py", "requirements.lock")),
     "logic-verifier": ("verifier", ("denken3/knowledge/logic.py", "denken3/knowledge/models.py",
                                      "denken3/knowledge/workflow.py", "denken3/theory/concepts.py",
                                      "requirements.lock")),
@@ -41,7 +43,7 @@ def recipe_sha256(implementation=None):
     recipe_code = file_digest(Path(recipes.__file__))
     if implementation not in IMPLEMENTATIONS:
         return recipe_code
-    files = ("generate.py", "numeric.py", "advanced.py", "concepts.py")
+    files = ("generate.py", "numeric.py", "advanced.py", "concepts.py", "compose.py", "figures.py", "knowledge_formats.py")
     return digest([recipe_code, {name: file_digest(ROOT / "denken3" / "theory" / name) for name in files}])
 
 
@@ -218,7 +220,7 @@ class Registry(KnowledgeStore):
                 legal = self._payload(self._row(db, atom.rule.legal)) if isinstance(atom.rule, NormRule) else None
                 atoms.append((candidate, atom, self._applicable_legal(legal, legal_context), row["status"]))
 
-        item = registered_question(definition.implementation, seed)
+        item = registered_question(definition.implementation, seed, revision=presentation_revision or ref.revision)
         if definition.implementation in IMPLEMENTATIONS:
             item = item.model_copy(update={"revision": presentation_revision or ref.revision})
         bindings = Bindings(numbers=item.parameters)
@@ -305,7 +307,7 @@ class Registry(KnowledgeStore):
         if response.question != candidate.input_sha256 or response.audit_input_hash != candidate.audit_input_sha256:
             raise ValueError("specialist answer is bound to a different problem")
         recipe = self._payload(self._active(db, candidate.recipe, kind="recipe"))
-        item = registered_question(recipe.implementation, candidate.seed)
+        item = registered_question(recipe.implementation, candidate.seed, revision=candidate.presentation_revision or ref.revision)
         if recipe.implementation in IMPLEMENTATIONS:
             item = item.model_copy(update={"revision": candidate.presentation_revision or ref.revision})
         if digest(item.model_dump(mode="json")) != candidate.input_sha256:
