@@ -11,7 +11,7 @@ Text = Annotated[str, StringConstraints(min_length=1, max_length=5000)]
 Number = Annotated[str, StringConstraints(pattern=r"^-?(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$")]
 Positive = Annotated[int, Field(gt=0, le=100)]
 Subject = Literal["theory", "power", "machines", "law"]
-Unit = Literal["A", "mA", "mJ", "W", "mW", "ohm", "Hz", "V", "uJ", "ms", "mm", "N", "turn"]
+Unit = Literal["uC", "A", "mA", "mJ", "W", "mW", "ohm", "Hz", "V", "uJ", "ms", "mm", "N", "turn"]
 State = Literal["draft", "local_verified", "audit_pending", "approved", "rejected", "stale", "hold"]
 
 
@@ -109,12 +109,19 @@ class Part(Model):
     min_abs_gap: Number = "0"
     min_rel_gap: Number = "0"
     depends_on: ID | None = None
+    significant: Annotated[int, Field(ge=2, le=4)] | None = Field(default=None, exclude_if=lambda v: v is None)
+    choice_columns: list[Text] | None = Field(default=None, min_length=2, max_length=4,
+                                             exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def choices_have_stable_ids(self):
         ids = {choice.id for choice in self.choices}
         if len(self.choices) != 5 or len(ids) != 5 or self.answer not in ids:
             raise ValueError("expected five unique choices and a valid answer")
+        if self.choice_columns and any(
+                c.text is None or len(c.text.split("｜")) != len(self.choice_columns) or
+                not all(cell.strip() for cell in c.text.split("｜")) for c in self.choices):
+            raise ValueError("combination option columns disagree")
         return self
 
 
@@ -205,6 +212,6 @@ def duplicate_signature(item):
 
     topology = item.circuit.model_dump(exclude={"layout", "label_locations", "routes", "ground_symbol"}) if item.circuit else None
     parts = [[part.prompt.split(), part.metric, part.measurement,
-              sorted(" ".join(choice_label(choice, part.places, numeric=item.kind == "numeric").split())
+              sorted(" ".join(choice_label(choice, part.places, numeric=item.kind == "numeric", significant=part.significant).split())
                      for choice in part.choices)] for part in item.parts]
     return digest([item.stem.split(), parts, topology])

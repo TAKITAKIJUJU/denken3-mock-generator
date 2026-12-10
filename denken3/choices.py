@@ -27,16 +27,29 @@ def displayed(value, places):
     return format(Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP), "f")
 
 
-def shown_number(choice, places):
+def shown_number(choice, places, significant=None):
     if choice.choice_format() != "numeric":
         raise ValueError("expected a numeric choice")
+    if significant is not None:
+        number = Decimal(choice.value)
+        power = number.adjusted() - significant + 1
+        rounded = number.quantize(Decimal(1).scaleb(power), rounding=ROUND_HALF_UP)
+        return format(rounded, "f")
     return displayed(choice.value, places)
 
 
-def choice_label(choice, places, *, numeric):
+def choice_label(choice, places, *, numeric, significant=None, standard_units=False):
     if numeric:
-        unit = {"uJ": "μJ", "turn": "回"}.get(choice.unit, choice.unit)
-        return f"{shown_number(choice, places)} {unit}"
+        units = {"uJ": "μJ", "uC": "μC", "turn": "回"}
+        if standard_units or significant:
+            units["ohm"] = "Ω"
+        quantity = shown_number(choice, places, significant)
+        number = Decimal(quantity)
+        if significant and number and (abs(number) >= 10000 or abs(number) < Decimal(".01")):
+            exponent = number.adjusted()
+            quantity = f"{number.scaleb(-exponent):.{significant-1}f} × 10" + str(exponent).translate(
+                str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+        return f"{quantity} {units.get(choice.unit, choice.unit)}"
     if choice.choice_format() != "text":
         raise ValueError("expected a text choice")
     return choice.text
@@ -46,7 +59,7 @@ def numeric_issue(part):
     if part.expected is None or part.unit is None:
         return "E_SCHEMA_INVALID"
     try:
-        numbers = [shown_number(c, part.places) for c in part.choices]
+        numbers = [shown_number(c, part.places, part.significant) for c in part.choices]
     except (TypeError, ValueError, ArithmeticError):
         return "E_CHOICE_FORMAT"
     ids = {c.id for c in part.choices}
