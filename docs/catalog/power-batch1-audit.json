@@ -1,0 +1,363 @@
+{
+  "expected_batch1": {
+    "documents": 5,
+    "pages_reported": 466,
+    "items": 235,
+    "targets": 270,
+    "choices": 1350,
+    "occurrences": 273
+  },
+  "observed_batch1_raw": {
+    "documents": 5,
+    "pages_reported": 466,
+    "items": 235,
+    "occurrences": 273,
+    "targets": 270,
+    "choices": 1350
+  },
+  "expected_final_power": {
+    "documents": 9,
+    "pages_reported": 900,
+    "items": 453,
+    "targets": 521,
+    "choices": 2605,
+    "occurrences": 529
+  },
+  "remaining_against_expected": {
+    "documents": 4,
+    "pages_reported": 434,
+    "items": 218,
+    "targets": 251,
+    "choices": 1255,
+    "occurrences": 256
+  },
+  "observed_combined": {
+    "documents": 14,
+    "pages_reported": 1480,
+    "items": 711,
+    "targets": 839,
+    "choices": 4195,
+    "occurrences": 835
+  },
+  "raw_audit_by_topic": {
+    "水力発電": {
+      "input_sha256": "cb1e157d45470949eeef90d8ef1677e4e2c830ef14d84c9a067cc9c90dfb2e87",
+      "raw_counts": {
+        "documents": 1,
+        "pages_reported": 86,
+        "items": 44,
+        "occurrences": 50,
+        "targets": 51,
+        "choices": 255
+      },
+      "checks": {
+        "problems_with_five_layers": 44,
+        "problems_with_10_authoring_fields": 44,
+        "problems_with_7_power_fields": 44,
+        "problems_with_reference_book_mapping": 44,
+        "compact_era_code_occurrences": 0,
+        "b_items_with_one_target": 2,
+        "problems_without_verbatim_choices": 44,
+        "targets_without_verbatim_choices": 51,
+        "static_code_count": 51,
+        "fixed_literal_codes": 0,
+        "unparsed_codes": 0,
+        "knowledge_targets": 29,
+        "knowledge_rationale_consistency": 29,
+        "knowledge_codes_iterating_own_rationales": 29,
+        "numerical_targets": 22
+      }
+    },
+    "変電設備": {
+      "input_sha256": "34e435d1739cd55a7f4ff600096b5c3933fe4dd7186b90b965f41a2770c9c539",
+      "raw_counts": {
+        "documents": 1,
+        "pages_reported": 134,
+        "items": 67,
+        "occurrences": 82,
+        "targets": 76,
+        "choices": 380
+      },
+      "checks": {
+        "problems_with_five_layers": 67,
+        "problems_with_10_authoring_fields": 67,
+        "problems_with_7_power_fields": 67,
+        "problems_with_reference_book_mapping": 67,
+        "compact_era_code_occurrences": 0,
+        "b_items_with_one_target": 2,
+        "problems_without_verbatim_choices": 67,
+        "targets_without_verbatim_choices": 76,
+        "static_code_count": 76,
+        "fixed_literal_codes": 0,
+        "unparsed_codes": 0,
+        "knowledge_targets": 47,
+        "knowledge_rationale_consistency": 47,
+        "knowledge_codes_iterating_own_rationales": 47,
+        "numerical_targets": 29,
+        "explicit_circuit_endpoints": 44,
+        "unresolved_circuit_endpoints": 0,
+        "coincident_endpoint_elements": 4
+      }
+    },
+    "原子力発電": {
+      "input_sha256": "4788df2f62295156109c9ef935085d5b3a2b472de72ac542fdcb70f38f2b2f0f",
+      "raw_counts": {
+        "documents": 1,
+        "pages_reported": 56,
+        "items": 29,
+        "occurrences": 33,
+        "targets": 29,
+        "choices": 145
+      },
+      "checks": {
+        "problems_with_five_layers": 29,
+        "problems_with_10_authoring_fields": 29,
+        "problems_with_7_power_fields": 29,
+        "problems_with_reference_book_mapping": 29,
+        "compact_era_code_occurrences": 33,
+        "b_items_with_one_target": 0,
+        "problems_without_verbatim_choices": 0,
+        "source_choice_disagreements_in_targets": 0,
+        "source_choice_disagreements_in_choices": 0,
+        "static_code_count": 29,
+        "fixed_literal_codes": 0,
+        "unparsed_codes": 0,
+        "knowledge_targets": 23,
+        "knowledge_rationale_consistency": 23,
+        "knowledge_codes_iterating_own_rationales": 23,
+        "numerical_targets": 6
+      }
+    },
+    "汽力発電": {
+      "input_sha256": "3847ccf12b6231fed2f03cec36d4b6327c8111b38135494b86a276967815a730",
+      "raw_counts": {
+        "documents": 1,
+        "pages_reported": 146,
+        "items": 73,
+        "occurrences": 82,
+        "targets": 92,
+        "choices": 460
+      },
+      "checks": {
+        "problems_with_five_layers": 73,
+        "problems_with_10_authoring_fields": 73,
+        "problems_with_7_power_fields": 73,
+        "problems_with_reference_book_mapping": 73,
+        "compact_era_code_occurrences": 0,
+        "b_items_with_one_target": 2,
+        "problems_without_verbatim_choices": 73,
+        "targets_without_verbatim_choices": 92,
+        "static_code_count": 92,
+        "fixed_literal_codes": 0,
+        "unparsed_codes": 0,
+        "knowledge_targets": 45,
+        "knowledge_rationale_consistency": 45,
+        "knowledge_codes_iterating_own_rationales": 45,
+        "numerical_targets": 47
+      }
+    },
+    "新エネルギー": {
+      "input_sha256": "23d1a2002bc56dbc0f15fd244c9f9e0a6ca56b50c4dc0f3d153124e70debf42b",
+      "raw_counts": {
+        "documents": 1,
+        "pages_reported": 44,
+        "items": 22,
+        "occurrences": 26,
+        "targets": 22,
+        "choices": 110
+      },
+      "checks": {
+        "problems_with_five_layers": 22,
+        "problems_with_10_authoring_fields": 22,
+        "problems_with_7_power_fields": 22,
+        "problems_with_reference_book_mapping": 22,
+        "compact_era_code_occurrences": 0,
+        "b_items_with_one_target": 0,
+        "problems_without_verbatim_choices": 0,
+        "source_choice_disagreements_in_targets": 4,
+        "source_choice_disagreements_in_choices": 20,
+        "static_code_count": 22,
+        "fixed_literal_codes": 0,
+        "unparsed_codes": 0,
+        "knowledge_targets": 21,
+        "knowledge_rationale_consistency": 21,
+        "knowledge_codes_iterating_own_rationales": 21,
+        "numerical_targets": 1,
+        "explicit_circuit_endpoints": 6,
+        "unresolved_circuit_endpoints": 0,
+        "coincident_endpoint_elements": 0
+      }
+    }
+  },
+  "raw_audit": {
+    "problems_with_five_layers": 235,
+    "problems_with_10_authoring_fields": 235,
+    "problems_with_7_power_fields": 235,
+    "problems_with_reference_book_mapping": 235,
+    "compact_era_code_occurrences": 33,
+    "b_items_with_one_target": 6,
+    "problems_without_verbatim_choices": 184,
+    "targets_without_verbatim_choices": 219,
+    "static_code_count": 270,
+    "fixed_literal_codes": 0,
+    "unparsed_codes": 0,
+    "knowledge_targets": 165,
+    "knowledge_rationale_consistency": 165,
+    "knowledge_codes_iterating_own_rationales": 165,
+    "numerical_targets": 105,
+    "explicit_circuit_endpoints": 50,
+    "unresolved_circuit_endpoints": 0,
+    "coincident_endpoint_elements": 4,
+    "source_choice_disagreements_in_targets": 4,
+    "source_choice_disagreements_in_choices": 20
+  },
+  "power_sqlite_overview": [
+    {
+      "subject": "power",
+      "topic": "原子力発電",
+      "filename": "電力 原子力発電.pdf",
+      "pages_reported": 56,
+      "pdf_hash_verified": false,
+      "items": 29,
+      "ingested": 29,
+      "structure_verified": 29,
+      "held": 29,
+      "with_blocking_findings": 29,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 29,
+      "choices": 145,
+      "occurrences": 33,
+      "findings": {
+        "answer_pages_unspecified": 29,
+        "occurrence_fields_normalized": 33,
+        "power_knowledge_claim_requires_review": 23,
+        "power_occurrence_code_reconstructed": 33
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "変電設備",
+      "filename": "電力 変電設備.pdf",
+      "pages_reported": 134,
+      "pdf_hash_verified": false,
+      "items": 67,
+      "ingested": 67,
+      "structure_verified": 67,
+      "held": 67,
+      "with_blocking_findings": 67,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 76,
+      "choices": 380,
+      "occurrences": 82,
+      "findings": {
+        "answer_pages_unspecified": 67,
+        "occurrence_fields_normalized": 82,
+        "power_circuit_coincident_endpoints": 4,
+        "power_knowledge_claim_requires_review": 47,
+        "source_choices_not_transcribed": 76
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "新エネルギー",
+      "filename": "電力 新エネルギー.pdf",
+      "pages_reported": 44,
+      "pdf_hash_verified": false,
+      "items": 22,
+      "ingested": 22,
+      "structure_verified": 22,
+      "held": 22,
+      "with_blocking_findings": 22,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 22,
+      "choices": 110,
+      "occurrences": 26,
+      "findings": {
+        "answer_pages_unspecified": 22,
+        "occurrence_fields_normalized": 26,
+        "power_knowledge_claim_requires_review": 21,
+        "source_choice_text_disagrees": 4
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "水力発電",
+      "filename": "電力 水力発電.pdf",
+      "pages_reported": 86,
+      "pdf_hash_verified": false,
+      "items": 44,
+      "ingested": 44,
+      "structure_verified": 44,
+      "held": 44,
+      "with_blocking_findings": 44,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 51,
+      "choices": 255,
+      "occurrences": 50,
+      "findings": {
+        "answer_pages_unspecified": 44,
+        "occurrence_fields_normalized": 50,
+        "power_knowledge_claim_requires_review": 29,
+        "source_choices_not_transcribed": 51
+      }
+    },
+    {
+      "subject": "power",
+      "topic": "汽力発電",
+      "filename": "電力 汽力発電.pdf",
+      "pages_reported": 146,
+      "pdf_hash_verified": false,
+      "items": 73,
+      "ingested": 73,
+      "structure_verified": 73,
+      "held": 73,
+      "with_blocking_findings": 73,
+      "specialist_verified": 0,
+      "official_verified": 0,
+      "production_eligible": 0,
+      "targets": 92,
+      "choices": 460,
+      "occurrences": 82,
+      "findings": {
+        "answer_pages_unspecified": 73,
+        "occurrence_fields_normalized": 82,
+        "power_knowledge_claim_requires_review": 45,
+        "source_choices_not_transcribed": 92
+      }
+    }
+  ],
+  "power_sqlite_findings": {
+    "answer_pages_unspecified": 235,
+    "occurrence_fields_normalized": 273,
+    "power_knowledge_claim_requires_review": 165,
+    "power_occurrence_code_reconstructed": 33,
+    "power_circuit_coincident_endpoints": 4,
+    "source_choices_not_transcribed": 219,
+    "source_choice_text_disagrees": 4
+  },
+  "power_states": {
+    "ingested": 235,
+    "structure_verified": 235,
+    "with_blocking_findings": 235,
+    "held": 235,
+    "specialist_verified": 0,
+    "official_verified": 0,
+    "production_eligible": 0
+  },
+  "prior_theory_items_unchanged": 476,
+  "prior_theory_exports_unchanged": 9,
+  "official_queue_occurrences": 273,
+  "distinct_power_occurrence_codes": 273,
+  "input_manifest": "not_supplied",
+  "original_power_pdfs_verified": 0,
+  "sqlite_integrity": "ok",
+  "foreign_key_violations": 0
+}

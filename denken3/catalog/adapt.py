@@ -192,6 +192,18 @@ def node_references(obj, path=""):
             yield from node_references(val, f"{path}/{i}")
 
 
+def adapt_circuits(layout):
+    circuits = []
+    for i, (role, raw) in enumerate(circuit_blocks(layout), 1):
+        if not isinstance(raw, dict):
+            raise ValueError("circuit must be an object")
+        nodes = [node.get("node_id", node.get("id")) if isinstance(node, dict) else node
+                 for node in raw.get("nodes", [])]
+        circuits.append(dict(role=role, name=f"{role}-{i}", nodes=nodes,
+                             references=list(node_references(raw)), evidence=raw))
+    return circuits
+
+
 def target(raw, verbatim_by_id, index):
     tid = target_id(raw.get("target_id", raw.get("id", "main" if index == 0 else f"part-{index+1}")))
     verbatim = verbatim_by_id.get(tid, {})
@@ -242,15 +254,8 @@ def adapt_problem(row, subject, version):
                     (c["number"], c["text"]) for c in selection["choices"]
                 ]:
                     findings.append(Finding(code="source_choice_text_disagrees", path=f"targets/{tid}"))
-    circuits = []
     layout = norm.get("structured_circuit_topology", norm.get("circuit_topology", norm.get("circuits")))
-    for i, (role, raw) in enumerate(circuit_blocks(layout)):
-        if not isinstance(raw, dict):
-            raise ValueError("circuit must be an object")
-        nodes = [node.get("node_id", node.get("id")) if isinstance(node, dict) else node
-                 for node in raw.get("nodes", [])]
-        refs = list(node_references(raw))
-        circuits.append(dict(role=role, name=f"{role}-{i+1}", nodes=nodes, references=refs, evidence=raw))
+    circuits = adapt_circuits(layout)
     raw_calc = row.get("independent_calculation") or {}
     calculations = raw_calc if isinstance(raw_calc, list) else raw_calc.get("targets", [])
     claims = [dict(x, code_review=literal_answer_code(x.get("python_code", x.get("code"))))
@@ -294,6 +299,11 @@ def load_document(raw):
         if doc.source.pdf_hash_verified:
             raise ValueError("local PDF verification cannot be declared by imported data")
         return doc
+    if ("metadata" not in raw and SUBJECTS.get(raw.get("subject")) == "power"
+            and str(raw.get("schema_version")).split(".")[0] == "3"):
+        from .power_v3 import load_power_v3
+
+        return load_power_v3(raw)
     meta = raw["metadata"]
     version = str(meta["schema_version"]).split(".")[0]
     if version not in {"2", "3"}:
