@@ -1,0 +1,107 @@
+<div id="practice-tools" hidden>
+<label>科目<select><option>理論</option><option disabled>電力（準備中）</option><option disabled>法規（準備中）</option></select></label>
+<label>モード<select><option>固定・操作検証用</option><option disabled>ランダム（承認済みバンク準備中）</option></select></label>
+<p id="practice-clock" aria-label="残り時間"></p>
+<button type="button" id="practice-mark" aria-pressed="false">見直しに追加</button>
+<p id="practice-unanswered"></p>
+</div>
+<p id="practice-notice" role="status"></p>
+<p id="practice-history"></p>
+<script>
+(() => {
+  "use strict";
+  const panel = document.querySelector("#practice-tools");
+  const form = document.querySelector("#exam");
+  const resultsPanel = document.querySelector("#results");
+  const data = JSON.parse(document.querySelector("#exam-data").textContent);
+  const storage = "denken3:practice:" + data.hash;
+  const selector = form.querySelector("#selection");
+  const buttons = [...form.querySelectorAll("[data-jump]")];
+  const articles = [...form.querySelectorAll("article")];
+  const mark = panel.querySelector("#practice-mark");
+  const duration = {{ minutes }} * 60000;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(storage)) || {}; } catch {}
+  let deadline = Number.isFinite(saved.deadline) && saved.deadline <= Date.now() + duration ? saved.deadline : Date.now() + duration;
+  let marked = new Set(Array.isArray(saved.marked) ? saved.marked.filter(n => Number.isInteger(n) && n >= 0 && n < articles.length) : []);
+  let history = Number.isSafeInteger(saved.history) && saved.history >= 0 ? saved.history : 0;
+  let counted = Boolean(saved.counted), expired = false;
+
+  function save() {
+    try { localStorage.setItem(storage, JSON.stringify({deadline, marked: [...marked], history, counted})); } catch {}
+  }
+
+  function status() {
+    const current = buttons.findIndex(button => button.getAttribute("aria-current") === "true");
+    mark.disabled = current < 0 || expired;
+    mark.setAttribute("aria-pressed", String(marked.has(current)));
+    mark.textContent = marked.has(current) ? "見直しから外す" : "見直しに追加";
+    const active = new Set([...data.mandatory, selector.value]);
+    const unanswered = articles.flatMap((article, idx) => {
+      if (!active.has(article.dataset.item)) return [];
+      const fields = [...article.querySelectorAll("fieldset")];
+      return fields.flatMap((field, sub) => field.querySelector("input:checked") ? [] :
+        [String(idx + 1) + (fields.length > 1 ? ["(a)", "(b)"][sub] : "")]);
+    });
+    panel.querySelector("#practice-unanswered").textContent = "未回答 " + (unanswered.join("、") || "なし");
+    buttons.forEach((button, idx) => { button.textContent = "問" + (idx + 1) + (marked.has(idx) ? " ★" : ""); });
+    document.querySelector("#practice-history").textContent = "受験履歴 " + history + "回";
+  }
+
+  function tick() {
+    const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    panel.querySelector("#practice-clock").textContent = "残り " + Math.floor(remaining / 60) + ":" + String(remaining % 60).padStart(2, "0");
+    if (remaining || expired || form.hidden) return;
+    expired = true;
+    if (data.optional.includes(selector.value)) {
+      form.requestSubmit();
+      const confirmation = form.querySelector("#confirm");
+      if (!confirmation.hidden) confirmation.click();
+    } else {
+      form.hidden = true;
+      document.querySelector("#practice-notice").textContent = "時間切れです。Bが未選択のため採点できません。";
+      // Reuse the same reset action without creating a score or history event.
+      const retry = document.querySelector("#retry");
+      document.querySelector("#practice-notice").append(" ", retry.cloneNode(true));
+      document.querySelector("#practice-notice button").removeAttribute("id");
+      document.querySelector("#practice-notice button").addEventListener("click", () => retry.click());
+    }
+    status();
+  }
+
+  mark.addEventListener("click", () => {
+    const current = buttons.findIndex(button => button.getAttribute("aria-current") === "true");
+    if (current < 0 || expired) return;
+    if (marked.has(current)) marked.delete(current);
+    else marked.add(current);
+    save();
+    status();
+  });
+  form.addEventListener("change", status);
+  form.addEventListener("click", () => queueMicrotask(status));
+  new MutationObserver(() => {
+    if (!resultsPanel.hidden && !counted) {
+      history++;
+      counted = true;
+      save();
+      status();
+    }
+  }).observe(resultsPanel, {attributes: true, attributeFilter: ["hidden"]});
+  document.querySelector("#retry").addEventListener("click", () => {
+    counted = false;
+    expired = false;
+    marked.clear();
+    deadline = Date.now() + duration;
+    document.querySelector("#practice-notice").replaceChildren();
+    save();
+    status();
+    tick();
+  });
+  form.before(panel);
+  panel.hidden = false;
+  save();
+  status();
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>

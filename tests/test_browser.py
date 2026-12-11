@@ -30,7 +30,7 @@ def browser():
         browser.close()
 
 
-def open_exam(browser, html, width, *, storage_blocked=False):
+def open_exam(browser, html, width, *, storage_blocked=False, clock=None):
     context = browser.new_context(offline=True, viewport={"width": width, "height": 850},
                                   is_mobile=True, has_touch=True)
     page = context.new_page()
@@ -41,6 +41,8 @@ def open_exam(browser, html, width, *, storage_blocked=False):
     if storage_blocked:
         page.add_init_script('Object.defineProperty(window, "localStorage", {get() {throw new DOMException("Blocked");}})')
     context.route(URL, lambda route: route.fulfill(body=html, content_type="text/html; charset=utf-8"))
+    if clock is not None:
+        page.clock.install(time=clock)
     page.goto(URL)
     assert not page.evaluate("navigator.onLine")
     return context, page, errors, external
@@ -232,6 +234,49 @@ def test_orthogonal_labels_and_b_numbering_in_html(built, browser, width):
         blind.set_content(built[1])
         expect(blind.locator("section").nth(2).get_by_text("(a)", exact=False)).to_be_visible()
         expect(blind.locator("section").nth(3).get_by_text("(b)", exact=False)).to_be_visible()
+        assert not errors and not external
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("width", [320, 360, 390, 412])
+def test_technical_session_marks_and_timeout(browser, width):
+    from denken3.exam_session import technical_preview
+
+    item = Item.model_validate_json((ROOT / "fixtures/charge.json").read_bytes())
+    rules = dict(id="session-fixture", title="操作検証用", mandatory=["qa"], select_one=["xb", "yb"],
+                 total_points=30)
+    entries = {}
+    for identifier in rules["mandatory"] + rules["select_one"]:
+        parts = [item.parts[0].model_dump() | {"points": 10}]
+        if identifier != "qa":
+            parts.append(parts[0] | {"id": "second"})
+        data = item.model_dump() | {"id": identifier, "family": identifier, "parts": parts,
+                                    "section": "A" if identifier == "qa" else "B"}
+        candidate = Item.model_validate(data)
+        entries[identifier] = VerifiedItem(candidate, verify(candidate, rules))
+    html = technical_preview(rules, entries, minutes=1)
+    context, page, errors, external = open_exam(browser, html, width, clock=1760000000000)
+    try:
+        page.locator("html").evaluate("(root) => root.style.fontSize = '20px'")
+        mark = page.locator("#practice-mark")
+        assert mark.bounding_box()["height"] >= 44
+        mark.tap()
+        expect(mark).to_have_attribute("aria-pressed", "true")
+        page.reload()
+        expect(mark).to_have_attribute("aria-pressed", "true")
+        page.locator("#selection").select_option("xb")
+        expect(page.locator("#practice-unanswered")).to_contain_text("2(b)")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.clock.fast_forward(61000)
+        expect(page.locator("#score")).to_have_text("0 / 30 点")
+        expect(page.locator("#practice-history")).to_contain_text("1回")
+        expect(page.locator("#review [data-review-part]")).to_have_count(3)
+        page.locator("#retry").click()
+        expect(mark).to_have_attribute("aria-pressed", "false")
+        page.clock.fast_forward(61000)
+        expect(page.locator("#practice-notice")).to_contain_text("Bが未選択")
+        expect(page.locator("#practice-history")).to_contain_text("1回")
         assert not errors and not external
     finally:
         context.close()
