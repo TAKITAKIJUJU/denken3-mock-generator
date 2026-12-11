@@ -17,3 +17,21 @@ HTMLの監査ハッシュ18件と入力順が一致し、全22独立解答も一
 次の作問への軽微指摘は、ラベル近接、電流ラベルの位置、知識記述の深さ、必須Bの負荷と
 記号ラベルの4件。revision 4には改版をかけず、凍結マニフェストと監査受領記録を
 私有作業領域に保存した。独立監査の品質評価は90/120。専門承認と配信判定は別工程。
+
+## 工程1
+
+既存の転送、条件付き保存、ダウンロード照合、境界付きtar展開、原子的な配置を共用し、
+`denken3.private_checkpoint` に私有作業用の形式と許可リストを追加した。
+同一アカウントのバケット管理APIで `r2.dev` 無効、カスタムドメイン0件を確認した。
+`private-workspaces/checkpoints/v1/` の `theory-r4-audited-2026-12-11` に条件付きで
+新規保存し、実R2から同環境の空の隔離先にダウンロードした。
+
+160,191バイト、SHA-256 `865321d4b3c2ce1adc6d669aa0eb28b66690f469240a3cc1f0678c4ab9c0864e`。
+25ファイルのサイズとSHA、SQLiteの主キー・外部キーを含む整合性、凍結HTMLの一致、
+監査CLI既存受領記録の再生成一致を確認。別Cloud環境からの読み戻しは未試験。
+初回の原典チェックポイントは参照のみ。関連25件合格。
+
+```sh
+.venv/bin/python -m denken3.private_checkpoint restore theory-r4-audited-2026-12-11 \
+  .catalog-data/theory-r4-restored --sha256 865321d4b3c2ce1adc6d669aa0eb28b66690f469240a3cc1f0678c4ab9c0864e
+```

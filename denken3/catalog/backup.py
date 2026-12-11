@@ -54,6 +54,8 @@ def _http_status(exc):
 
 
 class R2:
+    object_key = staticmethod(_key)
+
     def __init__(self):
         missing = [name for name in ENV_VARS if not os.environ.get(name)]
         if missing:
@@ -94,7 +96,7 @@ class R2:
     def save(self, checkpoint, archive, digest, size):
         from botocore.exceptions import ClientError
 
-        key = _key(checkpoint)
+        key = self.object_key(checkpoint)
         try:
             with archive.open("rb") as source:
                 self.client.put_object(
@@ -117,7 +119,7 @@ class R2:
     def download(self, checkpoint, archive, *, expected_sha256=None):
         from botocore.exceptions import IncompleteReadError, ReadTimeoutError, ResponseStreamingError
 
-        key = _key(checkpoint)
+        key = self.object_key(checkpoint)
         for attempt in range(3):
             response = self.client.get_object(Bucket=BUCKET, Key=key)
             with closing(response["Body"]) as source:
@@ -161,6 +163,11 @@ def validate_archive(archive, stage, *, initial=False):
 
 def save_checkpoint(r2, checkpoint, archive, *, initial=False):
     _key(checkpoint)
+    return save_archive(r2, checkpoint, archive,
+                        lambda snapshot, stage: validate_archive(snapshot, stage, initial=initial))
+
+
+def save_archive(r2, checkpoint, archive, validate):
     with TemporaryDirectory(prefix="denken3-backup-") as directory:
         stage = Path(directory)
         snapshot = stage / "archive"
@@ -168,13 +175,18 @@ def save_checkpoint(r2, checkpoint, archive, *, initial=False):
             digest, size = _copy(source, target)
         extracted = stage / "extracted"
         extracted.mkdir()
-        verified = validate_archive(snapshot, extracted, initial=initial)
+        verified = validate(snapshot, extracted)
         state = r2.save(checkpoint, snapshot, digest, size)
     return {"checkpoint": checkpoint, "status": state, "archive_sha256": digest, **verified}
 
 
 def restore_checkpoint(r2, checkpoint, destination, *, expected_sha256=None, initial=False):
     _key(checkpoint)
+    return restore_archive(r2, checkpoint, destination, expected_sha256=expected_sha256,
+                           validate=lambda archive, stage: validate_archive(archive, stage, initial=initial))
+
+
+def restore_archive(r2, checkpoint, destination, *, expected_sha256, validate):
     if os.path.lexists(destination):
         raise BackupError("restore destination already exists")
     with TemporaryDirectory(prefix=".denken3-restore-", dir=destination.parent) as directory:
@@ -183,7 +195,7 @@ def restore_checkpoint(r2, checkpoint, destination, *, expected_sha256=None, ini
         digest = r2.download(checkpoint, archive, expected_sha256=expected_sha256)
         extracted = stage / "extracted"
         extracted.mkdir(mode=0o700)
-        verified = validate_archive(archive, extracted, initial=initial)
+        verified = validate(archive, extracted)
         # Reserve the destination atomically. Replacing this empty directory publishes
         # the verified tree at once while preserving any directory created concurrently.
         try:
