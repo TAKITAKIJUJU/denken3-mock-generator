@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>理論 revision {{ revision }} 独立解説監査・私有資料</title>
+<style>body{font:1rem/1.65 system-ui;margin:auto;padding:1rem;max-width:52rem;overflow-wrap:anywhere}svg{max-width:100%;height:auto}code{overflow-wrap:anywhere}li{margin-block:.5rem}section{border-top:1px solid #c5ccc8}summary{cursor:pointer;min-height:44px}</style>
+<h1>理論 revision {{ revision }} 独立解説監査</h1>
+<p>私有資料。凍結候補の解説を審査するため、正答と独立解法を含む。作問の独立解答一致は確認済み。解説と専門根拠は審査待ち。</p>
+{% for q in questions %}
+<section>
+<h2>{{ q.number }}</h2>
+<p>監査入力ハッシュ <code>{{ q.hash }}</code></p>
+<p>{{ q.stem }}</p>
+{{ q.figure }}
+{% for p in q.parts %}
+<h3>{{ p.number }} {{ p.prompt }}</h3>
+<p>解説ハッシュ <code>{{ p.review_hash }}</code></p>
+{% if p.columns %}<p>{{ p.columns | join(' ／ ') }}</p>{% endif %}
+<ol>{% for c in p.choices %}<li>{{ c.math or c.text }}<br>{{ p.rationales[loop.index0] }}</li>{% endfor %}</ol>
+<p>生成側の正答 {{ p.answer }}</p>
+<h4>現行解説</h4>
+{{ p.formula }}
+{% for line in p.lines %}<p>{{ line }}</p>{% endfor %}
+{% endfor %}
+{% if q.solution_figure %}<h3>追加の解説図</h3>{{ q.solution_figure }}{% endif %}
+<details><summary>前回の独立解法と指摘</summary>
+<p>{{ q.independent }}</p>
+{% if q.defects %}<ul>{% for defect in q.defects %}<li>{{ defect }}</li>{% endfor %}</ul>{% endif %}
+</details>
+<h3>根拠の照合状態</h3>
+<p>原典参照は調査候補。公式本文・図・全肢・専門適用の完全照合と専門承認は保留。</p>
+{% if q.sources %}<ul>{% for code, scope in q.sources %}<li>{{ code }} — {{ {'official-topic-and-scoring':'分野と配点の記録あり','unresolved':'未照合'}.get(scope,'追加確認が必要') }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endfor %}
+</html>
