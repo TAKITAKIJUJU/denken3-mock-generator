@@ -12,10 +12,11 @@ from ..exam import ENV, VerifiedItem, explanation, option_id, public_item, trust
 from ..job import write_atomic
 from ..models import digest
 from ..verify import verify
+from . import teaching_revision
 from .release import load_items
 
 
-def review_pack(candidate, receipt, freeze):
+def review_questions(candidate, receipt, freeze, *, revised=False):
     candidate, receipt, freeze = map(Path, (candidate, receipt, freeze))
     frozen = json.loads(freeze.read_bytes())
     workspace = json.loads((candidate / "review-workspace.json").read_bytes())
@@ -43,6 +44,8 @@ def review_pack(candidate, receipt, freeze):
             raise ValueError("receipt does not match verified frozen inputs")
         entry = VerifiedItem(item, result)
         public = public_item(entry)
+        review_input = (digest(["theory-teaching", teaching_revision.VERSION, response["audit_input_hash"]])
+                        if revised else response["audit_input_hash"])
         parts = []
         for part, shown, independent_answer in zip(item.parts, public["parts"], response["independent_answer"], strict=True):
             expected = option_id(item.id, part.id, part.answer)
@@ -50,33 +53,42 @@ def review_pack(candidate, receipt, freeze):
             if correct != independent_answer:
                 raise ValueError("independent response disagrees; hold the explanation review")
             teaching = explanation(entry, part)
+            if revised:
+                teaching = teaching_revision.revise(item, part, teaching)
             if not all(teaching["rationales"]) or not teaching["lines"]:
                 raise ValueError("frozen explanation or choice rationale is missing")
             parts.append(shown | teaching | {"answer": correct, "review_hash": digest({
-                "input": response["audit_input_hash"], "part": part.id, "answer": correct,
+                "input": review_input, "part": part.id, "answer": correct,
                 "display": str(teaching["formula"]), "explanation": teaching["lines"],
                 "rationales": teaching["rationales"], "solution_figure": result["solution_figure"],
             })})
         questions.append(public | {
-            "number": number, "hash": response["audit_input_hash"], "parts": parts,
+            "number": number, "hash": review_input, "parts": parts,
             "independent": response["reasoning"], "defects": response["defects"],
             "solution_figure": trusted(result["solution_figure"], SVG, "svg"),
             "sources": [(link["code"], link["official_scope"]) for link in sources if link["candidate"] == item.id],
         })
-    return ENV.get_template("explanation-review.html.j2").render(revision=4, questions=questions)
+    return questions
+
+
+def review_pack(candidate, receipt, freeze, *, revised=False):
+    questions = review_questions(candidate, receipt, freeze, revised=revised)
+    revision = f"4 / 解説版 {teaching_revision.VERSION}" if revised else 4
+    return ENV.get_template("explanation-review.html.j2").render(revision=revision, questions=questions)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("candidate", "receipt", "freeze", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--revised", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     # Keep answer-bearing output in the ignored private workspace by default.
     if ".catalog-data" not in args.output.resolve().parts:
         parser.error("choose a private output below .catalog-data")
     try:
-        write_atomic(args.output, review_pack(args.candidate, args.receipt, args.freeze).encode(), immutable=True)
+        write_atomic(args.output, review_pack(args.candidate, args.receipt, args.freeze, revised=args.revised).encode(), immutable=True)
     except (ValueError, OSError, KeyError) as exc:
         parser.exit(1, f"{type(exc).__name__}: private explanation review could not be generated\n")
 
