@@ -152,3 +152,7 @@ SHA-256 `27fb314376136d624ffc5edf4a2944313d0aa10c78240c882c8c48a4e964fd46`。
 ```sh
 .venv/bin/python -m denken3.audit_checkpoint restore three-subject-followup-2026-12-11 .catalog-data/three-subject-followup --sha256 27fb314376136d624ffc5edf4a2944313d0aa10c78240c882c8c48a4e964fd46
 ```
+
+最終回帰は既存288件を含む298件合格（60.81秒）。失敗・skip・xfailは0件。
+R2復元先で電力・法規の受領記録を再生成して一致し、旧応答は新候補で拒否された。
+監査ZIP SHA-256 `5aed6ca2ac0a2db5645c857d774162a7f994aae4dcb9230cd9faef363c05f445`。
