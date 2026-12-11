@@ -131,6 +131,11 @@ def main():
     os.umask(0o077)
     sources = {name: getattr(args, key) for name,key in zip(law.BASES,("business","electrician","technical"),strict=True)}
     source_meta = {name: law.inspect_basis(name,p)[:2] for name,p in sources.items()}
+    args.directory.mkdir(parents=True, exist_ok=True)
+    registry = law.Registry(args.directory / "legal-fixed.sqlite3", catalog=args.catalog)
+    for name, (evidence, provision) in source_meta.items():
+        registry.register_evidence(provision.citation.evidence, evidence, content=law.source_bytes(sources[name]))
+        registry.register_legal(law.Ref(id=f"legal-{name}", revision=1), provision)
     clauses = {}
     for name,(key,article,anchor,*_) in CLAUSES.items():
         ancestor = "retail-complaint" if key == "business" else "voltage-classification"
@@ -140,6 +145,7 @@ def main():
         citation = law.egov_article(evidence, law.Ref(id=f"evidence-{ancestor}",revision=1),raw,article)
         if anchor not in law._article_text(raw,article):
             raise ValueError("official clause anchor differs")
+        registry.register_legal(law.Ref(id=f"legal-{name}", revision=1), citation)
         clauses[name] = {"basis": citation.model_dump(mode="json"), "sha256": evidence.sha256}
     rules = PROFILE.model_dump(mode="json") | {"source_lookup_date": str(law.SOURCE_DAY),
         "official_basis_date": None, "evidence": {n:e.sha256 for n,(e,_) in source_meta.items()}}

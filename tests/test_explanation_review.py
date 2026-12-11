@@ -62,3 +62,19 @@ def test_revised_explanations_are_separate_from_frozen_answers():
             revised = revise(item, part, old)
             assert item.model_dump_json() == original
             assert old != revised and len(set(revised["rationales"])) > 1
+
+
+def test_explanation_intake_rejects_stale_duplicate_or_incomplete_records():
+    from denken3.theory.explanation_intake import intake
+
+    current = {"number":"Q1","hash":"a"*64,
+               "parts":[{"number":"(a)","review_hash":"b"*64},{"number":"(b)","review_hash":"c"*64}]}
+    records = [{"question":"Q1","audit_input_hash":"a"*64,"part_number":part["number"],
+                "explanation_hash":part["review_hash"],"verdict":"pass","findings":[],"evidence_gaps":[]}
+               for part in current["parts"]]
+    assert len(intake(json.dumps(records),[current])) == 2
+    for corrupt in ([records[0]], [records[0],records[0]],
+                    [records[0],records[1] | {"explanation_hash":"d"*64}],
+                    [records[0],records[1] | {"extra":True}]):
+        with pytest.raises(ValueError):
+            intake(json.dumps(corrupt),[current])
