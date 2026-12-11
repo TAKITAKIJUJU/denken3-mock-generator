@@ -19,29 +19,31 @@ BASE_SHA = "865321d4b3c2ce1adc6d669aa0eb28b66690f469240a3cc1f0678c4ab9c0864e"
 REQUIRED = {"source.zip", "gemini.zip", "workbench.sqlite3", "theory-receipt.json",
             "power-receipt.json", "law-receipt.json", "law-clauses.json"}
 PAPERS = ("old-power", "old-law", "new-power", "new-law")
-ALLOWED = re.compile(r"(old|new)-(power|law)/(?:blind\.html|workspace\.json|staged/[a-z][a-z0-9-]{0,63}\.json)")
+ALLOWED = re.compile(r"(old-(?:power|law)|new-(?:theory|power|law))/(?:blind\.html|workspace\.json|staged/[a-z][a-z0-9-]{0,63}\.json)")
 
 
-def inventory(root):
+def inventory(root, *, second=False):
     result = {}
+    papers = (*PAPERS,"new-theory") if second else PAPERS
+    required = REQUIRED | {"first-explanations.zip"} if second else REQUIRED
     for path in root.rglob("*"):
         name = path.relative_to(root).as_posix()
         if path.is_symlink():
             raise CheckpointError("private archive links prohibited")
-        if path.is_dir() and name in {*PAPERS, *(f"{p}/staged" for p in PAPERS)}:
+        if path.is_dir() and name in {*papers, *(f"{p}/staged" for p in papers)}:
             continue
         if name == "manifest.json" and path.is_file():
             continue
-        if (name not in REQUIRED and not ALLOWED.fullmatch(name)) or not path.is_file():
+        if (name not in required and (name.split("/")[0] not in papers or not ALLOWED.fullmatch(name))) or not path.is_file():
             raise CheckpointError("unknown follow-up checkpoint member")
         size = path.stat().st_size
         if not 0 < size <= 8_000_000 or len(result) == 100:
             raise CheckpointError("follow-up checkpoint limit exceeded")
         result[name] = {"bytes": size, "sha256": sha256_file(path)}
-    if not REQUIRED <= result.keys() or any(f"{p}/blind.html" not in result or
-            f"{p}/workspace.json" not in result for p in PAPERS):
+    if not required <= result.keys() or any(f"{p}/blind.html" not in result or
+            f"{p}/workspace.json" not in result for p in papers):
         raise CheckpointError("incomplete follow-up checkpoint")
-    for paper in PAPERS:
+    for paper in papers:
         content = _decode_json((root / paper / "workspace.json").read_bytes())
         expected = {f"{paper}/staged/{x['id']}.json" for x in content["inputs"]}
         if expected != {n for n in result if n.startswith(f"{paper}/staged/")}:
@@ -55,9 +57,11 @@ def verify_tree(tree):
     if len(data) > 128_000:
         raise CheckpointError("follow-up manifest exceeds size limit")
     manifest = _decode_json(data)
-    if (manifest["format"] != "three-subject-followup-v1" or manifest["baseline"] != [BASE, BASE_SHA]
+    formats = {"three-subject-followup-v1", "three-subject-followup-v2"}
+    second = manifest["format"] == "three-subject-followup-v2"
+    if (manifest["format"] not in formats or manifest["baseline"] != [BASE, BASE_SHA]
             or not re.fullmatch(r"[0-9a-f]{40}", manifest["commit"])
-            or manifest["files"] != inventory(tree)):
+            or manifest["files"] != inventory(tree, second=second)):
         raise CheckpointError("follow-up checkpoint manifest differs")
     path = (tree/"workbench.sqlite3").resolve().as_uri() + "?mode=ro&immutable=1"
     db = sqlite3.connect(path, uri=True)
@@ -85,6 +89,7 @@ def main():
     pack.add_argument("tree", type=Path)
     pack.add_argument("archive", type=Path)
     pack.add_argument("--commit", required=True)
+    pack.add_argument("--second-paper", action="store_true")
     save = modes.add_parser("save")
     save.add_argument("checkpoint")
     save.add_argument("archive", type=Path)
@@ -96,9 +101,9 @@ def main():
     os.umask(0o077)
     try:
         if args.mode == "pack":
-            files = inventory(args.tree)
+            files = inventory(args.tree, second=args.second_paper)
             (args.tree/"manifest.json").write_text(json.dumps(
-                {"format":"three-subject-followup-v1","commit":args.commit,"baseline":[BASE,BASE_SHA],
+                {"format":"three-subject-followup-v2" if args.second_paper else "three-subject-followup-v1","commit":args.commit,"baseline":[BASE,BASE_SHA],
                  "files":files},sort_keys=True))
             with args.archive.open("xb") as stream, tarfile.open(
                     fileobj=stream, mode="w:gz", format=tarfile.USTAR_FORMAT) as tar:

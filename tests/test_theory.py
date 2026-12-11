@@ -166,7 +166,7 @@ def _review(store, ref, item, fingerprint):
 
 
 def test_release_requires_live_approval_and_independent_signature(prepared, tmp_path, monkeypatch):
-    from denken3.assembly import AssemblyUnavailable, Slot, propose
+    from denken3.assembly import AssemblyUnavailable, Slot, propose, propose_distinct
     from denken3.exam_session import THEORY
 
     historical, _ = prepared
@@ -219,6 +219,8 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
     assembly = propose(registry, bank, THEORY, slots, seed=731)
     assert assembly["status"] == "proposal-only" and assembly["maximum"] == 100
     assert len(assembly["mandatory"]) == 16 and len(assembly["optional"]) == 2
+    proposals = propose_distinct(registry, bank, THEORY, slots, seeds=[17,18], count=2)
+    assert len(proposals["patterns"]) == 1 and not proposals["complete"]
     from denken3.theory.release_teaching import teaching_binding
     with pytest.raises(ValueError, match="teaching edition"):
         deliver(registry, items, placeholder, output)

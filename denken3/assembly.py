@@ -124,3 +124,27 @@ def propose(registry, bank, profile, slots, *, seed, used=(), enemies=(), budget
         return {"status": "proposal-only", "seed": seed, "profile": profile.model_dump(mode="json"),
                 "mandatory": [proofs[key].model_dump() for key in chosen[:mandatory]],
                 "optional": [proofs[key].model_dump() for key in chosen[mandatory:]], "maximum": profile.maximum}
+
+
+def propose_distinct(registry, bank, profile, slots, *, seeds, count=30, used=(), enemies=(),
+                     budget=5000, max_overlap=0.7):
+    """Bound a multi-seed search and keep only distinct, sufficiently separated proposals."""
+    from itertools import islice
+
+    if not 1 <= count <= 30 or not 0 <= max_overlap <= 1:
+        raise ValueError("invalid diversity limits")
+    accepted = []
+    fingerprints = []
+    attempted = 0
+    for seed in islice(seeds, 256):
+        attempted += 1
+        proposal = propose(registry,bank,profile,slots,seed=seed,used=used,enemies=enemies,budget=budget)
+        keys = frozenset((r["id"],r["revision"]) for r in proposal["mandatory"]+proposal["optional"])
+        if any(keys == old or len(keys & old)/len(keys | old) > max_overlap for old in fingerprints):
+            continue
+        accepted.append(proposal)
+        fingerprints.append(keys)
+        if len(accepted) == count:
+            break
+    return {"status":"proposal-only","attempted":attempted,"patterns":accepted,
+            "requested":count,"complete":len(accepted)==count}
