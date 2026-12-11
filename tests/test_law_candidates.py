@@ -51,3 +51,33 @@ def test_current_revision_and_missing_exception_text_are_rejected(tmp_path):
     path.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="required official clause"):
         inspect_basis("electrician-training", path)
+
+
+def test_subject_audit_holds_and_rejects_modified_html(tmp_path):
+    from denken3.audit import BlindResponse
+    from denken3.exam import ENV, public_item
+    from denken3.subject_audit import intake
+    from denken3.subject_candidates import candidate_hash
+
+    rules = {"subject": "law", "official_basis_date": None}
+    pinned, views = [], []
+    (tmp_path / "staged").mkdir()
+    for index, (name, points) in enumerate(SLOTS, 1):
+        item = generate("law", name, FAMILIES[name], 731, points)
+        entry = verify_candidate(item, FAMILIES[name], points, rules)
+        hash_ = candidate_hash(entry, rules)
+        pinned.append({"question": f"Q{index}", "id": name, "hash": hash_})
+        views.append(public_item(entry) | {"number": f"Q{index}", "hash": hash_})
+        (tmp_path / "staged" / f"{name}.json").write_text(item.model_dump_json())
+        if index == 1:
+            answer = next(n for n, choice in enumerate(item.parts[0].choices, 1) if choice.id == item.parts[0].answer)
+    (tmp_path / "workspace.json").write_text(json.dumps({"rules": rules, "summary": {"status": "hold"}, "inputs": pinned}))
+    html = tmp_path / "blind.html"
+    published = ENV.get_template("blind.html.j2").render(questions=views)
+    html.write_text(published)
+    response = BlindResponse(question="Q1", audit_input_hash=pinned[0]["hash"], independent_answer=[answer],
+                             reasoning="Fixture reasoning", defects=["Fixture finding"], confidence="high")
+    assert intake(tmp_path, "law", [response])["Q1"]["status"] == "review-required"
+    html.write_text(published.replace("<h2>Q1</h2>", "<h2>Q9</h2>"))
+    with pytest.raises(ValueError, match="projection"):
+        intake(tmp_path, "law", [response])

@@ -1,12 +1,16 @@
 """Original electrical power candidates. All families remain under review."""
 
 import argparse
+from datetime import date
 from fractions import Fraction as F
 import json
 import os
 from pathlib import Path
 
 from .exam_session import POWER
+from .knowledge.logic import Signature
+from .knowledge.models import Atom, CatalogRef, Citation, Evidence, Period, Ref
+from .knowledge.workflow import Registry
 from .subject_candidates import KnowledgeFamily, NumericFamily, Target, prepare
 from .theory.figures import Branch, Canvas, network
 
@@ -310,6 +314,28 @@ ORDER = ("hydro-net-head", "steam-fuel-input", "steam-reheat", "nuclear-moderati
 SLOTS = tuple(zip(ORDER, (*((points,) for points in POWER.a), *POWER.required_b), strict=True))
 
 
+def record_catalog_leads(directory, catalog):
+    workspace = json.loads((directory / "workspace.json").read_bytes())
+    registry = Registry(directory / "power-preview.sqlite3", catalog=catalog)
+    for name, lead in workspace["leads"].items():
+        family = FAMILIES[name]
+        pointer = CatalogRef(document=lead["document"], revision=lead["document_revision"],
+                             input_sha256=lead["input_sha256"], item=lead["item"],
+                             item_revision=lead["item_revision"], item_content_sha256=lead["item_content_sha256"])
+        source = Ref(id=f"evidence-{name}", revision=1)
+        registry.register_evidence(source, Evidence(origin="catalog", title=f"{lead['topic']}の参照候補",
+                                                    sha256=pointer.input_sha256, catalog=pointer))
+        description = (family.premise if isinstance(family, KnowledgeFamily) else
+                       " ".join(part.reasoning for part in family.targets))
+        registry.register_atom(Ref(id=f"atom-{name}", revision=1), Atom(
+            origin="ai_analysis", author="Power candidate preparation",
+            effective=Period(start=date(2026, 12, 11)), citations=[Citation(evidence=source, locator=lead["occurrence"])],
+            signature=Signature(), rule={"type": "numeric_rule", "description": description,
+                                         "proposition": {"op": "truth", "value": "UNKNOWN"}},
+        ))
+    return len(workspace["leads"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -317,9 +343,10 @@ def main():
     parser.add_argument("--seed", type=int, default=20250831)
     args = parser.parse_args()
     os.umask(0o077)
-    print(json.dumps(prepare(args.directory, subject="power", families=FAMILIES, slots=SLOTS,
-                             topics=TOPICS, seed=args.seed, rules=POWER.model_dump(mode="json"),
-                             catalog=args.catalog), ensure_ascii=False))
+    summary = prepare(args.directory, subject="power", families=FAMILIES, slots=SLOTS, topics=TOPICS,
+                      seed=args.seed, rules=POWER.model_dump(mode="json"), catalog=args.catalog)
+    summary["pending_atoms"] = record_catalog_leads(args.directory, args.catalog)
+    print(json.dumps(summary, ensure_ascii=False))
 
 
 if __name__ == "__main__":

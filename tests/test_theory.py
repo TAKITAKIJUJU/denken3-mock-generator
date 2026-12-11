@@ -166,6 +166,9 @@ def _review(store, ref, item, fingerprint):
 
 
 def test_release_requires_live_approval_and_independent_signature(prepared, tmp_path, monkeypatch):
+    from denken3.assembly import AssemblyUnavailable, Slot, propose
+    from denken3.exam_session import THEORY
+
     historical, _ = prepared
     root = tmp_path / "r4"
     prepare(root, revision=4)
@@ -211,6 +214,11 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
             assert not output.exists()
         _review(registry, references[name], items[name], report["candidate_sha256"])
 
+    bank = {name: (item, references[name], RULES_V4.model_dump()) for name, item in items.items()}
+    slots = [Slot(item.section, tuple(part.points for part in item.parts), item.topic) for item in items.values()]
+    assembly = propose(registry, bank, THEORY, slots, seed=731)
+    assert assembly["status"] == "proposal-only" and assembly["maximum"] == 100
+    assert len(assembly["mandatory"]) == 16 and len(assembly["optional"]) == 2
     monkeypatch.delenv("DENKEN3_RELEASE_TRUST", raising=False)
     with pytest.raises(ValueError, match="trust key"):
         deliver(registry, items, placeholder, output)
@@ -253,6 +261,8 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
         browser.close()
 
     registry.revoke(atom, "Gate fixture lost its evidence")
+    with pytest.raises(AssemblyUnavailable, match="insufficient unused families"):
+        propose(registry, bank, THEORY, slots, seed=731)
     with pytest.raises(ValueError, match="inactive"):
         deliver(registry, items, signed, tmp_path / "stale.html")
     assert not (tmp_path / "stale.html").exists()

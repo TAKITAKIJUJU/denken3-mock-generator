@@ -177,6 +177,10 @@ def catalog_refs(catalog, subject, topics, entries, observed_a_floor=None):
     return leads
 
 
+def candidate_hash(entry, rules):
+    return digest(["subject-candidate-v1", audit_key(entry.result["hashes"]), entry.item.revision, rules])
+
+
 def prepare(directory, *, subject, families, slots, topics, seed, rules, catalog):
     if not 0 <= seed < 2**32 or len(slots) != len(dict(slots)) or any(name not in families for name, _ in slots):
         raise ValueError("invalid candidate plan")
@@ -206,8 +210,7 @@ def prepare(directory, *, subject, families, slots, topics, seed, rules, catalog
     leads = catalog_refs(catalog, subject, topics, entries, observed_a_floor=2008 if subject == "law" else None)
     views = []
     for number, entry in enumerate(entries.values(), 1):
-        audit_hash = digest(["subject-candidate-v1", audit_key(entry.result["hashes"]),
-                             entry.item.revision, rules])
+        audit_hash = candidate_hash(entry, rules)
         views.append(public_item(entry) | {"number": f"Q{number}", "hash": audit_hash})
     if len({view["hash"] for view in views}) != len(views):
         raise ValueError("duplicate candidate audit hashes")
