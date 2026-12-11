@@ -14,44 +14,56 @@ from .job import save_json
 from .subject_candidates import candidate_hash, verify_candidate
 
 
+def _positions(item):
+    return [next(n for n, choice in enumerate(part.choices,1) if choice.id == part.answer)
+            for part in item.parts]
+
+
 def intake(directory, subject, responses):
     directory = Path(directory)
     workspace = json.loads((directory / "workspace.json").read_bytes())
     pinned = workspace["inputs"]
     rules = workspace["rules"]
-    if subject == "power" and rules.get("revision") == 2:
-        from .power_revision2 import FAMILIES, SLOTS
-    elif subject == "law" and rules.get("id") == "law-r7-upper":
-        from .law_fixed import FAMILIES, SLOTS
-    elif subject == "power":
-        from .power import FAMILIES, SLOTS
-    elif subject == "law":
-        from .law import FAMILIES, SLOTS
+    if rules.get("campaign") == 2:
+        from .paper_two import readback
+        entries, views = readback(directory,subject)
+        if not 0 < len(responses) <= len(views):
+            raise ValueError("audit response count differs")
+        expected = {view["number"]: (view["hash"], _positions(entry.item))
+                    for view,entry in zip(views,entries.values(),strict=True)}
     else:
-        raise ValueError("unsupported audit subject")
-    if (rules["subject"] != subject or workspace["summary"]["status"] != "hold"
-            or len(pinned) != len(SLOTS) or not 0 < len(responses) <= len(SLOTS)):
-        raise ValueError("audit inputs do not match the candidate blueprint")
-    expected = {}
-    projections = []
-    for index, ((name, points), reference) in enumerate(zip(SLOTS, pinned, strict=True), 1):
-        label = f"Q{index}"
-        if reference["question"] != label or reference["id"] != name:
-            raise ValueError("audit slot differs from the candidate blueprint")
-        item = Item.model_validate_json((directory / "staged" / f"{name}.json").read_bytes())
-        if item.id != name or item.subject != subject:
-            raise ValueError("staged item differs from the candidate blueprint")
-        entry = verify_candidate(item, FAMILIES[name], points, rules)
-        audit_hash = candidate_hash(entry, rules)
-        if audit_hash != reference["hash"]:
-            raise ValueError("staged candidate differs from pinned audit hash")
-        positions = [next(n for n, choice in enumerate(part.choices, 1) if choice.id == part.answer)
-                     for part in item.parts]
-        expected[label] = audit_hash, positions
-        projections.append(public_item(entry) | {"number": label, "hash": audit_hash})
-    html = (directory / "blind.html").read_text()
-    if html != ENV.get_template("blind.html.j2").render(questions=projections):
-        raise ValueError("blind projection does not match the staged audit hashes")
+        if subject == "power" and rules.get("revision") == 2:
+            from .power_revision2 import FAMILIES, SLOTS
+        elif subject == "law" and rules.get("id") == "law-r7-upper":
+            from .law_fixed import FAMILIES, SLOTS
+        elif subject == "power":
+            from .power import FAMILIES, SLOTS
+        elif subject == "law":
+            from .law import FAMILIES, SLOTS
+        else:
+            raise ValueError("unsupported audit subject")
+        if (rules["subject"] != subject or workspace["summary"]["status"] != "hold"
+                or len(pinned) != len(SLOTS) or not 0 < len(responses) <= len(SLOTS)):
+            raise ValueError("audit inputs do not match the candidate blueprint")
+        expected = {}
+        projections = []
+        for index, ((name, points), reference) in enumerate(zip(SLOTS, pinned, strict=True), 1):
+            label = f"Q{index}"
+            if reference["question"] != label or reference["id"] != name:
+                raise ValueError("audit slot differs from the candidate blueprint")
+            item = Item.model_validate_json((directory / "staged" / f"{name}.json").read_bytes())
+            if item.id != name or item.subject != subject:
+                raise ValueError("staged item differs from the candidate blueprint")
+            entry = verify_candidate(item, FAMILIES[name], points, rules)
+            audit_hash = candidate_hash(entry, rules)
+            if audit_hash != reference["hash"]:
+                raise ValueError("staged candidate differs from pinned audit hash")
+            positions = _positions(item)
+            expected[label] = audit_hash, positions
+            projections.append(public_item(entry) | {"number": label, "hash": audit_hash})
+        html = (directory / "blind.html").read_text()
+        if html != ENV.get_template("blind.html.j2").render(questions=projections):
+            raise ValueError("blind projection does not match the staged audit hashes")
     reports = {}
     for response in responses:
         reference = expected.get(response.question)
@@ -69,7 +81,7 @@ def intake(directory, subject, responses):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("subject", choices=["power", "law"])
+    parser.add_argument("subject", choices=["theory", "power", "law"])
     for name in ("directory", "responses", "receipt"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
