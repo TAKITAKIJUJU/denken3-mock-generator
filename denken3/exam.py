@@ -50,7 +50,9 @@ def public_item(entry):
             {"id": p.id, "number": part_number(item, index), "prompt": p.prompt, "columns": p.choice_columns, "choices": [{
                 "id": option_id(item.id, p.id, c.id),
                 "text": choice_label(c, p.places, numeric=item.kind == "numeric", significant=p.significant,
-                                     standard_units=item.recipe_version == THEORY_VERSION and item.revision >= 3),
+                                     standard_units=item.recipe_version == THEORY_VERSION and item.revision >= 3,
+                                     normalize_zero=item.recipe_version == THEORY_VERSION and item.revision >= 4),
+                "math": trusted(convert(c.math_latex), MATH, "math") if c.math_latex else None,
                 "cells": c.text.split("｜") if p.choice_columns else None,
             } for c in p.choices]}
             for index, p in enumerate(item.parts)

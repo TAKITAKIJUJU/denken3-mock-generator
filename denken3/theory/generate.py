@@ -89,6 +89,12 @@ def _numeric(name, seed, params, revision):
             stem = stem.replace("二次側の時定数", "二次コイルの自己インダクタンスと負荷抵抗で決まる時定数")
         if name == "asymmetric-delta-line":
             stem = stem.replace("平衡三相電源に", "相順A→B→Cの平衡三相電源に")
+    if revision >= 4 and name == "capacitor-energy":
+        stem = f"静電容量 {params['c']} μF のコンデンサを {params['v']} V まで充電した。"
+        parts[0].prompt = "充電完了時に蓄えられているエネルギーはどれか。"
+    if revision >= 4 and name in compose.PROGRAMS:
+        first, second = parts
+        second.explanation.insert(1, f"中間量は {first.expected} {first.unit}。図と変更後の条件に対応させて代入する。")
     return stem, parts
 
 

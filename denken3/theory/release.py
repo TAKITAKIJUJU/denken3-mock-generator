@@ -15,7 +15,7 @@ from ..knowledge.models import Ref
 from ..knowledge.workflow import Registry
 from ..models import ID, Item, Model, canonical, digest
 from ..verify import verify
-from .fixed import ACTIVE_REVISION, RULES_V3, SESSION, check_blueprint, order_for, rules_for
+from .fixed import ACTIVE_REVISION, RULES_V4, SESSION, check_blueprint, order_for, rules_for
 from .source import ANSWER, PAPER
 
 
@@ -61,7 +61,7 @@ def _statement(registry, db, entries, references, rules):
     if references.keys() != entries.keys() or len({ref.key() for ref in references.values()}) != len(entries):
         raise ValueError("one distinct candidate approval is required per item")
     approvals = []
-    for name in order_for(RULES_V3):
+    for name in order_for(RULES_V4):
         entry, ref = entries[name], references[name]
         row = registry._active(db, ref, kind="problem")
         candidate = registry._payload(row)
@@ -78,16 +78,16 @@ def _statement(registry, db, entries, references, rules):
             raise ValueError(f"missing independent approval event: {name}")
         approvals.append({"question": name, "ref": ref.model_dump(), "candidate": row["sha256"],
                           "review": digest(review["payload"])})
-    return {"purpose": "theory-fixed-release-v3", "session": SESSION, "paper": PAPER, "answers": ANSWER,
+    return {"purpose": "theory-fixed-release-v4", "session": SESSION, "paper": PAPER, "answers": ANSWER,
             "rules_sha256": digest(rules), "approvals": approvals}
 
 
 def _verified_entries(items):
     if any(item.revision != ACTIVE_REVISION for item in items.values()):
         raise ValueError("fixed revision has been superseded; generate or review the current revision")
-    rules = RULES_V3.model_dump()
+    rules = RULES_V4.model_dump()
     entries = {name: VerifiedItem(item, verify(item, rules)) for name, item in items.items()}
-    check_blueprint(RULES_V3, entries)
+    check_blueprint(RULES_V4, entries)
     return rules, entries
 
 

@@ -18,7 +18,7 @@
 {% if p.columns %}
 <table><thead><tr><th scope="col">番号</th>{% for col in p.columns %}<th scope="col">{{ col }}</th>{% endfor %}</tr></thead>
 <tbody>{% for c in p.choices %}<tr><th scope="row">{{ loop.index }}</th>{% for cell in c.cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
-{% else %}<ol>{% for c in p.choices %}<li>{{ c.text }}</li>{% endfor %}</ol>{% endif %}
+{% else %}<ol>{% for c in p.choices %}<li>{{ c.math or c.text }}</li>{% endfor %}</ol>{% endif %}
 {% endfor %}
 </section>
 {% endfor %}

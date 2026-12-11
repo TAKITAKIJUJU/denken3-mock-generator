@@ -18,7 +18,7 @@ from ..verify import verify
 from .generate import CONCEPTS, NUMERIC, generate, method_for, signature_for
 from .similarity import compare
 from .source import ANSWER, PAPER, Analyzer
-from .skills import assembly_profile, demand, predictable_positions, quality_flags
+from .skills import assembly_profile, demand, predictable_positions, quality_flags, repeated_operations
 from .knowledge_formats import make as make_knowledge
 
 A = ("capacitor-energy", "plate-gap", "induction-turns", "magnetic-force", "loaded-divider", "ac-branch",
@@ -46,8 +46,11 @@ B3_REQUIRED = ("delta-identify-reconnect", "meter-calibration-load")
 B3_CHOICE = ("capacitor-reconnection", "summing-amplifier-limit")
 RULES_V3 = FixedRules(id="theory-r7-upper-r3", title="理論 令和7年度上期形式 改訂候補",
                       mandatory=[*A3, *B3_REQUIRED], select_one=list(B3_CHOICE), total_points=100)
-ACTIVE_REVISION = 3
-BLUEPRINTS = {1: RULES, 2: RULES_V2, 3: RULES_V3}
+RULES_V4 = FixedRules(id="theory-r7-upper-r4", title="理論 令和7年度上期形式 revision 4",
+                      mandatory=["capacitor-energy", *A3[1:], *B3_REQUIRED],
+                      select_one=list(B3_CHOICE), total_points=100)
+ACTIVE_REVISION = 4
+BLUEPRINTS = {1: RULES, 2: RULES_V2, 3: RULES_V3, 4: RULES_V4}
 
 
 def rules_for(revision):
@@ -68,6 +71,8 @@ def check_blueprint(rules, entries):
     if rules not in BLUEPRINTS.values() or set(entries) != set(order_for(rules)):
         raise ValueError("fixed set differs from the registered official blueprint")
     expected_revision = next(revision for revision, profile in BLUEPRINTS.items() if rules == profile)
+    if expected_revision >= 4 and repeated_operations(rules.model_dump(), {k:v.item for k,v in entries.items()}):
+        raise ValueError("graded route repeats a substantive operation")
     for item_id, entry in entries.items():
         section = "A" if item_id in rules.mandatory[:14] else "B"
         if entry.item.revision != expected_revision:
@@ -87,7 +92,7 @@ def _plan(seed, revision):
         entries = {name: VerifiedItem(item, {}) for name, item in items.items()}
         if answer_position_warnings(rules, entries):
             continue
-        if revision == ACTIVE_REVISION and (predictable_positions(rules, items)
+        if revision >= 3 and (predictable_positions(rules, items)
                                             or any(quality_flags(item)["far-outlier"] for item in items.values())):
             continue
         return items, attempt
@@ -117,7 +122,7 @@ def _register(registry, item, lead, revision, artifact_refs, *, day, rules):
     elif name in CONCEPTS:
         description = CONCEPTS[name].explanation
     else:
-        description = make_knowledge(name, item.seed)[1][0].explanation[0]
+        description = make_knowledge(name, item.seed, revision=item.revision)[1][0].explanation[0]
     registry.register_atom(atom_ref, Atom(
         origin="ai_analysis", author="Wave 1/2 candidate preparation", effective=Period(start=day),
         citations=[Citation(evidence=source_ref, locator=f"{lead.code} 分野・条件の確認候補")],
@@ -219,7 +224,7 @@ def prepare(directory, *, seed=20250831, catalog=None, registry_path=None, revis
         "replacement_count": sum(name not in ORDER for name in order),
         "source_candidates": len(leads), "review_decisions": Counter(value["status"] for value in decisions.values()),
     }
-    if revision == ACTIVE_REVISION:
+    if revision >= 3:
         summary["demand_profile"] = assembly_profile(items)
         summary["schematics_and_plots"] = sum(bool(entry.result["figure"]) for entry in entries.values())
         if analyzer:

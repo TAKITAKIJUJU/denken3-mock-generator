@@ -58,7 +58,7 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 <tbody>{% for c in p.choices %}<tr><td><label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ loop.index }}</label></td>
 {% for cell in c.cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 {% else %}{% for c in p.choices %}
-<label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.text }}</label>
+<label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.math or c.text }}</label>
 {% endfor %}{% endif %}
 </fieldset>
 {% endfor %}

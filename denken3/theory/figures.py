@@ -265,7 +265,7 @@ def composed_figure(name, p, *, revision=3):
             draw_branch(canvas, [a, b], "resistor")
             canvas.text(68,y-10,f"{p[key]} kΩ")
         canvas.path((196,57),(196,128),(245,92),(196,57))
-        for x, y, label in ((12,40,"入力1"),(12,90,"入力2"),(200,79,"−"),(200,115,"＋"),(301,116,"出力") if revision >= 4 else (279,112,"出力")):
+        for x, y, label in ((12,40,"入力1"),(12,90,"入力2"),(200,79,"−"),(201,112,"+") if revision >= 4 else (200,115,"＋"),(301,116,"出力") if revision >= 4 else (279,112,"出力")):
             canvas.text(x,y,label)
     else:
         return ""

@@ -38,13 +38,15 @@ def shown_number(choice, places, significant=None):
     return displayed(choice.value, places)
 
 
-def choice_label(choice, places, *, numeric, significant=None, standard_units=False):
+def choice_label(choice, places, *, numeric, significant=None, standard_units=False, normalize_zero=False):
     if numeric:
         units = {"uJ": "μJ", "uC": "μC", "turn": "回"}
         if standard_units or significant:
             units["ohm"] = "Ω"
         quantity = shown_number(choice, places, significant)
         number = Decimal(quantity)
+        if normalize_zero and not number:
+            quantity = "0"
         if significant and number and (abs(number) >= 10000 or abs(number) < Decimal(".01")):
             exponent = number.adjusted()
             quantity = f"{number.scaleb(-exponent):.{significant-1}f} × 10" + str(exponent).translate(
