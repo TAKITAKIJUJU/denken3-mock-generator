@@ -12,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ..audit import BlindResponse, audit_key
 from ..job import save_json, write_atomic
-from ..knowledge.models import Ref
+from ..knowledge.models import Ref, Review
 from ..knowledge.workflow import Registry
 from ..models import ID, canonical, digest
 from ..verify import verify
@@ -68,6 +68,8 @@ def main():
         sub.add_argument("--registry", type=Path, required=True)
         sub.add_argument("record", type=Path)
         sub.add_argument("output", type=Path)
+        if command == "signing-statement":
+            sub.add_argument("--teaching-review", required=True, type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     try:
@@ -85,7 +87,8 @@ def main():
             items = load_items(args.directory)
             if args.action == "signing-statement":
                 refs = TypeAdapter(dict[ID, Ref]).validate_json(args.record.read_bytes())
-                statement = signing_statement(registry, items, refs)
+                statement = signing_statement(registry, items, refs,
+                                              Review.model_validate_json(args.teaching_review.read_bytes()))
                 write_atomic(args.output, canonical(statement), immutable=True)
                 result = {"status": "statement-ready"}
             else:

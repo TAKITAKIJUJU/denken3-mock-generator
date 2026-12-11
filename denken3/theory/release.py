@@ -11,17 +11,19 @@ from pydantic import Field
 
 from ..exam import VerifiedItem, _build
 from ..job import write_atomic
-from ..knowledge.models import Ref
+from ..knowledge.models import Ref, Review
 from ..knowledge.workflow import Registry
 from ..models import ID, Item, Model, canonical, digest
 from ..verify import verify
 from .fixed import ACTIVE_REVISION, RULES_V4, SESSION, check_blueprint, order_for, rules_for
 from .source import ANSWER, PAPER
+from . import release_teaching
 
 
 class Release(Model):
     references: dict[ID, Ref] = Field(min_length=18, max_length=18)
     signature: str = Field(pattern=r"^[0-9a-f]{128}$")
+    teaching_review: Review | None = None
 
 
 def load_items(directory):
@@ -57,7 +59,7 @@ def _verify_signature(statement, signature):
         raise ValueError("independent release signature does not match the current approvals")
 
 
-def _statement(registry, db, entries, references, rules):
+def _statement(registry, db, entries, references, rules, teaching_review):
     if references.keys() != entries.keys() or len({ref.key() for ref in references.values()}) != len(entries):
         raise ValueError("one distinct candidate approval is required per item")
     approvals = []
@@ -78,8 +80,13 @@ def _statement(registry, db, entries, references, rules):
             raise ValueError(f"missing independent approval event: {name}")
         approvals.append({"question": name, "ref": ref.model_dump(), "candidate": row["sha256"],
                           "review": digest(review["payload"])})
+    teaching = release_teaching.teaching_binding(entries)
+    if (teaching_review is None or teaching_review.decision != "pass"
+            or teaching_review.subject_sha256 != digest(teaching)):
+        raise ValueError("independent specialist review of this teaching edition is required")
     return {"purpose": "theory-fixed-release-v4", "session": SESSION, "paper": PAPER, "answers": ANSWER,
-            "rules_sha256": digest(rules), "approvals": approvals}
+            "rules_sha256": digest(rules), "approvals": approvals,
+            "teaching": teaching, "teaching_review": digest(teaching_review.model_dump(mode="json"))}
 
 
 def _verified_entries(items):
@@ -91,19 +98,20 @@ def _verified_entries(items):
     return rules, entries
 
 
-def signing_statement(registry, items, references):
+def signing_statement(registry, items, references, teaching_review=None):
     rules, entries = _verified_entries(items)
     with registry.transaction(write=False) as db:
-        return _statement(registry, db, entries, references, rules)
+        return _statement(registry, db, entries, references, rules, teaching_review)
 
 
 def deliver(registry: Registry, items, release: Release, output):
     rules, entries = _verified_entries(items)
     with registry.transaction(write=False) as db:
-        statement = _statement(registry, db, entries, release.references, rules)
+        statement = _statement(registry, db, entries, release.references, rules, release.teaching_review)
         _verify_signature(statement, release.signature)
         # Hold the read transaction through the local output write so a concurrent
         # revocation cannot commit between the gate check and this delivery.
         locked, html, _ = _build(rules, entries, purpose="independently-approved-fixed")
+        html = release_teaching.apply(html, entries)
         write_atomic(Path(output), html.encode(), immutable=True)
-    return {"status": "delivered", "definition_sha256": digest(locked)}
+    return {"status": "delivered", "definition_sha256": digest({"definition": locked, "teaching": statement["teaching"]})}

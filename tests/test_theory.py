@@ -219,6 +219,14 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
     assembly = propose(registry, bank, THEORY, slots, seed=731)
     assert assembly["status"] == "proposal-only" and assembly["maximum"] == 100
     assert len(assembly["mandatory"]) == 16 and len(assembly["optional"]) == 2
+    from denken3.theory.release_teaching import teaching_binding
+    with pytest.raises(ValueError, match="teaching edition"):
+        deliver(registry, items, placeholder, output)
+    teaching = teaching_binding({name: VerifiedItem(item, verify(item, RULES_V4.model_dump()))
+                                 for name, item in items.items()})
+    teaching_review = Review(decision="pass", reviewer="Synthetic specialist fixture",
+                             subject_sha256=digest(teaching), evidence="Fixture versioned explanation review")
+    placeholder = placeholder.model_copy(update={"teaching_review":teaching_review})
     monkeypatch.delenv("DENKEN3_RELEASE_TRUST", raising=False)
     with pytest.raises(ValueError, match="trust key"):
         deliver(registry, items, placeholder, output)
@@ -231,10 +239,10 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
     monkeypatch.setenv("DENKEN3_RELEASE_TRUST", str(public))
     with pytest.raises(ValueError, match="signature"):
         deliver(registry, items, placeholder, output)
-    statement.write_bytes(canonical(signing_statement(registry, items, references)))
+    statement.write_bytes(canonical(signing_statement(registry, items, references, teaching_review)))
     subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", private, "-rawin", "-in", statement,
                     "-out", signature], check=True)
-    signed = Release(references=references, signature=signature.read_bytes().hex())
+    signed = Release(references=references, signature=signature.read_bytes().hex(), teaching_review=teaching_review)
     assert deliver(registry, items, signed, output)["status"] == "delivered"
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=shutil.which("chromium"), args=["--no-sandbox"])
@@ -244,6 +252,7 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
         page.goto("https://theory.test/fixed")
         assert page.locator("article[data-item]").count() == 18
         assert page.locator("html").evaluate("(root) => root.scrollWidth") <= 390
+        assert page.get_by_text("ジュール損", exact=False).count() == 0
         payload = json.loads(page.locator("#exam-data").text_content())
         for choice in payload["optional"]:
             page.locator("#selection").select_option(choice)
@@ -257,6 +266,7 @@ def test_release_requires_live_approval_and_independent_signature(prepared, tmp_
             page.get_by_role("button", name="採点する", exact=True).click()
             assert "100 / 100" in page.locator("#score").inner_text()
             assert page.locator("#review math").count() > 0
+            assert page.locator("#review").get_by_text("ジュール損", exact=False).is_visible()
             page.locator("#retry").click()
         browser.close()
 

@@ -1,0 +1,13 @@
+{% for s in solutions %}
+<template data-solution="{{ s.id }}">
+<figure>{% if s.figure %}{{ s.figure }}{% endif %}</figure>
+{% for p in s.parts %}
+<section data-review-part="{{ p.id }}">
+<h3>{% if p.number %}{{ p.number }} {% endif %}解説</h3>
+{{ p.formula }}
+{% for line in p.lines %}<p>{{ line }}</p>{% endfor %}
+<ol>{% for reason in p.rationales %}<li>{{ reason }}</li>{% endfor %}</ol>
+</section>
+{% endfor %}
+</template>
+{% endfor %}
