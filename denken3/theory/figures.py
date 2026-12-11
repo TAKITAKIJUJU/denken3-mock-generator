@@ -46,7 +46,7 @@ class Branch:
     label_at: tuple[int, int] | None = None
 
 
-def draw_branch(canvas, points, symbol):
+def draw_branch(canvas, points, symbol, *, revision=3):
     if symbol == "wire":
         canvas.path(*points)
         return
@@ -71,6 +71,8 @@ def draw_branch(canvas, points, symbol):
         canvas.path(at(-14, -4), at(14, -4), at(14, 4), at(-14, 4), at(-14, -4))
         if symbol == "variable":
             canvas.path(at(-9, 9), at(9, -9), at(3, -9))
+            if revision >= 4:
+                canvas.path(at(9, -9), at(9, -3))
     elif symbol == "capacitor":
         for pos in (-5, 5):
             canvas.path(at(pos, -10), at(pos, 10))
@@ -95,7 +97,7 @@ def draw_branch(canvas, points, symbol):
             canvas.path(at(5, -3), at(5, 3))
 
 
-def network(canvas, nodes, branches, *, terminals=(), ground=()):
+def network(canvas, nodes, branches, *, terminals=(), ground=(), revision=3):
     """Project named connectivity into a diagram without inferring any wire junction."""
     counts = {name: 0 for name in nodes}
     for branch in branches:
@@ -103,7 +105,7 @@ def network(canvas, nodes, branches, *, terminals=(), ground=()):
             raise ValueError("self-connected diagram branch")
         counts[branch.first] += 1
         counts[branch.second] += 1
-        draw_branch(canvas, [nodes[branch.first], *branch.bends, nodes[branch.second]], branch.symbol)
+        draw_branch(canvas, [nodes[branch.first], *branch.bends, nodes[branch.second]], branch.symbol, revision=revision)
         if branch.label:
             canvas.text(*branch.label_at, branch.label)
     for name, count in counts.items():
@@ -115,10 +117,10 @@ def network(canvas, nodes, branches, *, terminals=(), ground=()):
         canvas.ground(*nodes[name])
 
 
-def composed_figure(name, p):
+def composed_figure(name, p, *, revision=3):
     if name == "pulse-resistor-power":
         return waveform((int(p["a"]), -int(p["b"]), 0))
-    canvas = Canvas()
+    canvas = Canvas(height=176 if revision >= 4 and name in {"diode-bias-transfer", "transistor-load-line"} else 164)
     if name == "rlc-frequency-change":
         n = {"tl":(38,60), "r":(132,60), "l":(218,60), "tr":(316,60),
              "br":(316,127), "bl":(38,127)}
@@ -127,6 +129,8 @@ def composed_figure(name, p):
                           Branch("l","tr","capacitor",f"{p['c']} Ω",label_at=(246,35)),
                           Branch("tr","br"),Branch("br","bl"),Branch("bl","tl","ac-source")])
         canvas.text(58,98,"交流電源")
+        if revision >= 4:
+            canvas.text(96,15,"上段のリアクタンスは周波数 f の値")
     elif name == "diode-bias-transfer":
         n={"in":(25,47),"out":(175,47),"diode":(175,105),"return":(175,151),"tap":(298,47)}
         network(canvas,n,[Branch("in","out","resistor",f"{p['r']} kΩ",label_at=(77,27)),
@@ -149,6 +153,8 @@ def composed_figure(name, p):
         canvas.text(236,15,f"+{p['v']} V")
         canvas.text(84,91,f"{p['i']} μA")
         canvas.path((111,102),(131,102),(125,96))
+        if revision >= 4:
+            canvas.path((131,102),(125,108))
     elif name == "loaded-divider":
         n={"st":(40,35),"sb":(40,149),"in":(132,35),"middle":(132,94),"lower":(132,149),
            "load-top":(257,94),"load-bottom":(257,149)}
@@ -168,7 +174,7 @@ def composed_figure(name, p):
                           Branch("lt","lm","resistor",f"{p['a']} Ω",label_at=(129,70)),
                           Branch("lm","lb","resistor",f"{p['b']} Ω",label_at=(129,126)),
                           Branch("rt","rm","resistor",f"{p['c']} Ω",label_at=(287,70)),
-                          Branch("rm","rb","variable","可変",label_at=(287,126)),Branch("lm","rm","galvanometer")])
+                          Branch("rm","rb","variable","可変",label_at=(287,126)),Branch("lm","rm","galvanometer")], revision=revision)
     elif name == "asymmetric-delta-line":
         n={"a":(77,111),"b":(179,42),"c":(282,111),"ta":(32,111),"tb":(179,5),"tc":(327,111)}
         network(canvas,n,[Branch("a","b","resistor",f"{p['a']} Ω",label_at=(91,62)),
@@ -188,7 +194,7 @@ def composed_figure(name, p):
         canvas.path((242,50),(237,61), color="#075985")
         canvas.text(272,25,"磁束密度")
         canvas.text(94,151,"導体")
-        canvas.text(229,42,"電流")
+        canvas.text(208 if revision >= 4 else 229, 23 if revision >= 4 else 42, "電流")
         canvas.text(187,96,"30°")
     elif name == "coupled-ramp-heat":
         n={"i1":(68,37),"i2":(68,125),"s1":(190,37),"s2":(190,125),"r1":(298,37),"r2":(298,125)}
@@ -203,6 +209,8 @@ def composed_figure(name, p):
         canvas.text(27,19,"一次")
         canvas.text(175,19,"二次")
         canvas.text(103,129,f"{p['m']} mH")
+        if revision >= 4:
+            canvas.text(31,87,"i₁")
     elif name == "delta-identify-reconnect":
         network(canvas, {"a": (28,125),"b":(90,37),"c":(152,125)}, [
             Branch("a","b","resistor"), Branch("b","c","resistor"), Branch("c","a","resistor")],
@@ -219,7 +227,7 @@ def composed_figure(name, p):
                 branches = [Branch("top","top-r","resistor","内部抵抗",label_at=(x+29,32)),
                             Branch("top","bottom","source"), Branch("bottom-r","bottom"),
                             Branch("top-r","bottom-r","meter" if not j else "resistor",
-                                   f"{p['m' if not j else 'r']} Ω", label_at=(x+73,153))]
+                                   f"{p['m' if not j else 'r']} Ω", label_at=((x+75,70) if revision >= 4 else (x+73,153)))]
             elif not j:
                 branches = [Branch("top","top-r","capacitor",f"{p['a']} μF",label_at=(x+36,28)),
                             Branch("top-r","bottom-r","capacitor",f"{p['b']} μF",label_at=(x+57,87)),
@@ -232,6 +240,9 @@ def composed_figure(name, p):
             if j and name == "capacitor-reconnection":
                 canvas.text(x+49,35,"＋")
                 canvas.text(x+10,147,"−")
+            if revision >= 4:
+                if name == "meter-calibration-load" or not j:
+                    canvas.text(x+16,88,f"{p.get('v',p.get('u'))} V")
             canvas.text(x+45, 153, "Ⅰ" if not j else "Ⅱ")
     elif name == "summing-amplifier-limit":
         n = {"u1":(18,52), "u2":(18,102), "j":(136,75), "minus":(196,75),
@@ -241,7 +252,12 @@ def composed_figure(name, p):
                             Branch("u2","j","wire",bends=((136,102),)),
                             Branch("j","minus"), Branch("plus","ground"), Branch("tip","out"),
                             Branch("j","f1"), Branch("f1","f2","resistor",f"{p['f']} kΩ",label_at=(195,17)),
-                            Branch("f2","out")], terminals=("u1","u2","out"), ground=("ground",))
+                            Branch("f2","out")],
+                terminals=("u1","u2") if revision >= 4 else ("u1","u2","out"), ground=("ground",))
+        if revision >= 4:
+            canvas.path((278,92),(320,92))
+            canvas.dot((278,92))
+            canvas.dot((320,92),fill="white")
         # Put the two input resistors over the straight horizontal leads.
         for y, key in ((52,"a"),(102,"b")):
             a, b = (64, y), (105, y)
@@ -249,7 +265,7 @@ def composed_figure(name, p):
             draw_branch(canvas, [a, b], "resistor")
             canvas.text(68,y-10,f"{p[key]} kΩ")
         canvas.path((196,57),(196,128),(245,92),(196,57))
-        for x, y, label in ((12,40,"入力1"),(12,90,"入力2"),(200,79,"−"),(200,115,"＋"),(279,112,"出力")):
+        for x, y, label in ((12,40,"入力1"),(12,90,"入力2"),(200,79,"−"),(200,115,"＋"),(301,116,"出力") if revision >= 4 else (279,112,"出力")):
             canvas.text(x,y,label)
     else:
         return ""
@@ -274,7 +290,7 @@ def waveform(levels):
     return canvas.svg()
 
 
-def rc_curves(fast, slow):
+def rc_curves(fast, slow, *, revision=3):
     canvas = Canvas(height=264)
     nodes = {"l1":(72,29),"s":(143,29),"r":(252,29),"rb":(252,88),"lb":(72,88)}
     network(canvas,nodes,[Branch("l1","s","switch","切替",label_at=(89,15)),
@@ -284,7 +300,7 @@ def rc_curves(fast, slow):
     canvas.path((35, 121), (35, 233), (323, 233))
     canvas.path((35, 146), (42,146))
     canvas.text(5,124,"電圧")
-    canvas.text(5,150,"初期値")
+    canvas.text(52,135,"初期値") if revision >= 4 else canvas.text(5,150,"初期値")
     canvas.text(295,254,"時刻")
     canvas.text(16,237,"0")
     # The horizontal axis represents 5 nominal time constants.

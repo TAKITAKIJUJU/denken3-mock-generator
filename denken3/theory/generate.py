@@ -171,12 +171,12 @@ def verify_presentation(item, issue, supplied_svg=None):
             model = NUMERIC[name]
             p = values(model, item.parameters)
             if name in compose.RECIPES:
-                svg, solutions = composed_figure(name, item.parameters), compose.independent(name, p)
+                svg, solutions = composed_figure(name, item.parameters, revision=item.revision), compose.independent(name, p)
             elif name in ADVANCED:
-                svg = (composed_figure(name, item.parameters) if item.revision >= 3 else "") or advanced_diagram(name, item.parameters)
+                svg = (composed_figure(name, item.parameters, revision=item.revision) if item.revision >= 3 else "") or advanced_diagram(name, item.parameters)
                 solutions = solve_advanced(name, p)
             else:
-                svg = (composed_figure(name, item.parameters) if item.revision >= 3 else "") or figure(model, item.parameters)
+                svg = (composed_figure(name, item.parameters, revision=item.revision) if item.revision >= 3 else "") or figure(model, item.parameters)
                 solutions = solve_base(name, p)
             for part, exact in zip(item.parts, solutions, strict=True):
                 if decimal_string(exact) != part.expected:
@@ -204,7 +204,7 @@ def verify_presentation(item, issue, supplied_svg=None):
         elif name in knowledge_formats.FORMATS:
             _, options = knowledge_formats.make(name, item.seed)
             if name == "rc-trace-comparison":
-                svg = rc_curves(*(("ア","イ") if item.seed % 2 else ("イ","ア")))
+                svg = rc_curves(*(("ア","イ") if item.seed % 2 else ("イ","ア")), revision=item.revision)
             if item.parts[0].answer != options[0].answer:
                 issue("E_KNOWLEDGE_EVIDENCE", "parts", "The statement model disagrees with the staged response.")
         elif name == KNOWLEDGE_B:
