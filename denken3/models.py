@@ -76,6 +76,7 @@ class Choice(Model):
     unit: Unit | None = None
     model_id: ID | None = None
     rationale: Text
+    math_latex: Text | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_format(self):

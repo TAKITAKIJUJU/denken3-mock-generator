@@ -127,7 +127,7 @@ def generate(name, seed, *, revision=1):
         raise ValueError("seed out of range")
     if name in knowledge_formats.FORMATS:
         params = {}
-        stem, parts = knowledge_formats.make(name, seed)
+        stem, parts = knowledge_formats.make(name, seed, revision=revision)
         kind = "knowledge"
     elif name in CONCEPTS or name == KNOWLEDGE_B:
         params = {}
@@ -202,7 +202,7 @@ def verify_presentation(item, issue, supplied_svg=None):
             if part.answer != answer or set(truths) != {choice.id for choice in part.choices}:
                 issue("E_KNOWLEDGE_EVIDENCE", part.id, "Full-option SMT check disagrees with the response key.")
         elif name in knowledge_formats.FORMATS:
-            _, options = knowledge_formats.make(name, item.seed)
+            _, options = knowledge_formats.make(name, item.seed, revision=item.revision)
             if name == "rc-trace-comparison":
                 svg = rc_curves(*(("ア","イ") if item.seed % 2 else ("イ","ア")), revision=item.revision)
             if item.parts[0].answer != options[0].answer:

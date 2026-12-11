@@ -1,5 +1,6 @@
 """Table completion and independent technical statements using the existing SMT gate."""
 
+from itertools import combinations
 from random import Random
 
 from pydantic import TypeAdapter
@@ -17,18 +18,33 @@ FORMATS = {
 }
 
 
+def conflicting_claims(claims):
+    """Detect duplicated or opposing comparisons on the same scoped quantity."""
+    converse = {"lt": "gt", "gt": "lt", "le": "ge", "ge": "le", "eq": "eq", "ne": "ne"}
+    opposing = {frozenset(pair) for pair in (
+        ("lt", "gt"), ("lt", "ge"), ("le", "gt"), ("eq", "ne")
+    )}
+    normalized = []
+    for scope, left, relation, right in claims:
+        if left > right:
+            left, right, relation = right, left, converse[relation]
+        normalized.append(((scope, left, right), relation))
+    return any(key == other and (op == other_op or frozenset((op, other_op)) in opposing)
+               for (key, op), (other, other_op) in combinations(normalized, 2))
+
+
 def comparison(left, relation, right):
     def operand(text):
         if text.isdigit():
-            return {"kind": "quantity", "value": text, "unit": "A" if left == "ideal-v-current" else "ohm"}
+            return {"kind": "quantity", "value": text, "unit": {"ideal-v-current": "A", "meter-loss": "W"}.get(left, "ohm")}
         return {"kind": "variable", "name": text}
 
     return AST.validate_python({"op": relation, "left": operand(left), "right": operand(right)})
 
 
-def make(name, seed):
+def make(name, seed, *, revision=3):
     if name == "symbolic-gap-ratio":
-        return symbolic_gap(seed)
+        return symbolic_gap(seed, revision=revision)
     if name == "rc-trace-comparison":
         return rc_trace(seed)
     columns = None
@@ -37,6 +53,14 @@ def make(name, seed):
         stem += "（ア）に添加不純物の種類、（イ）に多数キャリアの種類、（ウ）にイオン化した不純物の電荷を入れる。"
         columns = ["（ア）不純物", "（イ）多数キャリア", "（ウ）固定イオン"]
         choices = {key: "｜".join(text.removesuffix("。").split("、")) for key, text in choices.items()}
+        if revision >= 4:
+            abbreviated = {
+                "添加不純物はドナー": "ドナー", "添加不純物はアクセプター": "アクセプター",
+                "多数キャリアは電子": "電子", "多数キャリアは正孔": "正孔",
+                "イオン化した不純物は正電荷をもつ": "正", "イオン化した不純物は負電荷をもつ": "負",
+            }
+            choices = {key: "｜".join(abbreviated[cell] for cell in text.split("｜"))
+                       for key, text in choices.items()}
         prompt = "各空欄を埋める組合せとして正しいものはどれか。"
         explanation = "不純物は固定され、多数キャリアが移動する。添加元素の価電子の過不足を基準に両者を区別する。"
     elif name == "ideal-circuit-statements":
@@ -54,6 +78,18 @@ def make(name, seed):
                                        "load": "ohm", "ideal-v-current": "A"})
         constraints = [comparison(*values) for values in (
             ("real-a", "gt", "0"), ("load", "gt", "0"), ("parallel", "gt", "0"), ("parallel", "lt", "load"))]
+        if revision >= 4:
+            definitions = (*definitions[:-1], (
+                "meter-heating",
+                "内部抵抗が正で電流が流れている電流計では、内部で消費される電力はゼロである。",
+                ("meter-loss", "eq", "0"),
+            ))
+            if conflicting_claims([("stated-operating-condition", *predicate) for _, _, predicate in definitions]):
+                raise ValueError("duplicated or opposing technical choices")
+            signature = Signature(numbers=signature.numbers | {"meter-loss": "W"})
+            # A positive resistance with nonzero branch current dissipates
+            # positive power by Joule's law, independently of voltmeter loading.
+            constraints.append(comparison("meter-loss", "gt", "0"))
         bindings = Bindings(numbers={"ideal-a": "0", "ideal-v-current": "0"})
         truths = {key: prove(signature, constraints, comparison(*predicate), bindings).truth
                   for key, _, predicate in definitions}
@@ -72,7 +108,7 @@ def make(name, seed):
                        explanation=[explanation], choice_columns=columns)]
 
 
-def symbolic_gap(seed):
+def symbolic_gap(seed, *, revision=3):
     import sympy as sp
 
     a, b, k, baseline = sp.symbols("a b k baseline", positive=True)
@@ -88,7 +124,8 @@ def symbolic_gap(seed):
             "極板間を当初の k 倍の誘電率の誘電体で満たす。a、b、k は任意の正の実数。電荷の漏れと端効果は無視する。")
     prompt = "変更前の値に対する変更後の" + ("端子電圧" if fixed_charge else "静電容量") + "の比を表す式はどれか。"
     return symbolic_part("symbolic-gap-ratio",seed,stem,prompt,texts,matches[0],
-                         "面積・間隔・誘電率から容量の変化を整理する。切離し後は自由電荷が保存される。")
+                         "面積・間隔・誘電率から容量の変化を整理する。切離し後は自由電荷が保存される。",
+                         formulas=tuple(sp.latex(value) for value in expressions) if revision >= 4 else None)
 
 
 def rc_trace(seed):
@@ -118,8 +155,8 @@ def rc_trace(seed):
                          columns=["回路1の波形","回路2の波形","初期電流が大きい回路"])
 
 
-def symbolic_part(name, seed, stem, prompt, texts, answer, explanation, *, columns=None):
-    choices = [Choice(id=f"choice-{i+1}", text=text,
+def symbolic_part(name, seed, stem, prompt, texts, answer, explanation, *, columns=None, formulas=None):
+    choices = [Choice(id=f"choice-{i+1}", text=text, math_latex=formulas[i] if formulas else None,
                       rationale="成立条件を満たす。" if i == answer else "成立条件と整合しない。")
                for i,text in enumerate(texts)]
     Random(f"{name}:{seed}").shuffle(choices)

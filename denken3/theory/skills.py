@@ -152,3 +152,26 @@ def predictable_positions(rules, items):
                if (seq := sequence[start:start+period*3])):
             return True
     return False
+
+
+_OPERATION_ALIASES = {
+    "isolated-charge-and-energy": "isolated-capacitor-reconnection",
+    "charge-sharing-loss": "isolated-capacitor-reconnection",
+    "series-charge-to-parallel-state": "isolated-capacitor-reconnection",
+    "capacitor-reconnection": "isolated-capacitor-reconnection",
+}
+
+
+def repeated_operations(rules, items):
+    """Inspect actually graded routes. Explicit known families cover missing objective tags."""
+    repeated = set()
+    for optional in rules["select_one"]:
+        seen = set()
+        for name in (*rules["mandatory"], optional):
+            item = items[name]
+            value = _OPERATION_ALIASES.get(item.family) or _OPERATION_ALIASES.get(item.objective)
+            if value in seen:
+                repeated.add(value)
+            if value:
+                seen.add(value)
+    return repeated
