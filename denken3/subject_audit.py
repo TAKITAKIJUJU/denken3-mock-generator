@@ -15,16 +15,20 @@ from .subject_candidates import candidate_hash, verify_candidate
 
 
 def intake(directory, subject, responses):
-    if subject == "power":
+    directory = Path(directory)
+    workspace = json.loads((directory / "workspace.json").read_bytes())
+    pinned = workspace["inputs"]
+    rules = workspace["rules"]
+    if subject == "power" and rules.get("revision") == 2:
+        from .power_revision2 import FAMILIES, SLOTS
+    elif subject == "law" and rules.get("id") == "law-r7-upper":
+        from .law_fixed import FAMILIES, SLOTS
+    elif subject == "power":
         from .power import FAMILIES, SLOTS
     elif subject == "law":
         from .law import FAMILIES, SLOTS
     else:
         raise ValueError("unsupported audit subject")
-    directory = Path(directory)
-    workspace = json.loads((directory / "workspace.json").read_bytes())
-    pinned = workspace["inputs"]
-    rules = workspace["rules"]
     if (rules["subject"] != subject or workspace["summary"]["status"] != "hold"
             or len(pinned) != len(SLOTS) or not 0 < len(responses) <= len(SLOTS)):
         raise ValueError("audit inputs do not match the candidate blueprint")
