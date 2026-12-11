@@ -11,17 +11,22 @@ NAMES={"source.zip","gemini.zip","vector-ledger.json",
        "theory-frozen.json","power-frozen.json","law-frozen.json"}
 
 
+V2_NAMES={"source.zip","accepted-receipt.json"}
+
 def validate(archive,root):
     extract_archive(archive,root)
-    if {p.name for p in root.iterdir()}!=NAMES|{"manifest.json"}:
+    members={p.name for p in root.iterdir()}-{"manifest.json"}
+    schema={"joint9-v1":NAMES,"joint9-v2-intake":V2_NAMES}
+    versions=[version for version,names in schema.items() if members==names]
+    if len(versions)!=1 or not (root/"manifest.json").is_file():
         raise CheckpointError("unexpected joint audit checkpoint members")
     manifest=root/"manifest.json"
     if manifest.stat().st_size>16000:
         raise CheckpointError("joint audit manifest exceeds limit")
     if any(not p.is_file() or not 0<p.stat().st_size<=4_000_000 for p in root.iterdir()):
         raise CheckpointError("invalid joint audit checkpoint member")
-    expected={name:sha256_file(root/name) for name in NAMES}
-    if _decode_json(manifest.read_bytes()) != {"schema":"joint9-v1","files":expected}:
+    expected={name:sha256_file(root/name) for name in members}
+    if _decode_json(manifest.read_bytes()) != {"schema":versions[0],"files":expected}:
         raise CheckpointError("joint audit checkpoint hash mismatch")
     return {"files_verified":len(expected)}
 
