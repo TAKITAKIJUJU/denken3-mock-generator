@@ -72,3 +72,26 @@
 |2671|0|初回の生成・検算・表示が合格|
 
 いずれも128試行の上限に到達していない。既存ケースと工程3の関連試験は70件合格。
+
+## 工程4の保全と再開地点
+
+現行R2保存CLIの入力契約は科目統合原典カタログ。私有レジストリと監査作業領域に対応する
+既存の別チェックポイントは確認できなかったため、そのCLIへの流用はせず、R2への書き込みは発生していない。
+既存原典と初回チェックポイントは維持した。
+
+Git管理外の `.catalog-data/r4/revision-4-private.tar.gz` に両版のstaged状態、
+監査原本・CLI入力・受領記録、採用seed、SQLiteの整合スナップショットを保全した。
+マニフェスト対象45ファイル、アーカイブ199,279バイト。SHA-256は
+`a71b1a988639d1b87cddf9b463acf7e4e3e75c496575f2abd3806b18f609fdae`。
+隔離ディレクトリへの読み戻しで全45ファイルのSHA、SQLiteのintegrity_checkとforeign_key_check、
+revision 3監査のCLI再実行とrevision 4 HTMLの同一性を確認した。
+環境を跨ぐ私有状態の復元は未確認。
+
+同一環境で再開する際は隔離先に展開し、マニフェストの全SHAとSQLite整合性を検査する。
+独立再監査にはGitのrevision 4ブラインドHTMLを渡し、回答は
+`python -m denken3.theory audit <復元先>/private/fixed-r4 <監査応答JSON> <私有受領記録>`
+で取り込む。監査記録の受領後も、個別専門承認、公式資料の照合、解説点検、Android実機検査、
+現行署名ゲートによる配信判定が残る。
+
+全回帰は `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a`。
+既存255件を含め264件合格、51.40秒。失敗・skip・xfail・削除は0件。
