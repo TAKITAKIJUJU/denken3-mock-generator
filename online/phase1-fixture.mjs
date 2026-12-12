@@ -1,0 +1,34 @@
+import {readFile} from "node:fs/promises";
+import {put} from "./synthetic.mjs";
+import {components,fingerprint,summary,versions} from "./contracts.mjs";
+
+export async function paper(path,revision=1,mode="D") {
+  const rules = JSON.parse(await readFile(new URL("./theory-shape.json",import.meta.url)));
+  const members = {}, keys = [], choices = [];
+  const ruleHash = await fingerprint(rules);
+  for (const [i,slot] of rules.slots.entries()) {
+    if (slot.group) choices.push(i);
+    const q = {number:slot.number,stem:"合成教材 "+revision+"・"+slot.number,figure:"",solution_figure:"",
+      parts:slot.points.map((points,j)=>({
+        number:slot.section==="A"?"":["(a)","(b)"][j],prompt:"操作確認用",columns:[],
+        choices:Array.from({length:5},(_,k)=>({id:"c"+k,text:String(k+1),cells:[],math:""})),
+        points,correct:1+(i+j)%5,lines:["合成復習 "+revision],rationales:[],formula:"",
+      }))};
+    const origin = mode === "D" ? {kind:"original"} : {
+      kind:mode==="C"?"modified":"source",sitting:rules.sitting,position:slot.section+slot.number,
+      item:"mock-"+i,status:"synthetic-match",
+      ...(mode==="C"?{sourceVersion:"mock-1",recipeVersion:"test-2"}:{})};
+    const meta = {id:mode+"-test-"+i,family:"test-"+i,revision,origin,topic:"test"+i%3,
+      secondary:[],legal:false,day:null};
+    const binding = {object:await put(path,q),meta,rules:ruleHash,slot:slot.number};
+    const key = await fingerprint(binding);
+    keys.push(key);
+    const m = members[key] = {binding,state:"synthetic-ready",versions:await versions(q,rules)};
+    for (const gate of ["rights","specialist"])
+      m[gate] = Object.fromEntries(components.map(component=>[component,{component,gate,
+        decision:"synthetic-pass",target:key,version:m.versions[component],evidence:"test-only-"+gate}]));
+  }
+  const course = {label:"理論 合成模試",note:"隔離試験用",rules,mode,keys,choices,shuffled:false};
+  Object.assign(course,summary(course));
+  return {schema:2,members,courses:[course],retained:[],drills:{},enemies:[]};
+}

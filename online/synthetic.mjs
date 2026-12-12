@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {mkdir,readFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 
-async function put(path,value) {
+export async function put(path,value) {
   const dir = join(path,"objects");
   await mkdir(dir,{recursive:true});
   const data = JSON.stringify(value);
@@ -11,7 +11,7 @@ async function put(path,value) {
   return key;
 }
 
-async function writeCatalog(path, data) {
+export async function writeCatalog(path, data) {
   const digest = await put(path,data);
   await writeFile(join(path,"catalog.sha256"),digest+"\n",{mode:0o600});
   return digest;
