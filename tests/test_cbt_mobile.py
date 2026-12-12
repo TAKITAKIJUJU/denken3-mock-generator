@@ -159,10 +159,21 @@ def test_one_question_navigation_confirmation_and_b_rules(open_ui):
     expect(page.locator("#question-heading")).to_have_text("問3")
     assert not page.locator(".review-details").count()
     assert not page.locator("input:enabled").count()
+    expect(b(page,"このB問題で再受験へ")).to_be_visible()
+    b(page,"このB問題で再受験へ").click()
+    expect(page.get_by_role("dialog")).to_contain_text("問3")
+    b(page,"閉じる").click()
     b(page,"採点結果へ").click()
-    b(page,"再受験へ").click()
+    b(page,"別の選択Bで再受験へ").click()
     b(page,"開始する").click()
+    expect(page.locator("#question-heading")).to_have_text("問3")
+    page.reload()
+    expect(page.locator("#question-heading")).to_have_text("問3")
     expect(page.locator("input:checked")).to_have_count(0)
+    expect(page.locator("input").first).to_be_disabled()
+    expect(page.locator(".review-details")).to_have_count(0)
+    b(page,"このB問題を選ぶ").click()
+    expect(page.locator("input").first).to_be_enabled()
     assert len(page.evaluate("(key) => Object.keys(JSON.parse(localStorage.getItem(key)))", KEY)) == 2
 
 

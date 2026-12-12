@@ -266,7 +266,7 @@ function createDialog(title, style, fill, onClose) {
   return dialog;
 }
 
-function startConfirmation(value) {
+function startConfirmation(value, {question = null} = {}) {
   if (busy) return;
   const fixed = typeof value === "number" ? courseList[value] : null;
   createDialog("受験を始める", "sheet", (inner, dialog) => {
@@ -274,6 +274,7 @@ function startConfirmation(value) {
       element("h3", fixed.label, inner);
       element("p", courseMode(fixed.label) + " · " + courseFacts(fixed), inner);
       if (fixed.optional) element("p", "選択Bは表示された候補から1大問を選びます。", inner);
+      if (question) element("p", "新しい受験を開始し、" + questionName({number:question}) + "を表示します。選択Bは受験画面で選べます。", inner);
     } else {
       element("p", ({theory:"理論", power:"電力", law:"法規"})[value.subject] + " · " +
         (value.mode === "unseen" ? "初見優先" : "ランダム") + "の部分演習", inner);
@@ -284,7 +285,7 @@ function startConfirmation(value) {
     button(inner, "開始する", () => {
       if (!dialog.open) return;
       dialog.close();
-      open(value, true);
+      open(value, true, {question});
     }, true).autofocus = true;
   });
 }
@@ -406,7 +407,7 @@ function assemblyPanel(parent, subjects) {
   button(settings, "編成へ", () => startConfirmation({subject:subject.value, mode:mode.value, size:Number(size.value)}), true);
 }
 
-async function open(value, start, {restoreRoute = false} = {}) {
+async function open(value, start, {restoreRoute = false, question = null} = {}) {
   if (busy) return;
   busy = true;
   saveError = false;
@@ -467,6 +468,13 @@ async function open(value, start, {restoreRoute = false} = {}) {
     if (!restoreRoute) setRoute(state.id);
     const remembered = rememberedIndex(state.id);
     questionIndex = Number.isInteger(remembered) ? Math.max(0, Math.min(remembered, state.view.questions.length - 1)) : 0;
+    if (start && question && !state.result) {
+      const target = state.view.questions.findIndex(q => q.optional && q.number === question);
+      if (target >= 0) {
+        questionIndex = target;
+        rememberPosition();
+      }
+    }
     renderFrame(state.result ? "result" : "exam");
   } catch {
     if (restoreRoute) await home();
@@ -966,7 +974,11 @@ function renderQuestion() {
     box.className = "route-panel";
     element("p", active(q) ? "選択B・採点対象" : current.selected ? "選択B・採点対象外" : "選択B・未選択", box);
     if (!active(q) && !current.result) button(box, "このB問題を選ぶ", () => changeRoute(q.number));
-    if (!active(q) && current.result) element("small", "この問題は得点・解説の対象外です。", box);
+    if (!active(q) && current.result) {
+      element("small", "この受験では選択されていません。", box);
+      const index = courseList.findIndex(c => c.label === current.view.label);
+      if (index >= 0) button(box, "このB問題で再受験へ", () => startConfirmation(index, {question:q.number}));
+    }
   }
   element("p", q.stem, article);
   safeMarkup(q.figure, article, "問題図");
@@ -1037,6 +1049,11 @@ function renderResult() {
   button(actions, "問題別に復習", () => renderFrame("review"), true);
   const index = courseList.findIndex(c => c.label === view.label);
   if (index >= 0) button(actions,"再受験へ",() => startConfirmation(index));
+  const alternate = view.questions.find(q => q.optional && q.number !== current.selected);
+  if (index >= 0 && alternate) {
+    button(actions, current.selected ? "別の選択Bで再受験へ" : "選択Bを選んで再受験へ",
+      () => startConfirmation(index, {question:alternate.number}));
+  }
   button(actions,"受験一覧・履歴へ",() => leave());
 }
 

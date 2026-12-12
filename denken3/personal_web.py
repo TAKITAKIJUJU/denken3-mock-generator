@@ -36,7 +36,9 @@ def _page(offline=None):
     return body.encode(), policy
 
 
-def offline_page(courses, seal, *, history_key=None, assembly=None):
+def offline_page(courses, seal, *, history_key=None, assembly=None, edition=None):
+    if edition:
+        courses = [edition.apply(course) for course in courses]
     payload = {"key": (history_key or seal)[:20], "courses": [
         {"label": c.label, "note": c.note, "shuffled": c.shuffled, "view": view, "keys": keys}
         for c in courses for view, keys in [c.view(shuffle=False)]
@@ -46,7 +48,7 @@ def offline_page(courses, seal, *, history_key=None, assembly=None):
     return _page(payload)[0]
 
 
-def personal_web(courses, password, *, clock=time, bank=None, journal=None):
+def personal_web(courses, password, *, clock=time, bank=None, journal=None, edition=None):
     if (bank is None) != (journal is None):
         raise ValueError("persistent practice requires a sealed bank and journal")
     if (not isinstance(password, str) or not password.isascii() or not 24 <= len(password) <= 100
@@ -114,14 +116,15 @@ def personal_web(courses, password, *, clock=time, bank=None, journal=None):
                 now = clock()
                 if journal:
                     key, state, view, keys, attempt = _open_persistent(
-                        journal, db, bank, path, payload, now)
+                        journal, db, bank, path, payload, now, edition)
                     if state is None:
                         return response(start, "200 OK", {"state": "insufficient", "shortage": payload["size"]})
                 elif path == "/api/start":
                     index = payload.get("index")
                     if set(payload) - {"index", "request"} or type(index) is not int or not 0 <= index < len(courses):
                         raise ValueError("invalid course")
-                    view, keys = courses[index].view()
+                    course = courses[index]
+                    view, keys = (edition.apply(course) if edition else course).view()
                     key = token_urlsafe(18)
                     attempt = make_attempt(view, keys, deadline=now + view["seconds"])
                     state = sessions[key] = {"view": view, "keys": keys, "attempt": attempt, "selected": None,
@@ -181,7 +184,7 @@ def personal_web(courses, password, *, clock=time, bank=None, journal=None):
     return app
 
 
-def _open_persistent(journal, db, bank, path, payload, now):
+def _open_persistent(journal, db, bank, path, payload, now, edition=None):
     if path == "/api/start":
         request = payload.get("request")
         kind = {k: payload[k] for k in payload if k != "request"}
@@ -210,7 +213,7 @@ def _open_persistent(journal, db, bank, path, payload, now):
         if state is None:
             raise ValueError("unknown practice session")
     course = bank.course(state["plan"])
-    view, keys = course.view()
+    view, keys = (edition.apply(course) if edition else course).view()
     view["note"] = course.note
     attempt = make_attempt(view, keys, deadline=state["started"] + view["seconds"])
     attempt.save(state["answers"], selected=state["selected"], now=state["started"], allow_unselected=True)
@@ -230,6 +233,7 @@ def main():
     parser.add_argument("--inventory", type=Path, help="directory containing the sealed revision 2 allowlist and inventory")
     parser.add_argument("--journal", type=Path, help="private SQLite path for the persistent revision 2 history")
     parser.add_argument("--password-file", type=Path, help="owner-readable local credentials for existing private access")
+    parser.add_argument("--teaching", type=Path, help="private directory containing teaching.json and its seal")
     args = parser.parse_args()
     bank = journal = None
     if args.inventory and args.journal:
@@ -244,7 +248,12 @@ def main():
     if args.password_file and args.password_file.stat().st_mode & 0o077:
         parser.error("password file must have private permissions")
     password = args.password_file.read_text().strip() if args.password_file else token_urlsafe(32)
-    app = personal_web(courses, password, bank=bank, journal=journal)
+    edition = None
+    if args.teaching:
+        from .practice_teaching import TeachingEdition
+        edition = TeachingEdition(read_json(args.teaching / "teaching.json"),
+                                  (args.teaching / "teaching.sha256").read_text().strip(), courses)
+    app = personal_web(courses, password, bank=bank, journal=journal, edition=edition)
     with make_server("127.0.0.1", args.port, app, handler_class=_QuietHandler) as server:
         print(f"http://127.0.0.1:{server.server_port}/\nUser: owner", flush=True)
         if not args.password_file:

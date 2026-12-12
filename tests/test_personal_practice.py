@@ -17,6 +17,7 @@ from denken3.models import canonical
 from denken3.personal_intake import AUDIT_KEY, IDENTITY, _bind, _index
 from denken3.personal_practice import validate_courses
 from denken3.personal_web import personal_web
+from denken3.practice_teaching import TeachingEdition, question_patch
 
 
 @pytest.mark.parametrize("family", [f for group in list_all_24_families().values() for f in group])
@@ -110,12 +111,17 @@ def test_dispositions_cannot_enter_personal_allowlist(practice_document, status)
         validate_courses(practice_document, _seal(practice_document))
 
 
-def test_personal_app_scores_saved_route_and_does_not_serve_keys(practice_document):
+@pytest.mark.parametrize("revised", [False, True])
+def test_personal_app_scores_saved_route_and_does_not_serve_keys(practice_document, revised):
     courses = validate_courses(practice_document, _seal(practice_document))
     now = [10]
     password = "personal-fixture-passphrase"
     auth = "Basic " + b64encode(("owner:" + password).encode()).decode()
-    app = personal_web(courses, password, clock=lambda: now[0])
+    edition = None
+    if revised:
+        changes = _teaching(courses[0])
+        edition = TeachingEdition(changes, _seal(changes), courses)
+    app = personal_web(courses, password, clock=lambda: now[0], edition=edition)
 
     def request(path, payload=None, credentials=auth, origin=None):
         raw = b"" if payload is None else json.dumps(payload).encode()
@@ -133,6 +139,7 @@ def test_personal_app_scores_saved_route_and_does_not_serve_keys(practice_docume
     assert b"private-synthetic-marker" not in request("/")[1]
     opened = json.loads(request("/api/start", {"index": 0})[1])
     assert "review" not in opened
+    assert "synthetic-review-only" not in json.dumps(opened)
     id = opened["id"]
     assert request("/api/session", {"id": id}, credentials="other")[0] == "401"
     assert request("/api/session", {"id": id}, origin="http://other")[0] == "409"
@@ -146,6 +153,8 @@ def test_personal_app_scores_saved_route_and_does_not_serve_keys(practice_docume
     graded = json.loads(closed)
     assert graded["result"] == {"score": 10, "maximum": 10, "unanswered": 0}
     assert set(graded["review"]) == {"1.1", "3.1"}
+    expected = "synthetic-review-only" if revised else "private-synthetic-marker"
+    assert graded["review"]["1.1"]["lines"] == [expected]
     assert request("/api/submit", state)[0] == "409"
 
 
@@ -192,3 +201,68 @@ def test_first_power_and_facility_worked_examples_against_generated_display():
             with pytest.raises(ValueError, match="audited display"):
                 worked(item, families[name], [i % 5 + 1 for i in positions])
     assert coverage == 17
+
+
+def _teaching(course):
+    question = course.questions[0]
+    proof = question["proof"]["digest"]
+    return {"schema": "personal-teaching-v1", "questions": {
+        proof: question_patch(question, [{"lines": ["synthetic-review-only"],
+                                         "rationales": ["synthetic reason"] * 5}])}}
+
+
+def test_revised_teaching_keeps_presentation_and_scoring(practice_document):
+    courses = validate_courses(practice_document, _seal(practice_document))
+    original, = courses
+    patch = _teaching(original)
+    edition = TeachingEdition(patch, _seal(patch), courses)
+    public, keys = original.view()
+    reviewed, new_keys = edition.apply(original).view()
+    assert reviewed == public and original.maximum == edition.apply(original).maximum
+    assert new_keys["1.1"]["correct"] == keys["1.1"]["correct"]
+    assert new_keys["1.1"]["lines"] == ["synthetic-review-only"]
+    assert keys["1.1"]["lines"] == ["private-synthetic-marker"]
+    original.questions[0]["parts"][0]["correct"] = 2
+    with pytest.raises(ValueError, match="changed"):
+        edition.apply(original)
+
+
+@pytest.mark.parametrize("tamper", ["hash", "unknown", "previous", "answer", "blank"])
+def test_invalid_teaching_revision_fails_closed(practice_document, tamper):
+    courses = validate_courses(practice_document, _seal(practice_document))
+    patch = _teaching(courses[0])
+    records = patch["questions"]
+    entry, = records.values()
+    if tamper == "unknown":
+        records["f" * 64] = entry
+    if tamper == "previous":
+        entry["previous"] = "0" * 64
+    if tamper == "answer":
+        entry["parts"][0]["correct"] = 5
+    if tamper == "blank":
+        entry["parts"][0]["rationales"][3] = " "
+    with pytest.raises(ValueError):
+        TeachingEdition(patch, "0" * 64 if tamper == "hash" else _seal(patch), courses)
+
+
+def test_theory_review_substitutions_match_independent_solvers_and_display():
+    from denken3.theory.generate import generate
+    from denken3.theory.personal_worked import worked_parts
+
+    recipes = ("capacitor-energy", "magnetic-force", "coupled-ramp-heat", "loaded-divider",
+               "bridge-rebalanced", "pulse-resistor-power", "asymmetric-delta-line",
+               "rlc-frequency-change", "diode-bias-transfer", "transistor-load-line",
+               "delta-identify-reconnect", "meter-calibration-load", "capacitor-reconnection",
+               "summing-amplifier-limit")
+    for seed in (173, 194):
+        for recipe in recipes:
+            item = generate(recipe, seed, revision=4)
+            shown = [{"correct": next(i for i, c in enumerate(p.choices, 1) if c.id == p.answer),
+                      "lines": p.explanation, "rationales": [c.rationale for c in p.choices]}
+                     for p in item.parts]
+            for part in worked_parts(item, shown):
+                assert len(part["lines"]) >= 3 and all(part["rationales"])
+                assert all(not line.startswith("指定の単位で計算すると約") for line in part["lines"])
+            shown[0]["correct"] = shown[0]["correct"] % 5 + 1
+            with pytest.raises(ValueError, match="presentation"):
+                worked_parts(item, shown)
