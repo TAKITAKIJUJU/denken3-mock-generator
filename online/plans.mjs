@@ -3,7 +3,7 @@ import {prepare,permitted,summary} from "./contracts.mjs";
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
 
-export async function createPlan(db,catalog,hash,owner,doc,load) {
+export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
   const {index,request} = doc;
   if (!Number.isInteger(index) || !nonce(request) || Object.keys(doc).length!==2) throw new RangeError();
   const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
@@ -11,7 +11,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load) {
   let row = await find();
   if (!row) {
     const course = catalog.courses[index];
-    const plan = await prepare(catalog,course,hash,load);
+    const plan = await prepare(catalog,course,hash,load,auth);
     const id = crypto.randomUUID(), now = seconds();
     await db.batch([
       db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
@@ -25,18 +25,18 @@ export async function createPlan(db,catalog,hash,owner,doc,load) {
   }
   if (!row || row.course_index!==index) throw new RangeError();
   const plan = JSON.parse(row.frozen);
-  if (!permitted(catalog,plan)) throw new RangeError();
+  if (!permitted(catalog,plan,auth)) throw new RangeError();
   return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
 }
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc) {
+export async function startPlan(db,catalog,owner,doc,auth) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
   const row = await db.prepare("SELECT frozen FROM plans WHERE owner=? AND id=?").bind(owner,planId).first();
-  if (!row || !permitted(catalog,JSON.parse(row.frozen))) throw new RangeError();
+  if (!row || !permitted(catalog,JSON.parse(row.frozen),auth)) throw new RangeError();
   const id = crypto.randomUUID(), now = seconds();
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)

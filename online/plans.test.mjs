@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {canonicalBytes,components,fingerprint,releaseStatement} from "./contracts.mjs";
 import {runtime} from "./test-runtime.mjs";
 
 async function setup(t) {
@@ -118,3 +119,101 @@ test("after planning, current approval takes priority over frozen material",asyn
   await call("start",{planId,request:crypto.randomUUID()},409);
   assert.equal((await query("SELECT count(*) n FROM question_exposures")).n,0);
 });
+
+async function signForWorker(bank, privateKey) {
+  const signed = structuredClone(bank);
+  delete signed.release;
+  for (const [key,m] of Object.entries(signed.members)) {
+    if (m.state === "synthetic-ready") m.state = "approved";
+    const localHashes = Object.fromEntries(components.map(c=>[c,m.versions[c]]));
+    m.audit = {
+      checkerVersion:"3",
+      candidateRef:{id:m.binding.meta.id,revision:m.binding.meta.revision},
+      candidateSha256:await fingerprint([key,"cand"]),
+      dependencySha256:await fingerprint([key,"dep"]),
+      localHashes,
+      auditInputHash:await fingerprint(["3",localHashes.body,localHashes.figures]),
+    };
+    const reviewSha = await fingerprint([key,"rev"]);
+    for (const c of components) {
+      if (m.rights[c].decision === "synthetic-pass") m.rights[c].decision = "approved";
+      m.rights[c].sourceHash = localHashes[c];
+      if (m.specialist[c].decision === "synthetic-pass") m.specialist[c].decision = "approved";
+      m.specialist[c].sourceHash = localHashes[c];
+      m.specialist[c].reviewSha256 = reviewSha;
+    }
+  }
+  const sig = Buffer.from(await crypto.subtle.sign("Ed25519",privateKey,canonicalBytes(releaseStatement(signed)))).toString("hex");
+  signed.release = {purpose:"denken3-schema2-release-v1",signature:sig};
+  return signed;
+}
+
+test("Workerd signed Schema 2 enforces RELEASE_TRUST, preserves history on revocation and retains valid courses",async t=>{
+  const kp = await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
+  const spki = Buffer.from(await crypto.subtle.exportKey("spki",kp.publicKey)).toString("base64");
+  const pubPem = `-----BEGIN PUBLIC KEY-----\n${spki.match(/.{1,64}/g).join("\n")}\n-----END PUBLIC KEY-----`;
+  const r = await runtime("","",true,{releaseTrust:pubPem});
+  t.after(()=>r.dispose());
+
+  const signed1 = await signForWorker(r.bank,kp.privateKey);
+  await r.replace(signed1);
+  const cookie = (await r.request("/api/courses")).headers.get("set-cookie").split(";")[0];
+  const call = async (path,doc,status=200)=>{
+    const res = await r.request("/api/"+path,doc,{cookie});
+    const body = await res.json();
+    assert.equal(res.status,status,path+" "+(body.error||""));
+    return body;
+  };
+
+  assert.equal((await call("courses")).courses.length,1);
+  const p1 = await call("plans",{index:0,request:crypto.randomUUID()});
+  const s1 = await call("start",{planId:p1.planId,request:crypto.randomUUID()});
+  const answers = {};
+  for (const [i,q] of s1.view.questions.entries()) {
+    if (q.optional && q.number!=="17") continue;
+    q.parts.forEach((p,j)=>answers[p.slot]=String(1+(i+j)%5));
+  }
+  assert.equal((await call("submit",{id:s1.id,selected:"17",answers,flags:[],write_version:0})).result.score,100);
+
+  // Create a second signed edition retaining edition 1, then revoke edition 1's first member in edition 3.
+  const pending1 = await call("plans",{index:0,request:crypto.randomUUID()});
+  const base2 = await r.paper(2);
+  const p2Plan = await (async ()=>{
+    const combined = structuredClone(base2);
+    Object.assign(combined.members,r.bank.members);
+    combined.retained = [signed1.courses[0]];
+    const signed2 = await signForWorker(combined,kp.privateKey);
+    await r.replace(signed2);
+    const p2 = await call("plans",{index:0,request:crypto.randomUUID()});
+    const s2 = await call("start",{planId:p2.planId,request:crypto.randomUUID()});
+    await call("submit",{id:s2.id,selected:"17",answers,flags:[],write_version:0});
+
+    // Now revoke only signed1's first member while keeping base2 approved.
+    const revoked = structuredClone(combined);
+    revoked.members[signed1.courses[0].keys[0]].state = "stale";
+    revoked.members[signed1.courses[0].keys[0]].specialist.body.decision = "stale";
+    const signed3 = await signForWorker(revoked,kp.privateKey);
+    await r.replace(signed3);
+    return {p2,s2};
+  })();
+
+  await call("start",{planId:pending1.planId,request:crypto.randomUUID()},409);
+  await call("session",{id:s1.id},409);
+  assert.equal((await call("session",{id:p2Plan.s2.id})).result.score,100);
+  const hist = (await call("history")).history;
+  assert.equal(hist.length,2);
+  assert.equal(hist[0].available,true);
+  assert.equal(hist[1].available,false);
+  assert.equal(hist[1].result.score,100);
+
+  // Forged signature with RELEASE_TRUST active locks out courses/plans/start while preserving history.
+  const forged = structuredClone(await signForWorker(base2,kp.privateKey));
+  forged.release.signature = ("0"===forged.release.signature[0]?"1":"0")+forged.release.signature.slice(1);
+  await r.replace(forged);
+  assert.equal((await call("courses")).courses.length,0);
+  await call("plans",{index:0,request:crypto.randomUUID()},409);
+  const histForged = (await call("history")).history;
+  assert.equal(histForged.length,2);
+  assert(histForged.every(h=>h.available===false && h.result.score===100));
+});
+

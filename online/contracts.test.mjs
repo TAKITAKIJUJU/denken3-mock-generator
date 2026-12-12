@@ -5,7 +5,7 @@ import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {paper} from "./phase1-fixture.mjs";
-import {components,fingerprint,prepare,provenance,permitted,summary,versions} from "./contracts.mjs";
+import {authorizeCatalog,canonicalBytes,components,fingerprint,prepare,provenance,permitted,releaseStatement,summary,verifyReleaseSignature,versions} from "./contracts.mjs";
 import {put} from "./synthetic.mjs";
 import {runtime} from "./test-runtime.mjs";
 
@@ -159,4 +159,101 @@ test("production boundary blocks Schema 2 outside ISOLATED mode and deploy rejec
   const deploySource = await readFile(new URL("./deploy.mjs",import.meta.url),"utf8");
   assert(deploySource.includes("if (manifest.schema !== 1) throw new Error"));
 });
+
+async function makeEd25519Pair() {
+  const kp = await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
+  const spki = Buffer.from(await crypto.subtle.exportKey("spki",kp.publicKey)).toString("base64");
+  const pem = `-----BEGIN PUBLIC KEY-----\n${spki.match(/.{1,64}/g).join("\n")}\n-----END PUBLIC KEY-----`;
+  return {privateKey:kp.privateKey,pem};
+}
+
+async function signCatalog(bank, privateKey) {
+  const signed = structuredClone(bank);
+  delete signed.release;
+  for (const [key,m] of Object.entries(signed.members)) {
+    m.state = "approved";
+    const localHashes = Object.fromEntries(components.map(c=>[c,m.versions[c]]));
+    m.audit = {
+      checkerVersion:"3",
+      candidateRef:{id:m.binding.meta.id,revision:m.binding.meta.revision},
+      candidateSha256:await fingerprint([key,"candidate"]),
+      dependencySha256:await fingerprint([key,"deps"]),
+      localHashes,
+      auditInputHash:await fingerprint(["3",localHashes.body,localHashes.figures]),
+    };
+    const reviewSha = await fingerprint([key,"review"]);
+    for (const c of components) {
+      m.rights[c] = {
+        component:c,gate:"rights",decision:"approved",target:key,
+        version:m.versions[c],sourceHash:localHashes[c],evidence:"test-rights-"+c,
+      };
+      m.specialist[c] = {
+        component:c,gate:"specialist",decision:"approved",target:key,
+        version:m.versions[c],sourceHash:localHashes[c],reviewSha256:reviewSha,evidence:"test-spec-"+c,
+      };
+    }
+  }
+  const sig = Buffer.from(await crypto.subtle.sign("Ed25519",privateKey,canonicalBytes(releaseStatement(signed)))).toString("hex");
+  signed.release = {purpose:"denken3-schema2-release-v1",signature:sig};
+  return signed;
+}
+
+test("Ed25519 signed Schema 2 release enforces independent signature, trust key, audit hashes and non-synthetic isolation",async t=>{
+  const root = await mkdtemp(join(tmpdir(),"contracts-signed-"));
+  t.after(()=>rm(root,{recursive:true}));
+  const load = async k=>JSON.parse(await readFile(join(root,"objects",k)));
+  const synth = await paper(root);
+  const {privateKey,pem} = await makeEd25519Pair();
+  const {pem:otherPem} = await makeEd25519Pair();
+  const signed = await signCatalog(synth,privateKey);
+
+  const authOk = await authorizeCatalog(signed,pem);
+  assert.deepEqual(authOk,{mode:"signed",ok:true});
+  const plan = await prepare(signed,signed.courses[0],"signed-hash",load,authOk);
+  assert(permitted(signed,plan,authOk));
+
+  // Missing trust key, wrong key, forged sig, embedded key, and unsigned approved material must all fail.
+  assert.deepEqual(await authorizeCatalog(signed,undefined),{mode:"signed",ok:false});
+  assert.deepEqual(await authorizeCatalog(signed,otherPem),{mode:"signed",ok:false});
+  assert.deepEqual(await authorizeCatalog(signed,"not-a-pem"),{mode:"signed",ok:false});
+  assert(!permitted(signed,plan));
+  await assert.rejects(prepare(signed,signed.courses[0],"signed-hash",load),/HOLD/);
+
+  const forged = structuredClone(signed);
+  forged.release.signature = ("0"===forged.release.signature[0]?"1":"0")+forged.release.signature.slice(1);
+  assert.equal(await verifyReleaseSignature(forged,pem),false);
+
+  const embedded = structuredClone(signed);
+  embedded.publicKey = pem;
+  assert.equal(await verifyReleaseSignature(embedded,pem),false);
+
+  // Synthetic catalog under a configured trust key fails closed; unsigned "approved" fails under synthetic mode.
+  assert.deepEqual(await authorizeCatalog(synth,pem),{mode:"signed",ok:false});
+  const unsignedApproved = structuredClone(signed);
+  delete unsignedApproved.release;
+  const synthAuth = await authorizeCatalog(unsignedApproved,undefined);
+  assert.deepEqual(synthAuth,{mode:"synthetic",ok:true});
+  assert(!permitted(unsignedApproved,plan,synthAuth));
+  await assert.rejects(prepare(unsignedApproved,unsignedApproved.courses[0],"x",load,synthAuth),/HOLD/);
+
+  // Tampering with auditInputHash, sourceHash, or reviewSha256 (and re-signing) is rejected by prepare/permitted.
+  const firstKey = signed.courses[0].keys[0];
+  for (const mutate of [
+    c=>{c.members[firstKey].audit.auditInputHash="a".repeat(64);},
+    c=>{c.members[firstKey].rights.body.sourceHash="b".repeat(64);},
+    c=>{delete c.members[firstKey].specialist.scoring.reviewSha256;},
+    c=>{c.members[firstKey].rights.figures.decision="unknown";},
+  ]) {
+    const mutated = structuredClone(signed);
+    delete mutated.release;
+    mutate(mutated);
+    const sig = Buffer.from(await crypto.subtle.sign("Ed25519",privateKey,canonicalBytes(releaseStatement(mutated)))).toString("hex");
+    mutated.release = {purpose:"denken3-schema2-release-v1",signature:sig};
+    const auth = await authorizeCatalog(mutated,pem);
+    assert.equal(auth.ok,true);
+    assert(!permitted(mutated,plan,auth));
+    await assert.rejects(prepare(mutated,mutated.courses[0],"x",load,auth),/HOLD/);
+  }
+});
+
 

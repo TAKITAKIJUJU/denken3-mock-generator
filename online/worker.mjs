@@ -1,4 +1,4 @@
-import {permitted} from "./contracts.mjs";
+import {authorizeCatalog,permitted} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -202,9 +202,11 @@ async function api(request, env, path) {
   const catalog = await object(env,env.CATALOG);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
+  const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
-    return reply(200,await createPlan(db,catalog,env.CATALOG,owner,doc,k=>object(env,k)));
+    if (!auth.ok) throw new RangeError("HOLD");
+    return reply(200,await createPlan(db,catalog,env.CATALOG,owner,doc,k=>object(env,k),auth));
   }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
@@ -217,17 +219,19 @@ async function api(request, env, path) {
     const rows = (await recent.all()).results;
     const page = rows.slice(0,100);
     const history = page.map(r => ({...pick(r,["id","label","started"]),result:JSON.parse(r.result),
-      available:permitted(catalog,JSON.parse(r.plan))}));
+      available:permitted(catalog,JSON.parse(r.plan),auth)}));
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const response = reply(200,{...packet,courses:catalog.courses.map(c => ({...pick(c,exposed),versioned})),
+    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned}));
+    const response = reply(200,{...packet,courses,
       assembly:Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
   let row;
   if (path === "/api/start") {
-    row = versioned ? await startPlan(db,catalog,owner,doc) : await start(db,catalog,doc,owner);
+    if (versioned && !auth.ok) throw new RangeError("HOLD");
+    row = versioned ? await startPlan(db,catalog,owner,doc,auth) : await start(db,catalog,doc,owner);
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
@@ -236,7 +240,7 @@ async function api(request, env, path) {
     if (!row) return reply(404,{error:"指定された受験が見つかりません。"});
   }
   const plan = JSON.parse(row.plan);
-  if (!permitted(catalog,plan)) return reply(409,{error:"この受験の教材は現在利用できません。"});
+  if (!permitted(catalog,plan,auth)) return reply(409,{error:"この受験の教材は現在利用できません。"});
   if (path === "/api/viewed") {
     await viewed(db,row,doc,nowSeconds());
     return reply(200,{received:true});

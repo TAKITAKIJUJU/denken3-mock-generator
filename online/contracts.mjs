@@ -4,15 +4,83 @@ const assert = (ok,reason) => { if (!ok) throw new RangeError(reason); };
 const text = value => typeof value === "string" && value.trim().length > 0;
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+const hex64 = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+const hex128 = value => typeof value === "string" && /^[0-9a-f]{128}$/.test(value);
 const date = d => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) &&
   Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 
-export async function fingerprint(value) {
-  const bytes = new TextEncoder().encode(JSON.stringify(value, (_,v) =>
+export function canonicalBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(value, (_,v) =>
     v && typeof v === "object" && !Array.isArray(v) ?
       Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v));
-  const sum = await crypto.subtle.digest("SHA-256",bytes);
+}
+
+export async function fingerprint(value) {
+  const sum = await crypto.subtle.digest("SHA-256",canonicalBytes(value));
   return Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+export function releaseStatement(catalog) {
+  return {
+    courses:catalog.courses,
+    enemies:catalog.enemies,
+    members:catalog.members,
+    purpose:"denken3-schema2-release-v1",
+    retained:catalog.retained,
+    schema:2,
+  };
+}
+
+function parseEd25519Spki(pem) {
+  if (typeof pem !== "string") return null;
+  const match = /^-----BEGIN PUBLIC KEY-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END PUBLIC KEY-----$/.exec(pem.trim());
+  if (!match) return null;
+  let bin;
+  try {
+    bin = atob(match[1].replace(/\s+/g,""));
+  } catch {
+    return null;
+  }
+  if (bin.length !== 44) return null;
+  const bytes = new Uint8Array(44);
+  for (let i = 0; i < 44; i++) bytes[i] = bin.charCodeAt(i);
+  const prefix = [0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00];
+  if (!prefix.every((v,i)=>bytes[i]===v)) return null;
+  return bytes;
+}
+
+export async function verifyReleaseSignature(catalog,trustPem) {
+  try {
+    if (!catalog || catalog.schema !== 2 || !Array.isArray(catalog.courses) ||
+        !Array.isArray(catalog.retained) || !Array.isArray(catalog.enemies) ||
+        !catalog.members || typeof catalog.members !== "object" || Array.isArray(catalog.members))
+      return false;
+    if (Object.hasOwn(catalog,"publicKey") || Object.hasOwn(catalog,"trust"))
+      return false;
+    const rel = catalog.release;
+    if (!rel || typeof rel !== "object" || Array.isArray(rel) ||
+        !same(Object.keys(rel).sort(),["purpose","signature"]) ||
+        rel.purpose !== "denken3-schema2-release-v1" || !hex128(rel.signature))
+      return false;
+    const der = parseEd25519Spki(trustPem);
+    if (!der) return false;
+    const key = await crypto.subtle.importKey("spki",der,{name:"Ed25519"},false,["verify"]);
+    const sig = new Uint8Array(64);
+    for (let i = 0; i < 64; i++) sig[i] = Number.parseInt(rel.signature.slice(i*2,i*2+2),16);
+    return await crypto.subtle.verify({name:"Ed25519"},key,sig,canonicalBytes(releaseStatement(catalog)));
+  } catch {
+    return false;
+  }
+}
+
+export async function authorizeCatalog(catalog,trustPem) {
+  if (!catalog || catalog.schema !== 2)
+    return {mode:"legacy",ok:catalog?.schema === 1};
+  if (trustPem !== undefined || catalog.release !== undefined) {
+    const ok = Boolean(trustPem && catalog.release && await verifyReleaseSignature(catalog,trustPem));
+    return {mode:"signed",ok};
+  }
+  return {mode:"synthetic",ok:true};
 }
 
 export function summary(course) {
@@ -45,7 +113,7 @@ export function summary(course) {
     select:choices.length ? 1 : 0};
 }
 
-export function provenance(meta,rules,slot,mode) {
+export function provenance(meta,rules,slot,mode,auth) {
   const {id,family,revision,topic,secondary,origin,legal,day} = meta;
   assert([id,family,topic].every(text) && positive(revision) && Array.isArray(secondary) &&
     secondary.every(text) && new Set([topic,...secondary]).size === secondary.length+1 &&
@@ -59,8 +127,10 @@ export function provenance(meta,rules,slot,mode) {
     assert(Object.keys(origin).length === 1,"original");
     return null;
   }
+  const validStatus = auth?.mode === "signed" ? ["approved-match","official-match"].includes(origin.status)
+    : origin.status === "synthetic-match";
   assert(origin.sitting === rules.sitting && origin.position === slot.section+slot.number &&
-    origin.status === "synthetic-match" && text(origin.item),"source");
+    validStatus && text(origin.item),"source");
   if (kind === "modified")
     assert(text(origin.sourceVersion) && text(origin.recipeVersion),"modified");
   else assert(!Object.hasOwn(origin,"recipeVersion") && !Object.hasOwn(origin,"sourceVersion"),"source");
@@ -77,36 +147,77 @@ export async function versions(q,rules) {
   };
 }
 
-function allowed(m,key) {
+function effectiveAuth(catalog,auth) {
+  if (auth) return auth;
+  return catalog?.release !== undefined ? {mode:"signed",ok:false} : {mode:"synthetic",ok:true};
+}
+
+function allowedSynthetic(m,key) {
   return m?.state === "synthetic-ready" && components.every(component =>
     ["rights","specialist"].every(gate=>{
       const r = m[gate]?.[component];
       return r?.decision === "synthetic-pass" && r.gate === gate && r.component === component &&
-        r.target === key && r.version === m.versions[component] && text(r.evidence);
+        r.target === key && r.version === m.versions?.[component] && text(r.evidence);
     }));
 }
 
-export function permitted(catalog,plan) {
+function allowedSigned(m,key) {
+  const audit = m?.audit;
+  if (m?.state !== "approved" || !audit || typeof audit !== "object" || Array.isArray(audit) ||
+      !text(audit.checkerVersion) || !audit.candidateRef || !text(audit.candidateRef.id) ||
+      !positive(audit.candidateRef.revision) || !hex64(audit.candidateSha256) ||
+      !hex64(audit.dependencySha256) || !hex64(audit.auditInputHash) ||
+      !audit.localHashes || !components.every(c => hex64(audit.localHashes[c])))
+    return false;
+  return components.every(component =>
+    ["rights","specialist"].every(gate=>{
+      const r = m[gate]?.[component];
+      if (!r || r.decision !== "approved" || r.gate !== gate || r.component !== component ||
+          r.target !== key || r.version !== m.versions?.[component] ||
+          r.sourceHash !== audit.localHashes[component] || !text(r.evidence))
+        return false;
+      return gate !== "specialist" || hex64(r.reviewSha256);
+    }));
+}
+
+function allowed(m,key,auth) {
+  if (!auth?.ok) return false;
+  if (auth.mode === "signed") return allowedSigned(m,key);
+  if (auth.mode === "synthetic") return allowedSynthetic(m,key);
+  return false;
+}
+
+export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
-  return catalog.schema === 2 && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
+  const resolved = effectiveAuth(catalog,auth);
+  return catalog.schema === 2 && resolved.ok && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
     plan.keys.every((k,i)=>{
       const m = catalog.members[k];
-      return allowed(m,k) && same(m.versions,plan.entries[i].versions) && same(m.binding,plan.entries[i].binding);
+      return allowed(m,k,resolved) && same(m.versions,plan.entries[i].versions) &&
+        same(m.binding,plan.entries[i].binding) &&
+        (resolved.mode !== "signed" || same(m.audit,plan.entries[i].audit));
     });
 }
 
-export async function prepare(catalog,course,hash,load) {
-  assert(catalog.schema === 2 && course && catalog.courses.includes(course),"course");
+export async function prepare(catalog,course,hash,load,auth) {
+  const resolved = effectiveAuth(catalog,auth);
+  assert(catalog.schema === 2 && resolved.ok,"HOLD");
+  assert(course && catalog.courses.includes(course),"course");
   const facts = summary(course);
   assert(Object.entries(facts).every(([k,v])=>course[k]===v),"summary");
   const rules = await fingerprint(course.rules);
   const entries = await Promise.all(course.keys.map(async (key,i)=>{
     const member = catalog.members[key];
-    assert(allowed(member,key),"HOLD");
+    assert(allowed(member,key,resolved),"HOLD");
+    if (resolved.mode === "signed") {
+      const expectedAudit = await fingerprint([member.audit.checkerVersion,
+        member.audit.localHashes.body,member.audit.localHashes.figures]);
+      assert(member.audit.auditInputHash === expectedAudit,"HOLD");
+    }
     const {binding,versions:parts} = member;
     const {meta,object} = binding;
     const slot = course.rules.slots[i];
-    const source = provenance(meta,course.rules,slot,course.mode);
+    const source = provenance(meta,course.rules,slot,course.mode,resolved);
     assert(binding.rules === rules && binding.slot === slot.number &&
       await fingerprint(binding) === key,"stale");
     const q = await load(object);
@@ -115,7 +226,8 @@ export async function prepare(catalog,course,hash,load) {
         p.choices.every(c=>text(c.id)) && new Set(p.choices.map(c=>c.id)).size===5),"question");
     const computed = await versions(q,course.rules);
     assert(components.every(k=>parts[k]===computed[k]),"component");
-    return {binding,versions:parts,source,id:meta.id,family:meta.family,order:q.parts.map(p=>p.choices.map(c=>c.id))};
+    return {binding,versions:parts,source,id:meta.id,family:meta.family,order:q.parts.map(p=>p.choices.map(c=>c.id)),
+      ...(resolved.mode === "signed" ? {audit:member.audit} : {})};
   }));
   for (const field of ["id","family"])
     assert(new Set(entries.map(e=>e[field])).size===entries.length,"duplicate");
