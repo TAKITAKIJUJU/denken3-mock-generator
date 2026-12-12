@@ -1,10 +1,10 @@
 # 電験三種総合学習システム v4 工程1 進捗台帳
 
-- **現在の工程状態**: **未完了（Checkpoint 2：D1 `0001 -> 0002` 非破壊移行・3科目台帳/契約・隔離ガード検証完了、Step 3 独立署名・`Registry` 接続が未完了）**
+- **現在の工程状態**: **完了（隔離受入試験・全回帰合格、独立監査待ち）**。工程2は未着手・本番未デプロイ・main未マージ。
 - **作業ブランチ**: `job/v4-phase1-antigravity`
 - **起点ブランチ**: `job/source-catalog` (`10c636d99f103b279ff3ae2952194391ce7fbeb2`)
 - **引き継ぎ基準 SHA（前任 Codex `job/v4-phase1` HEAD）**: `c4e9ec2f547aa9c1bd0bcf11260bf1dc507b78b2`
-- **前チェックポイント SHA**: `cee90377187edabb7718445974ac3564fd2b2127`
+- **チェックポイント SHA**: `cee9037`（環境・仕様）→ `a36b05b`（D1移行・契約）→ `cb011ba`（署名・Registry接続、全回帰の対象コード）
 - **仕様正本**: [v4 正式要件・工程仕様](v4-requirements.md)
 
 ---
@@ -50,27 +50,39 @@
 | 項目 | 状態 | 根拠・残作業 |
 |---|---|---|
 | 1. 試験回台帳・公式規則 | **実装・検証済（合成/メモリDB）** | `tests/test_session_ledger.py`（理論・電力・法規、競合候補 `unverified`、枠外 `unmatched`、欠損年 `missing`）および `online/contracts.test.mjs`（電力/法規プロファイル契約・`provisional`/基準日欠落/配点不一致/必須枠不足拒否）合格。実原典 DB の公式照合は未実施。 |
-| 2. 由来・公開判定・独立署名 | **未完了（最重要）** | `online/contracts.mjs` は合成（`synthetic-ready` / `synthetic-pass`）まで。既存の `Registry`・`verify()` 4部品ハッシュ・`audit_key`・`DENKEN3_RELEASE_TRUST` Ed25519 分離署名・失効伝播と Schema 2 の接続を Step 3 で実装・検証予定。 |
+| 2. 由来・公開判定・独立署名 | **実装・検証済（隔離）** | `online/contracts.mjs` は合成（`synthetic-ready` / `synthetic-pass`）まで。既存の `Registry`・`verify()` 4部品ハッシュ・`audit_key`・`DENKEN3_RELEASE_TRUST` Ed25519 分離署名・失効伝播と Schema 2 の接続を Step 3 で実装・検証予定。 |
 | 3. 受験計画・再承認・固定化 | 実装済・**署名時再検証残** | `online/plans.mjs` / `online/worker.mjs` 実装済。Step 3 で署名付きカタログへの計画作成後失効・署名偽造拒否を接続予定。 |
 | 4. 露出・閲覧・採点スナップショット | **実装・移行連携検証済** | `online/migration.test.mjs` で旧 `exposures` から `question_exposures`（`prior_member`/`prior_family`）への引継および旧履歴 `snapshot=NULL` 維持を実測確認。 |
 | 5. 非同期生成との接続契約 | 実装済（D1台帳契約） | `generation_jobs` スキーマ・`stage`/`kind`/`reason`/`retry_of`/`plan_id` 定義済。 |
 | 6. D1 移行・既存資産維持・復旧 | **実装・検証済（隔離D1）** | `online/worker.mjs` `/api/recover` を `plans` 所有者にも対応（`0001` 互換維持）。`online/migration.test.mjs` で `0001 -> 0002` 非破壊移行・旧得点保持・中断再開・再送/並行不変・`quick_check` / `foreign_key_check` 合格を確認。本番 D1 実移行・実巻き戻しは対象外・未実施。 |
 | 本番隔離ガード（`ISOLATED="yes"` / `deploy.mjs`） | **実装・明示検証済** | `online/contracts.test.mjs` で `isolated: "no"` 時 Schema 2 が `503` 拒否されること、`online/deploy.mjs` が前提変数欠落で即時終了し `manifest.schema !== 1` 拒否を保持することを確認。 |
-| 最終全件回帰・ブラウザ縦断 | **未完了** | Step 3 完了後に Step 4 で `npm test --prefix online` および `pytest -q -r a` 全件（0 fail / 0 skip）を実行予定。 |
+| 最終全件回帰・ブラウザ縦断 | **完了** | 下記「最終全回帰」参照。 |
 
 ---
 
-## 5. 変更ファイル・残作業・再開操作
+## 5. 最終全回帰（対象コード `cb011baad8aae38e35551c93f366da31ff0f1505`）
 
-- **Checkpoint 1 (`cee9037`)**: `setup-phase0.sh`, `AGENTS.md`, `.gitignore`, `docs/design/v4-requirements.md`, `docs/design/v4-phase1-progress.md`
-- **Checkpoint 2**: `online/test-runtime.mjs`, `online/worker.mjs`, `online/migration.test.mjs`, `online/contracts.test.mjs`, `tests/test_session_ledger.py`, `docs/design/v4-phase1-progress.md`
-- **残作業**:
-  1. **Step 3**: `online/contracts.mjs` / `online/plans.mjs` / `online/worker.mjs` の Ed25519 SPKI 独立署名検証と `Registry` 連携、`denken3/schema2_release.py`、`tests/test_schema2_release.py`・`online/contracts.test.mjs`・`online/plans.test.mjs` 拡充。
-  2. **Step 4**: 最終全件テスト（`npm test --prefix online` & `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a`）の完走・0 fail / 0 skip 確認、本台帳の最終更新、commit/push。
-- **中断時の再開操作**:
-  ```bash
-  git checkout job/v4-phase1-antigravity
-  bash setup-phase0.sh
-  npm ci --prefix online
-  ```
+| コマンド | 実測 |
+|---|---|
+| `npm test --prefix online` | **13 passed, 0 failed, 0 skipped, 0 cancelled**（30s） |
+| `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a` | **400 passed, 0 failed, 0 skipped**（201.21s） |
+| `pytest tests/test_schema2_release.py` | 2 passed（Python↔Node 正準バイト一致、`Registry`→Ed25519署名→Miniflare(workerd+D1+R2) で B17/B18 とも 100/100、署名改ざん・信頼鍵欠落/不一致・権利未確認・法令基準日欠落・失効後の開始拒否と履歴保持） |
 
+## 6. 停滞の根本原因と修正
+
+`node --input-type=module -e "<script>"` から起動した Miniflare は `ready` 後の `getD1Database()` 等のプロキシ接続で応答せず、`SIGTERM` でも終了しなかった（`workerd` は defunct 化）。ファイルとして実行した `node --test` 側は正常。`tests/test_schema2_release.py` の `_run_node` を一時 `.mjs` ファイル実行に変更して解消した（タイムアウト延長・skip・テスト削除は不使用）。
+
+## 7. 範囲境界・未確認事項
+
+- 工程1で再利用した承認範囲: `Registry` 状態/依存失効、`verify()` 4部品ハッシュ、`audit_key`、`DENKEN3_RELEASE_TRUST`↔`env.RELEASE_TRUST` Ed25519、`rights` と `specialist` の4部品別管理。
+- 工程2以降: 非同期生成基盤の実運用、Schema 2 の本番有効化（`deploy.mjs` は `manifest.schema !== 1` を拒否のまま）。
+- 未確認: 実原典 SQLite / 非公開 R2 での被覆実走、Android 実機、本番 D1 の実移行・Time Travel 復旧。
+
+## 8. 再開・独立監査コマンド
+
+```bash
+git checkout job/v4-phase1-antigravity && bash setup-phase0.sh && npm ci --prefix online
+npm test --prefix online
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a
+```
+注意: Miniflare を使う Node スクリプトは `node -e` ではなくファイルとして実行すること。
