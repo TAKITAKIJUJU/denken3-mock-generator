@@ -281,7 +281,8 @@ function startConfirmation(value, {question = null} = {}) {
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
     element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
-    element("p", "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
+    element("p", document.querySelector('link[rel="manifest"]')
+      ? "AI生成の学習用問題です。" : "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
     button(inner, "開始する", () => {
       if (!dialog.open) return;
       dialog.close();
@@ -392,10 +393,50 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
         }
       });
     }
+    if (!offline && before !== undefined) historyRecovery();
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
   } catch {
     showMessage("受験一覧を取得できません。受験入口を開き直してください。");
   }
+}
+
+function historyRecovery() {
+  const actions = element("div", undefined, app);
+  actions.className = "actions";
+  button(actions, "履歴の復旧コード", () => createDialog("履歴の復旧コード", "sheet", (inner) => {
+    element("p", "ブラウザーのデータを消す前にコードを安全な場所へ控えてください。コードを知っている人は答案と履歴を開けます。", inner);
+    const code = element("input", undefined, inner);
+    code.readOnly = true;
+    code.setAttribute("aria-label", "復旧コード");
+    const copy = button(inner, "コードをコピー", async () => {
+      code.select();
+      try { await navigator.clipboard.writeText(code.value); copy.textContent = "コピー済み"; }
+      catch { code.focus(); }
+    });
+    copy.disabled = true;
+    api("recovery-code", {}).then(data => {code.value = data.code; copy.disabled = false;})
+      .catch(() => element("p", "コードを取得できません。", inner));
+  }));
+  button(actions, "復旧コードから履歴を開く", () => createDialog("履歴を復旧する", "sheet", (inner, dialog) => {
+    element("p", "控えたコードの履歴に切り替えます。このブラウザーの現在の履歴に戻るには、先に現在のコードを控えてください。", inner);
+    const input = element("input", undefined, inner);
+    input.type = "password";
+    input.autocomplete = "off";
+    input.setAttribute("aria-label", "控えた復旧コード");
+    const status = element("p", "", inner);
+    status.setAttribute("role", "status");
+    const restore = button(inner, "履歴を開く", async () => {
+      restore.disabled = true;
+      try {
+        await api("recover", {code: input.value.trim()});
+        dialog.close();
+        await home();
+      } catch {
+        status.textContent = "履歴を開けません。コードと通信状態を確認してください。";
+        restore.disabled = false;
+      }
+    }, true);
+  }));
 }
 
 function assemblyPanel(parent, subjects) {

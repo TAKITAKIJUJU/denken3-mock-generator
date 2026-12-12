@@ -11,7 +11,7 @@ const server = createServer(async (req,res) => {
     for await (const chunk of req) chunks.push(chunk);
     const doc = req.method === "POST" ? JSON.parse(Buffer.concat(chunks)) : undefined;
     const response = await r.request(req.url,doc,{origin:req.headers.origin,
-      ...(req.headers["fixture-owner"] === "true" ? {} : {jwt:""})});
+      cookie:req.headers.cookie});
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500).end(); }

@@ -1,4 +1,4 @@
-import {owner} from "./auth.mjs";
+import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
 const hex = b => Array.from(new Uint8Array(b), n => n.toString(16).padStart(2, "0")).join("");
 const hash = /^[0-9a-f]{64}$/;
@@ -112,7 +112,7 @@ function edited(doc, current, view) {
 }
 
 const headers = {"Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff",
-  "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY"};
+  "Referrer-Policy":"no-referrer", "X-Frame-Options":"DENY", "X-Robots-Tag":"noindex, nofollow, noarchive"};
 
 const reply = (status,data) => Response.json(data,{status,headers});
 
@@ -134,68 +134,96 @@ async function body(request) {
   return doc;
 }
 
-async function start(db, catalog, input) {
+async function start(db, catalog, input, owner) {
   const {request:nonce,...intent} = input;
   if (typeof nonce !== "string" || !/^[\w-]{16,100}$/.test(nonce)) throw new RangeError();
   const intentJSON = JSON.stringify(Object.fromEntries(Object.entries(intent).sort()));
   for (let attempt=0; attempt<3; attempt++) {
-    const seen = (await db.prepare("SELECT member,family FROM exposures").all()).results;
-    const existing = await db.prepare("SELECT * FROM attempts WHERE nonce=?").bind(nonce).first();
+    const existing = await db.prepare("SELECT * FROM attempts WHERE owner=? AND nonce=?").bind(owner,nonce).first();
     if (existing) {
       if (existing.intent !== intentJSON) throw new RangeError();
       return existing;
     }
+    const seen = (await db.prepare("SELECT member,family FROM exposures WHERE owner=?").bind(owner).all()).results;
     const plan = choose(catalog,intent,seen);
     if (!plan.keys.length) return null;
     plan.objects = plan.keys.map(k => catalog.members[k].object);
     const id = crypto.randomUUID(), now = nowSeconds();
     const entries = plan.keys.map(k => catalog.members[k]);
     const saved = await db.batch([
-      db.prepare("INSERT OR IGNORE INTO attempts(id,nonce,intent,plan,label,started,deadline) SELECT ?,?,?,?,?,?,? WHERE (SELECT count(*) FROM exposures)=?")
-        .bind(id,nonce,intentJSON,JSON.stringify(plan),plan.label,now,now+plan.seconds,seen.length),
-      db.prepare("INSERT OR IGNORE INTO exposures SELECT json_extract(value,'$.id'),json_extract(value,'$.family') FROM json_each(?) WHERE EXISTS(SELECT 1 FROM attempts WHERE id=?)")
-        .bind(JSON.stringify(entries),id),
+      db.prepare("INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline) SELECT ?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM exposures WHERE owner=?)=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24")
+        .bind(id,owner,nonce,intentJSON,JSON.stringify(plan),plan.label,now,now+plan.seconds,owner,seen.length,owner,now-3600),
+      db.prepare("INSERT OR IGNORE INTO exposures SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.family') FROM json_each(?) WHERE EXISTS(SELECT 1 FROM attempts WHERE id=?)")
+        .bind(owner,JSON.stringify(entries),id),
     ]);
-    if (saved[0].meta.changes) return db.prepare("SELECT * FROM attempts WHERE id=?").bind(id).first();
+    if (saved[0].meta.changes) return db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(id,owner).first();
   }
   throw new RangeError();
 }
 
+const reads = ["/api/courses","/api/history"];
+const writes = ["/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
+
 async function api(request, env, path) {
+  const read = request.method === "GET" && reads.includes(path);
+  const write = request.method === "POST" && writes.includes(path);
+  if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
+  if ((write && request.headers.get("origin") !== "https://" + env.HOST)
+      || request.headers.get("sec-fetch-site") === "cross-site")
+    return reply(403,{error:"この接続元からの操作はできません。"});
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const {success} = await env.API_LIMIT.limit({key:ip});
+  if (!success || (["/api/start","/api/recover"].includes(path) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
+  const doc = write ? await body(request) : null;
+  const existing = browserCode(request);
+  const code = existing || (read ? newCode() : null);
   const db = env.DB.withSession("first-primary");
+  if (path === "/api/recover") {
+    if (Object.keys(doc).length !== 1 || typeof doc.code !== "string" || !codeFormat.test(doc.code))
+      throw new RangeError();
+    const hash = await ownerHash(doc.code);
+    if (!await db.prepare("SELECT 1 FROM attempts WHERE owner=? LIMIT 1").bind(hash).first())
+      return reply(404,{error:"復旧コードに対応する履歴が見つかりません。"});
+    const response = reply(200,{restored:true});
+    response.headers.set("Set-Cookie",cookie(doc.code));
+    return response;
+  }
+  if (!code) return reply(409,{error:"受験入口を開き直してください。"});
+  if (path === "/api/recovery-code") {
+    if (Object.keys(doc).length) throw new RangeError();
+    return reply(200,{code});
+  }
+  const owner = await ownerHash(code);
   const catalog = await object(env,env.CATALOG);
   if (catalog.schema !== 1) throw new Error("unsupported bank");
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
-    if (cursor !== null && (!/^[1-9]\d*$/.test(cursor) || !Number.isSafeInteger(Number(cursor))))
+    if (cursor !== null && !/^[\w-]{1,36}$/.test(cursor))
       throw new RangeError();
-    const columns = "rowid AS position,id,label,started,result,plan";
+    const columns = "id,label,started,result,plan";
     const recent = cursor === null
-      ? db.prepare(`SELECT ${columns} FROM attempts ORDER BY rowid DESC LIMIT 101`)
-      : db.prepare(`SELECT ${columns} FROM attempts WHERE rowid<? ORDER BY rowid DESC LIMIT 101`).bind(Number(cursor));
+      ? db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? ORDER BY rowid DESC LIMIT 101`).bind(owner)
+      : db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND rowid<(SELECT rowid FROM attempts WHERE owner=? AND id=?) ORDER BY rowid DESC LIMIT 101`).bind(owner,owner,cursor);
     const rows = (await recent.all()).results;
     const page = rows.slice(0,100);
     const history = page.map(r => ({...pick(r,["id","label","started"]),result:JSON.parse(r.result),
       available:permitted(catalog,JSON.parse(r.plan))}));
-    const packet = {history,before:rows.length>page.length ? page.at(-1).position : null};
+    const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    return reply(200,{...packet,courses:catalog.courses.map(c => pick(c,exposed)),
+    const response = reply(200,{...packet,courses:catalog.courses.map(c => pick(c,exposed)),
       assembly:Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
+    if (!existing) response.headers.set("Set-Cookie",cookie(code));
+    return response;
   }
-  if (request.method !== "POST" || !["/api/start","/api/session","/api/save","/api/submit"].includes(path))
-    return reply(404,{error:"対象の操作が見つかりません。"});
-  if (request.headers.get("origin") !== "https://" + env.HOST || request.headers.get("sec-fetch-site") === "cross-site")
-    return reply(403,{error:"この接続元からの操作はできません。"});
-  const doc = await body(request);
   let row;
   if (path === "/api/start") {
-    row = await start(db,catalog,doc);
+    row = await start(db,catalog,doc,owner);
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
       throw new RangeError();
-    row = await db.prepare("SELECT * FROM attempts WHERE id=?").bind(doc.id).first();
-    if (!row) throw new RangeError();
+    row = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(doc.id,owner).first();
+    if (!row) return reply(404,{error:"指定された受験が見つかりません。"});
   }
   const plan = JSON.parse(row.plan);
   if (!permitted(catalog,plan)) return reply(409,{error:"この受験の教材は現在利用できません。"});
@@ -204,14 +232,17 @@ async function api(request, env, path) {
   const now = nowSeconds();
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;
   let result = JSON.parse(row.result);
-  if (change) edited(doc,row,view);
-  if (!result && (change || now >= row.deadline)) {
+  const same = change && selected === doc.selected && JSON.stringify(answers) === JSON.stringify(doc.answers)
+    && JSON.stringify(flags) === JSON.stringify(doc.flags);
+  const replay = same && (doc.write_version === row.version - 1) && (path === "/api/save" || result !== null);
+  if (change && !replay) edited(doc,row,view);
+  if (!result && (now >= row.deadline || (!replay && (path === "/api/submit" || (change && !same))))) {
     if (change && now < row.deadline) ({answers,flags,selected} = doc);
     if (path === "/api/submit" && now < row.deadline && selected === null && view.questions.some(q => q.optional))
       throw new RangeError();
     if (now >= row.deadline || path === "/api/submit") result = grade(view,keys,answers,selected);
-    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,version=version+1 WHERE id=? AND version=? AND result IS NULL")
-      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),row.id,row.version).run();
+    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL")
+      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),row.id,owner,row.version).run();
     if (!write.meta.changes) throw new RangeError();
     row.version++;
   }
@@ -222,15 +253,14 @@ async function api(request, env, path) {
   return reply(200,response);
 }
 
-export function handler(page, csp, getKeys = async url => {
-  const res = await fetch(url,{cf:{cacheEverything:true,cacheTtl:60},redirect:"error"});
-  if (!res.ok) throw new Error("Access verification unavailable");
-  return (await res.json()).keys;
-}) {
+export function handler(page, csp) {
   return {async fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== "https://" + env.HOST) return reply(404,{error:"対象外の接続先です。"});
-    if (!await owner(request,env,getKeys)) return reply(401,{error:"本人認証が必要です。"});
+    if (request.method === "GET" && url.pathname === "/robots.txt")
+      return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain; charset=utf-8"}});
+    if (request.method === "GET" && url.pathname === "/manifest.webmanifest")
+      return reply(200,{name:"電験三種 CBT",short_name:"電験 CBT",start_url:"/",display:"standalone",scope:"/"});
     if (request.method === "GET" && url.pathname === "/") {
       return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",
         "Content-Security-Policy":csp + "; frame-ancestors 'none'"}});

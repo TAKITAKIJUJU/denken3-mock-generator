@@ -1,6 +1,7 @@
 CREATE TABLE attempts (
   id TEXT PRIMARY KEY,
-  nonce TEXT UNIQUE NOT NULL,
+  owner TEXT NOT NULL,
+  nonce TEXT NOT NULL,
   intent TEXT NOT NULL,
   plan TEXT NOT NULL,
   label TEXT NOT NULL,
@@ -10,10 +11,14 @@ CREATE TABLE attempts (
   answers TEXT NOT NULL DEFAULT '{}',
   flags TEXT NOT NULL DEFAULT '[]',
   version INTEGER NOT NULL DEFAULT 0,
-  result TEXT
+  result TEXT,
+  UNIQUE(owner, nonce)
 ) STRICT;
-CREATE INDEX attempts_recent ON attempts(started DESC);
+CREATE INDEX attempts_by_owner ON attempts(owner);
+CREATE INDEX attempts_recent_by_owner ON attempts(owner,started);
 CREATE TABLE exposures (
-  member TEXT PRIMARY KEY,
-  family TEXT NOT NULL
+  owner TEXT NOT NULL,
+  member TEXT NOT NULL,
+  family TEXT NOT NULL,
+  PRIMARY KEY(owner,member)
 ) STRICT;

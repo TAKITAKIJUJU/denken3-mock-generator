@@ -3,7 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="{{ policy }}">
-<title>電験三種 個人練習</title>
+{% if public_online %}<link rel="manifest" href="/manifest.webmanifest">{% endif %}
+<title>電験三種 {% if public_online %}CBT{% else %}個人練習{% endif %}</title>
 <style>
 :root {
   color-scheme: light; font: 100%/1.65 system-ui, sans-serif;
@@ -151,8 +152,8 @@ dialog[open] { display: flex; flex-direction: column }
 </style>
 <main>
 <header class="site-head">
-<h1>電験三種 個人練習</h1>
-<p class="notice">本人専用のAI生成問題です。正式承認前の学習用です。</p>
+<h1>電験三種 {% if public_online %}CBT{% else %}個人練習{% endif %}</h1>
+<p class="notice">{% if public_online %}AI生成の学習用問題です。正式承認前の教材を含みます。{% else %}本人専用のAI生成問題です。正式承認前の学習用です。{% endif %}</p>
 {% if offline %}<p class="notice"><small>答案と履歴はブラウザーに保存します。別ファイルや別アプリでは保存領域が異なる場合があります。HTMLのソースには採点データが含まれます。</small></p>{% endif %}
 </header>
 <p id="message" class="message" role="status" aria-live="polite"></p>

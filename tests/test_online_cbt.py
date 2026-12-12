@@ -20,7 +20,7 @@ SITE = "https://cbt.tshr-admin.com"
 def test_online_cbt_mobile(width, tmp_path):
     if not shutil.which("node") or not (ROOT / "online/node_modules/miniflare").is_dir():
         pytest.skip("install the locked online test dependencies with npm ci --prefix online")
-    html, policy = _page()
+    html, policy = _page(public_online=True)
     (tmp_path / "index.html").write_bytes(html)
     (tmp_path / "csp.txt").write_text(policy)
     proc = subprocess.Popen(
@@ -32,8 +32,7 @@ def test_online_cbt_mobile(width, tmp_path):
 
         def proxy(route):
             request = route.request
-            headers = dict(request.headers)
-            headers["fixture-owner"] = "true"
+            headers = request.all_headers()
             target = f"http://127.0.0.1:{port}" + request.url[len(SITE):]
             try:
                 result = urlopen(Request(target, data=request.post_data_buffer, headers=headers,
@@ -46,8 +45,8 @@ def test_online_cbt_mobile(width, tmp_path):
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path=shutil.which("chromium"))
 
-            def new_page():
-                context = browser.new_context(viewport={"width":width,"height":844}, is_mobile=True, has_touch=True)
+            def new_page(storage=None):
+                context = browser.new_context(viewport={"width":width,"height":844}, is_mobile=True, has_touch=True, storage_state=storage)
                 context.route(SITE + "/**", proxy)
                 page = context.new_page()
                 page.goto(SITE)
@@ -63,9 +62,20 @@ def test_online_cbt_mobile(width, tmp_path):
             expect(page.locator(".review-details")).to_have_count(0)
             page.locator('input[value="3"]').first.check()
             expect(page.locator("#save-status")).to_have_text("保存済")
+            press(page,"メニュー")
+            press(page,"保存して中断")
+            press(page,"保存して一覧へ")
+            press(page,"履歴の復旧コード")
+            field = page.get_by_label("復旧コード",exact=True)
+            expect(field).not_to_have_value("")
+            code = field.input_value()
             context.close()
 
             context, page = new_page()
+            expect(page.get_by_role("button",name="再開",exact=True)).to_have_count(0)
+            press(page,"復旧コードから履歴を開く")
+            page.get_by_label("控えた復旧コード").fill(code)
+            press(page,"履歴を開く")
             press(page,"再開")
             expect(page.locator("input:checked")).to_have_count(1)
             press(page,"次へ")

@@ -26,13 +26,15 @@ from .practice_state import PracticeJournal
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 
-def _page(offline=None):
+def _page(offline=None, *, public_online=False):
     script = (ASSET / "personal-practice.js").read_text()
     inline_hash = b64encode(sha256(script.encode()).digest()).decode()
     # The JSON data block is inert. Only the application script is executable.
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
               "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
-    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), offline=offline, policy=policy)
+    if public_online:
+        policy += "; manifest-src 'self'"
+    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), offline=offline, policy=policy, public_online=public_online)
     return body.encode(), policy
 
 

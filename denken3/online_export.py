@@ -44,7 +44,7 @@ def export(bank, out, edition=None):
         "drills": {s: {"label": LABELS[s], "keys": sorted(pool)} for s, pool in bank.drills.items() if pool},
         "enemies": sorted(sorted(pair) for pair in bank.enemies),
     }))
-    html, policy = _page()
+    html, policy = _page(public_online=True)
     write_atomic(out / "index.html", html)
     write_atomic(out / "csp.txt", policy.encode())
     write_atomic(out / "catalog.sha256", (catalog + "\n").encode())
