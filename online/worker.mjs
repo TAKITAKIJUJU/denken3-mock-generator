@@ -1,3 +1,5 @@
+import {permitted} from "./contracts.mjs";
+import {createPlan,startPlan,viewed,snapshot} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
 const hex = b => Array.from(new Uint8Array(b), n => n.toString(16).padStart(2, "0")).join("");
@@ -23,7 +25,7 @@ async function object(env, key) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-const permitted = (catalog, plan) => plan.keys.every(key => Object.hasOwn(catalog.members,key));
+
 
 function choose(catalog, intent, seen) {
   if (Number.isInteger(intent.index) && Object.keys(intent).length === 1) {
@@ -162,7 +164,7 @@ async function start(db, catalog, input, owner) {
 }
 
 const reads = ["/api/courses","/api/history"];
-const writes = ["/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
+const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
 async function api(request, env, path) {
   const read = request.method === "GET" && reads.includes(path);
@@ -173,7 +175,7 @@ async function api(request, env, path) {
     return reply(403,{error:"この接続元からの操作はできません。"});
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const {success} = await env.API_LIMIT.limit({key:ip});
-  if (!success || (["/api/start","/api/recover"].includes(path) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
+  if (!success || (["/api/plans","/api/start","/api/recover"].includes(path) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
   const doc = write ? await body(request) : null;
   const existing = browserCode(request);
   const code = existing || (read ? newCode() : null);
@@ -195,7 +197,12 @@ async function api(request, env, path) {
   }
   const owner = await ownerHash(code);
   const catalog = await object(env,env.CATALOG);
-  if (catalog.schema !== 1) throw new Error("unsupported bank");
+  const versioned = catalog.schema === 2;
+  if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
+  if (path === "/api/plans") {
+    if (!versioned) throw new RangeError();
+    return reply(200,await createPlan(db,catalog,env.CATALOG,owner,doc,k=>object(env,k)));
+  }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
     if (cursor !== null && !/^[\w-]{1,36}$/.test(cursor))
@@ -210,14 +217,14 @@ async function api(request, env, path) {
       available:permitted(catalog,JSON.parse(r.plan))}));
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const response = reply(200,{...packet,courses:catalog.courses.map(c => pick(c,exposed)),
+    const response = reply(200,{...packet,courses:catalog.courses.map(c => ({...pick(c,exposed),versioned})),
       assembly:Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
   let row;
   if (path === "/api/start") {
-    row = await start(db,catalog,doc,owner);
+    row = versioned ? await startPlan(db,catalog,owner,doc) : await start(db,catalog,doc,owner);
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
@@ -227,6 +234,10 @@ async function api(request, env, path) {
   }
   const plan = JSON.parse(row.plan);
   if (!permitted(catalog,plan)) return reply(409,{error:"この受験の教材は現在利用できません。"});
+  if (path === "/api/viewed") {
+    await viewed(db,row,doc,nowSeconds());
+    return reply(200,{received:true});
+  }
   const {view,keys} = projection(plan,await questions(env,plan));
   const change = path === "/api/save" || path === "/api/submit";
   const now = nowSeconds();
@@ -241,12 +252,20 @@ async function api(request, env, path) {
     if (path === "/api/submit" && now < row.deadline && selected === null && view.questions.some(q => q.optional))
       throw new RangeError();
     if (now >= row.deadline || path === "/api/submit") result = grade(view,keys,answers,selected);
-    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL")
-      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),row.id,owner,row.version).run();
-    if (!write.meta.changes) throw new RangeError();
+    const metrics = result && row.plan_id ?
+      await snapshot(db,row,plan,view,keys,answers,selected,result,now) : null;
+    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,snapshot=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL")
+      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),metrics,row.id,owner,row.version).run();
+    if (!write.meta.changes) {
+      const winner = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(row.id,owner).first();
+      if (!winner || winner.version!==row.version+1 || winner.answers!==JSON.stringify(answers) ||
+          winner.flags!==JSON.stringify(flags) || winner.selected!==selected ||
+          winner.result!==JSON.stringify(result) && !(winner.result===null && result===null))
+        throw new RangeError();
+    }
     row.version++;
   }
-  const response = {id:row.id,view,answers,flags,selected,result,write_version:row.version,
+  const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
   if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
     [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));

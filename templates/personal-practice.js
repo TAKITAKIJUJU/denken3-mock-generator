@@ -514,8 +514,13 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
           .map(byte => byte.toString(16).padStart(2, "0")).join("");
         startRequest = {intent, nonce};
       }
+      let intentBody = selection;
+      if (courseList[selection.index]?.versioned) {
+        startRequest.plan ??= await api("plans", {...selection, request:startRequest.nonce});
+        intentBody = {planId:startRequest.plan.planId};
+      }
       const requestStarted = Date.now();
-      state = await api("start", {...selection, request: startRequest.nonce});
+      state = await api("start", {...intentBody, request: startRequest.nonce});
       startRequest = null;
       if (state.state === "insufficient") {
         showMessage("希望条件に合う問題が不足しています。既見の問題を追加せず、今回は開始しません。");
@@ -1006,6 +1011,13 @@ function renderQuestion() {
   if (!current || viewMode === "result") return;
   examContent.replaceChildren();
   const q = current.view.questions[questionIndex];
+  if (current.versioned && !current.result) {
+    const attempt = current, position = questionIndex + 1;
+    requestAnimationFrame(() => {
+      if (current === attempt && questionIndex + 1 === position && !document.hidden)
+        api("viewed", {id:attempt.id, position}).catch(() => {}); // Missing acknowledgement stays unknown.
+    });
+  }
   const article = element("article", undefined, examContent);
   article.className = "practice-question";
   const title = element("div", undefined, article);

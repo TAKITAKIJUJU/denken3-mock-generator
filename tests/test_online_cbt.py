@@ -18,13 +18,22 @@ SITE = "https://cbt.tshr-admin.com"
 
 @pytest.mark.parametrize("width", [320, 412])
 def test_online_cbt_mobile(width, tmp_path):
+    exercise_mobile(width, tmp_path)
+
+
+@pytest.mark.parametrize("width,selection", [(320, 17), (390, 18), (412, 17)])
+def test_phase1_mobile(width, selection, tmp_path):
+    exercise_mobile(width, tmp_path, selection)
+
+
+def exercise_mobile(width, tmp_path, selection=None):
     if not shutil.which("node") or not (ROOT / "online/node_modules/miniflare").is_dir():
         pytest.skip("install the locked online test dependencies with npm ci --prefix online")
     html, policy = _page(public_online=True)
     (tmp_path / "index.html").write_bytes(html)
     (tmp_path / "csp.txt").write_text(policy)
     proc = subprocess.Popen(
-        ["node", "online/mobile-fixture.mjs", str(tmp_path)], cwd=ROOT,
+        ["node", "online/mobile-fixture.mjs", str(tmp_path), "phase1" if selection else "legacy"], cwd=ROOT,
         stdout=subprocess.PIPE, text=True,
     )
     try:
@@ -56,6 +65,41 @@ def test_online_cbt_mobile(width, tmp_path):
                 page.get_by_role("button", name=name, exact=True).click()
 
             context, page = new_page()
+            if selection:
+                page.set_default_timeout(8000)
+                with page.expect_response("**/api/plans") as plan, page.expect_response("**/api/viewed") as seen:
+                    press(page, "理論 合成模試 開始")
+                    press(page, "開始する")
+                assert plan.value.ok and seen.value.ok
+                assert plan.value.json()["graded"] == 20
+                for n in range(1, selection + 1):
+                    expect(page.locator("#question-heading")).to_have_text(f"問{n}")
+                    if n == selection:
+                        press(page, "このB問題を選ぶ")
+                    if n <= 16 or n == selection:
+                        for j in range(1 if n <= 14 else 2):
+                            value = (n - 1 + j) % 5 + 1
+                            page.locator(f'input[name="{n}.{j+1}"][value="{value}"]').check()
+                            expect(page.locator("#save-status")).to_have_text("保存済")
+                    if n == 1:
+                        press(page, "メニュー")
+                        press(page, "保存して中断")
+                        press(page, "保存して一覧へ")
+                        page.reload()
+                        press(page, "再開")
+                        expect(page.locator("input:checked")).to_have_count(1)
+                    if n != selection:
+                        press(page, "次へ")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                press(page, "問題一覧")
+                press(page, "終了確認へ")
+                press(page, "提出して採点")
+                expect(page.locator(".result-score")).to_have_text("100 / 100点")
+                press(page, "問題別に復習")
+                expect(page.locator(".review-details").first).to_be_visible()
+                context.close()
+                browser.close()
+                return
             press(page, "理論 合成CBT 開始")
             press(page, "開始する")
             expect(page.locator("#question-heading")).to_have_text("問1")

@@ -1,3 +1,5 @@
+import {writeCatalog} from "./synthetic.mjs";
+import {paper} from "./phase1-fixture.mjs";
 import {Miniflare} from "miniflare";
 import {readFile,readdir,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -7,10 +9,11 @@ import {emptyCatalog,fixture} from "./synthetic.mjs";
 const url = new URL("./",import.meta.url);
 const read = path => readFile(new URL(path,url),"utf8");
 const host = "cbt.tshr-admin.com";
-export async function runtime(html = "", csp = "") {
+export async function runtime(html = "", csp = "", phase1 = false) {
   const root = await mkdtemp(join(tmpdir(),"denken3-online-"));
   const path = join(root,"bank");
-  const digest = await fixture(path);
+  const bank = phase1 && await paper(path);
+  const digest = phase1 ? await writeCatalog(path,bank) : await fixture(path);
   const nextPath = join(root,"next");
   const next = await fixture(nextPath,"two");
   const revokedPath = join(root,"revoked");
@@ -22,9 +25,9 @@ export async function runtime(html = "", csp = "") {
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {handler} from "./worker.mjs";
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
-    bindings:{HOST:host,CATALOG:catalog},
+    bindings:{ISOLATED:"yes",HOST:host,CATALOG:catalog},
     ratelimits:{API_LIMIT:{simple:{limit:120,period:60},namespace_id:"2906130145"},
       START_LIMIT:{simple:{limit:12,period:60},namespace_id:"2906130146"}},
     d1Databases:{DB:"personal"},d1Persist:join(root,"d1"),
@@ -32,12 +35,24 @@ export async function runtime(html = "", csp = "") {
   });
   let mf = new Miniflare(options(digest));
   const db = await mf.getD1Database("DB");
-  for (const sql of (await read("migrations/0001_attempts.sql")).split(";").map(s=>s.trim()).filter(Boolean))
+  for (const file of (await readdir(join(url.pathname,"migrations"))).sort())
+    for (const sql of (await read("migrations/"+file)).split(";").map(s=>s.trim()).filter(Boolean))
     await db.prepare(sql).run();
   const bucket = await mf.getR2Bucket("BANK");
   for (const dir of [path,nextPath,revokedPath,emptyPath]) for (const key of await readdir(join(dir,"objects")))
     await bucket.put("cbt/v1/"+key,await readFile(join(dir,"objects",key)));
   return {
+    bank,
+    db:()=>mf.getD1Database("DB"),
+    async replace(data) {
+      const key = await writeCatalog(path,data);
+      const storage = await mf.getR2Bucket("BANK");
+      for (const file of await readdir(join(path,"objects")))
+        await storage.put("cbt/v1/"+file,await readFile(join(path,"objects",file)));
+      await mf.dispose();
+      mf = new Miniflare(options(key));
+    },
+    paper:(revision,mode)=>paper(path,revision,mode),
     async request(path, payload, {cookie, hostname = host, origin = "https://"+host} = {}) {
       const headers = cookie ? {Cookie:cookie} : {};
       if (payload !== undefined) Object.assign(headers,{"Content-Type":"application/json",origin});

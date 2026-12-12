@@ -58,6 +58,7 @@ if (!/^[0-9a-f]{64}$/.test(catalog)) throw new Error("Invalid catalog hash.");
 if (mode === "promote" && catalog !== CBT_PUBLIC_CATALOG_SHA256)
   throw new Error("Public distribution approval must name this exact catalog hash.");
 const manifest = JSON.parse(await readFile(join(dir,"objects",catalog),"utf8"));
+if (manifest.schema !== 1) throw new Error("Isolated editions cannot be deployed.");
 if (connected && mode === "synthetic") {
   const settings = await api(account+"/workers/scripts/"+name+"/settings");
   if (settings.bindings?.find(b=>b.name==="CATALOG")?.text !== catalog)
@@ -86,6 +87,12 @@ else {
   if (!columns[0].results.some(c=>c.name==="owner")) throw new Error("Database has an incompatible schema.");
 }
 
+const schema = await api(query,{method:"POST",body:{sql:"PRAGMA table_info(attempts)"}});
+if (!schema[0].results.some(c=>c.name==="plan_id"))
+  await api(query,{method:"POST",body:{sql:await read("migrations/0002_plans.sql")}});
+const upgraded = await api(query,{method:"POST",body:{sql:"SELECT a.snapshot FROM attempts a JOIN plans p ON a.plan_id=p.id JOIN generation_jobs j ON j.plan_id=p.id JOIN question_exposures e ON e.attempt=a.id LIMIT 0"}});
+if (!upgraded[0].success) throw new Error("Incomplete plan migration.");
+
 const scripts = account+"/workers/scripts/"+name;
 const form = new FormData();
 const plain = {HOST:host,CATALOG:catalog};
@@ -98,7 +105,7 @@ const bindings = [
 ];
 form.append("metadata",new Blob([JSON.stringify({main_module:"entry.mjs",
   compatibility_date:"2026-07-30",bindings,observability:{enabled:false}})],{type:"application/json"}));
-for (const file of ["browser-owner.mjs","worker.mjs"])
+for (const file of ["browser-owner.mjs","contracts.mjs","plans.mjs","worker.mjs"])
   form.append(file,new Blob([await read(file)],{type:"application/javascript+module"}),file);
 form.append("entry.mjs",new Blob([`import {handler} from "./worker.mjs";
 export default handler(${JSON.stringify(page)},${JSON.stringify(csp)});`],{type:"application/javascript+module"}),"entry.mjs");
