@@ -97,3 +97,24 @@ test("Workerd: burst guard and cross-origin recovery reject without an account",
     await r.dispose();
   }
 });
+
+test("Workerd: an empty catalog is usable and old material remains unavailable", async () => {
+  const r = await runtime("portal");
+  try {
+    const first = await r.request("/api/courses");
+    const cookie = first.headers.get("set-cookie").split(";")[0];
+    const attempt = await r.request("/api/start",{index:0,request:"empty-catalog-test-001"},{cookie});
+    const {id} = await attempt.json();
+    assert.equal(attempt.status,200);
+    await r.clearCatalog();
+    const listing = await r.request("/api/courses",undefined,{cookie});
+    const view = await listing.json();
+    assert.deepEqual(view.courses,[]);
+    assert.deepEqual(view.assembly,{});
+    assert.equal(view.history[0].available,false);
+    assert.equal((await r.request("/api/session",{id},{cookie})).status,409);
+    assert.equal((await r.request("/api/start",{index:0,request:"empty-catalog-test-002"},{cookie})).status,409);
+  } finally {
+    await r.dispose();
+  }
+});

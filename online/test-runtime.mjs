@@ -2,7 +2,7 @@ import {Miniflare} from "miniflare";
 import {readFile,readdir,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
-import {fixture} from "./synthetic.mjs";
+import {emptyCatalog,fixture} from "./synthetic.mjs";
 
 const url = new URL("./",import.meta.url);
 const read = path => readFile(new URL(path,url),"utf8");
@@ -15,6 +15,8 @@ export async function runtime(html = "", csp = "") {
   const next = await fixture(nextPath,"two");
   const revokedPath = join(root,"revoked");
   const revoked = await fixture(revokedPath,"revoked");
+  const emptyPath = join(root,"empty");
+  const empty = await emptyCatalog(emptyPath);
   const options = catalog => ({
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
@@ -33,7 +35,7 @@ export async function runtime(html = "", csp = "") {
   for (const sql of (await read("migrations/0001_attempts.sql")).split(";").map(s=>s.trim()).filter(Boolean))
     await db.prepare(sql).run();
   const bucket = await mf.getR2Bucket("BANK");
-  for (const dir of [path,nextPath,revokedPath]) for (const key of await readdir(join(dir,"objects")))
+  for (const dir of [path,nextPath,revokedPath,emptyPath]) for (const key of await readdir(join(dir,"objects")))
     await bucket.put("cbt/v1/"+key,await readFile(join(dir,"objects",key)));
   return {
     async request(path, payload, {cookie, hostname = host, origin = "https://"+host} = {}) {
@@ -42,6 +44,7 @@ export async function runtime(html = "", csp = "") {
       return mf.dispatchFetch("https://"+hostname+path,{method:payload === undefined?"GET":"POST",
         headers,body:payload === undefined?undefined:JSON.stringify(payload)});
     },
+    async clearCatalog() { await mf.dispose(); mf = new Miniflare(options(empty)); },
     async promote(revoke = false) { await mf.dispose(); mf = new Miniflare(options(revoke ? revoked : next)); },
     async addHistory(id) {
       const storage = await mf.getD1Database("DB");

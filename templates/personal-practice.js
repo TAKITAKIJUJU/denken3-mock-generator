@@ -346,11 +346,15 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
     const listing = element("section", undefined, app);
     listing.className = "home-section panel";
     element("h2", "受験コース", listing);
+    if (!courseList.length) {
+      element("p", "現在、受験できる教材は登録されていません。", listing);
+    }
     const tabs = element("div", undefined, listing);
     tabs.className = "actions filter-row";
     tabs.setAttribute("aria-label", "科目");
     const list = element("ul", undefined, listing);
     list.className = "course-list";
+    tabs.hidden = list.hidden = !courseList.length;
     const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
     subjectTab = subjectsInList.includes(subjectTab) ? subjectTab : subjectsInList[0];
     const subjectButtons = new Map();

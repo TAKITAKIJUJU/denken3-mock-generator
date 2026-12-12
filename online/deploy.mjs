@@ -2,19 +2,19 @@
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join} from "node:path";
-import {fixture} from "./synthetic.mjs";
+import {emptyCatalog,fixture} from "./synthetic.mjs";
 
 const host = "cbt.tshr-admin.com";
 const name = "denken3-cbt";
-const database = "denken3-cbt-history";
 const bucket = "denken3-private";
 const root = new URL("./",import.meta.url);
 const read = file => readFile(new URL(file,root),"utf8");
 const [mode, dir] = process.argv.slice(2);
+const database = mode === "synthetic" ? "denken3-cbt-smoke" : "denken3-cbt-history";
 const {CF_DEPLOY_TOKEN, CF_ACCOUNT_ID, CBT_FREE_CONFIRMED, CBT_LIVE_SMOKE_VERIFIED, CBT_PUBLIC_CATALOG_SHA256} = process.env;
-if (!["synthetic","promote"].includes(mode) || !dir || !CF_DEPLOY_TOKEN
+if (!["synthetic","empty","promote"].includes(mode) || !dir || !CF_DEPLOY_TOKEN
     || !/^[0-9a-f]{32}$/.test(CF_ACCOUNT_ID || "") || CBT_FREE_CONFIRMED !== "true"
-    || (mode === "promote" && CBT_LIVE_SMOKE_VERIFIED !== "true"))
+    || (mode !== "synthetic" && CBT_LIVE_SMOKE_VERIFIED !== "true"))
   throw new Error("Missing deployment prerequisites. See the private operations guide.");
 
 const account = "/accounts/" + CF_ACCOUNT_ID;
@@ -39,7 +39,7 @@ if (!zone) throw new Error("Dedicated zone missing from selected account.");
 const domains = await api(account+"/workers/domains?hostname="+host);
 if (domains.some(d=>d.hostname===host && d.service!==name)) throw new Error("CBT hostname is occupied.");
 const connected = domains.some(d=>d.hostname===host && d.service===name);
-if (mode==="promote" && !connected) throw new Error("Validate the live synthetic deployment first.");
+if (mode!=="synthetic" && !connected) throw new Error("Validate the live synthetic deployment first.");
 const dns = await api("/zones/"+zone.id+"/dns_records?name="+host);
 if (!connected && dns.length) throw new Error("CBT DNS already exists.");
 const storage = account+"/r2/buckets/"+bucket;
@@ -52,7 +52,8 @@ if (r2dev.enabled !== false || !Array.isArray(customDomains) || customDomains.le
 const page = await readFile(join(dir,"index.html"),"utf8");
 const csp = await readFile(join(dir,"csp.txt"),"utf8");
 if (page.includes('id="offline"') || !csp.includes("connect-src 'self'")) throw new Error("Provide the keyless online shell.");
-const catalog = mode === "synthetic" ? await fixture(dir) : (await readFile(join(dir,"catalog.sha256"),"utf8")).trim();
+const catalog = mode === "synthetic" ? await fixture(dir) : mode === "empty" ? await emptyCatalog(dir)
+  : (await readFile(join(dir,"catalog.sha256"),"utf8")).trim();
 if (!/^[0-9a-f]{64}$/.test(catalog)) throw new Error("Invalid catalog hash.");
 if (mode === "promote" && catalog !== CBT_PUBLIC_CATALOG_SHA256)
   throw new Error("Public distribution approval must name this exact catalog hash.");
@@ -109,4 +110,4 @@ for (const [path,expected] of [["/",200],["/api/courses",200],["/cbt/v1/"+catalo
   if (response.status !== expected || !response.headers.get("x-robots-tag")?.includes("noindex"))
     throw new Error("Live response did not match the expected public boundary.");
 }
-console.log("Public entry and private content boundary verified. Complete the two-browser synthetic test.");
+console.log("Public entry and R2 boundary verified for " + mode + " mode.");

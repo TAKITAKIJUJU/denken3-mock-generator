@@ -1,6 +1,6 @@
 # ログインなしのオンラインCBT
 
-接続先は `https://cbt.tshr-admin.com`。Worker `denken3-cbt` とD1 `denken3-cbt-history` を専用に用意し、既存の非公開R2 `denken3-private` の `cbt/v1/` に配信対象の教材を内容ハッシュ名で保存する。Pythonは封印済みバンクからオンライン配信用データを生成する。従来の受験画面、作問・監査・承認処理、単体HTMLの生成も使える。
+接続先は `https://cbt.tshr-admin.com`。Worker `denken3-cbt` と本番履歴D1 `denken3-cbt-history` を使う。公開合成試験は別のD1 `denken3-cbt-smoke` に隔離する。既存の非公開R2 `denken3-private` の `cbt/v1/` にカタログと配信対象の教材を内容ハッシュ名で保存する。切替後も合成試験の履歴は検証専用DBに隔離される。Pythonは封印済みバンクからオンライン配信用データを生成する。従来の受験画面、作問・監査・承認処理、単体HTMLの生成も使える。
 
 ## 履歴と復旧
 
@@ -17,19 +17,25 @@
 
 ## 開通と更新
 
-1. 管理ランナーに対象専用の `CF_ACCOUNT_ID` と範囲を絞った `CF_DEPLOY_TOKEN` を保持する。必要な権限はWorkers編集、D1・R2編集、対象ゾーンのDNS読み取り。Workers Freeと既存R2の無料枠の余裕を確認したら `CBT_FREE_CONFIRMED=true` を設定する。実アカウントでは対象ゾーンが有効、専用ホスト未登録、既存R2の公開ドメインなしを確認済み。接続の請求読み取り権限は403だった。
+1. 管理ランナーに対象専用の `CF_ACCOUNT_ID` と範囲を絞った `CF_DEPLOY_TOKEN` を保持する。必要な権限はWorkers編集、D1・R2編集、対象ゾーンのDNS読み取り。Workers Freeと既存R2の無料枠の余裕を確認したら `CBT_FREE_CONFIRMED=true` を設定する。既存契約内の配備として、対象ゾーンとR2が有効であること、対象ホストへの競合登録がないことを確認する。
 2. 合成モードで専用Workerを接続し、Android Chromeで2つの独立した保存領域を使用する。片方で保存・再開・採点、もう片方で別人のIDを参照・更新できないこと、復旧コードによる再開、教材ファイルへの直アクセス拒否を確認する。
-3. 実環境の合成試験が完了したら `CBT_LIVE_SMOKE_VERIFIED=true`、公開承認記録と一致する `CBT_PUBLIC_CATALOG_SHA256` を設定して昇格する。既存のプライベート版と承認条件を維持する。
+3. 実環境の合成試験後に `CBT_LIVE_SMOKE_VERIFIED=true` で空カタログへ切り替える。D1バインディングは本番履歴用へ切り替わる。空カタログの画面と履歴一覧を確認する。現行81問・107欄は封印済みの非公開回帰資産として保管し、今回の配信対象は0問とする。将来は一般公開の承認記録と一致する `CBT_PUBLIC_CATALOG_SHA256` を指定し、承認済みの新しいカタログだけを昇格する。
 
 ```bash
-python -m denken3.online_export <sealed-bank> <private-export> --teaching <private-teaching-edition>
-node online/deploy.mjs synthetic <private-export>
-# Re-export the approved bank after running the live synthetic acceptance.
-python -m denken3.online_export <sealed-bank> <private-export> --teaching <private-teaching-edition>
-node online/deploy.mjs promote <private-export>
+python -m denken3.online_export --shell-only <release-directory>
+node online/deploy.mjs synthetic <release-directory>
+# Run live-smoke.mjs with Cloudflare Browser Run, then switch bindings.
+CBT_LIVE_SMOKE_VERIFIED=true node online/deploy.mjs empty <release-directory>
 ```
 
 ## バックアップ・切り戻し
 
 - 更新前に専用D1のTime Travelブックマークを記録する。Freeで保持されるのは7日。長期保存にはD1エクスポートを取得して暗号化保管する。一時DBで復元結果を照合する。教材の旧版R2オブジェクトは履歴保持に必要な範囲で残す。 [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) · [D1 Export](https://developers.cloudflare.com/d1/best-practices/import-export-data/)
 - 障害時は現行の失効判断を含むカタログのままWorkerコードを切り戻す。停止は専用のカスタムドメインだけで行い、R2とD1を保全する。DBの巻き戻し前は対象DBの現時点のバックアップを取り、失われる時間帯を確認する。
+
+## 初回開通記録
+
+- 専用ホストをWorkerへ接続し、HTTPSでの応答を確認した。Workerの `workers.dev` とプレビューは無効。既存のR2バケットは公開開発URL・カスタムドメインともに無効だった。
+- Cloudflare Browser RunのPlaywrightを320px・390pxのタッチ設定で実行した。同じ本番ホストから合成教材を受験し、保存、別ブラウザーへの復旧、再開、提出、採点・復習を確認した。復旧前の別ブラウザーで履歴一覧への混入、他者の受験の取得・更新・提出・削除が拒否された。
+- 空カタログと本番D1を同じWorkerの版に束ねて切り替えた。切替後に、教材・編成・履歴がいずれも0件、空状態の案内、直接教材パスの404と受験開始の409、noindex、390pxのモバイル相当表示を確認した。Time Travelのブックマーク取得も確認した。Android実機とD1の実巻き戻しは未実施。
+- 回帰テスト392件とWorkersランタイムの統合テスト3件が合格した。現行81問・107解答欄を封印済み非公開バンクから読み戻し、従来と同一のオンライン教材マニフェストハッシュになることを照合した。初回の空リリースはCloudflareのデプロイ `6c84fc8d-0b2`。

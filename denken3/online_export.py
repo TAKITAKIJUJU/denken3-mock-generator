@@ -44,20 +44,32 @@ def export(bank, out, edition=None):
         "drills": {s: {"label": LABELS[s], "keys": sorted(pool)} for s, pool in bank.drills.items() if pool},
         "enemies": sorted(sorted(pair) for pair in bank.enemies),
     }))
-    html, policy = _page(public_online=True)
-    write_atomic(out / "index.html", html)
-    write_atomic(out / "csp.txt", policy.encode())
+    write_shell(out)
     write_atomic(out / "catalog.sha256", (catalog + "\n").encode())
     return catalog
 
 
+def write_shell(out):
+    html, policy = _page(public_online=True)
+    write_atomic(out / "index.html", html)
+    write_atomic(out / "csp.txt", policy.encode())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("bank", type=Path)
+    parser.add_argument("bank", type=Path, nargs="?")
     parser.add_argument("output", type=Path)
     parser.add_argument("--teaching", type=Path)
+    parser.add_argument("--shell-only", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
+    if args.shell_only:
+        if args.bank or args.teaching:
+            parser.error("--shell-only takes only an output directory")
+        write_shell(args.output)
+        return
+    if not args.bank:
+        parser.error("a sealed bank is required unless --shell-only is set")
     bank = open_bank(args.bank, args.bank / "seal.json")
     edition = None
     if args.teaching:
