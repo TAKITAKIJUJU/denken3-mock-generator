@@ -71,7 +71,9 @@ async function api(route, payload) {
 
 function localView(session) {
   const base = offline.courses[session.index];
-  return {...base.view, questions: session.order.map((i, n) => ({...base.view.questions[i],
+  return {...base.view, label: session.label || base.label, maximum: session.maximum ?? base.view.maximum,
+    seconds: session.seconds ?? base.view.seconds, note: session.note || "",
+    questions: session.order.map((i, n) => ({...base.view.questions[i],
     number: base.shuffled ? String(n + 1) : base.view.questions[i].number}))};
 }
 
@@ -124,6 +126,7 @@ async function home() {
     } else {
       ({courses, history} = await api("courses"));
     }
+    if (offline?.assembly) assemblyPanel(app, offline.assembly.subjects);
     for (const [index, course] of courses.entries()) {
       const card = element("section", undefined, app);
       element("h2", course.label, card);
@@ -143,6 +146,66 @@ async function home() {
   }
 }
 
+function assemblyPanel(parent, subjects) {
+  const section = element("section", undefined, parent);
+  element("h2", "部分演習を組む", section);
+  const settings = element("div", undefined, section);
+  settings.className = "actions";
+  const subjectLabel = element("label", "科目 ", settings);
+  const subjectInput = element("select", undefined, subjectLabel);
+  for (const [value, subject] of Object.entries(subjects)) element("option", subject.label, subjectInput).value = value;
+  const modeLabel = element("label", "方式 ", settings);
+  const modeInput = element("select", undefined, modeLabel);
+  element("option", "初見優先", modeInput).value = "unseen";
+  element("option", "ランダム（既見を含む）", modeInput).value = "random";
+  const countLabel = element("label", "希望問題数 ", settings);
+  const countInput = element("select", undefined, countLabel);
+  for (const i of [1, 2, 3, 4, 5, 6, 7, 8]) element("option", String(i), countInput).value = String(i);
+  countInput.value = "4";
+  button(settings, "編成して開始", () => open({subject: subjectInput.value, mode: modeInput.value,
+    size: Number(countInput.value)}, true), true);
+  element("p", "共同作問から別の問題集合を選びます。固定模試の問題は予約し、閲覧した問題と同じ出題系列は初見優先から除外します。", section);
+}
+
+function localAssembly(request) {
+  const catalog = offline.assembly.subjects[request.subject];
+  const entries = offline.assembly.courses[catalog.index];
+  const ids = new Set();
+  const families = new Set();
+  for (const previous of Object.values(sessions)) {
+    const source = offline.assembly.courses[previous.index] || [];
+    for (const i of previous.order) {
+      if (!source[i]) continue;
+      ids.add(source[i].id);
+      families.add(source[i].family);
+    }
+  }
+  let sets = [];
+  for (let size = request.size; size > 0 && !sets.length; size--) {
+    sets = (catalog.sets[size] || []).filter(order => request.mode === "random" || order.every(
+      i => !ids.has(entries[i].id) && !families.has(entries[i].family)));
+  }
+  if (!sets.length) return null;
+  const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  const order = [...sets[seed % sets.length]];
+  // Linear congruential shuffle for offline replay. The actual order is also saved.
+  let rng = seed;
+  for (let i = order.length - 1; i > 0; i--) {
+    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
+    const j = rng % (i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const course = offline.courses[catalog.index];
+  const maximum = order.reduce((total, i) => total + course.view.questions[i].parts.reduce(
+    (sum, part) => sum + part.points, 0), 0);
+  const modeLabel = request.mode === "unseen" ? "初見優先" : "ランダム";
+  return {index: catalog.index, order, seed, version: offline.assembly.revision, maximum,
+    seconds: Math.max(10, 4 * order.length) * 60, label: catalog.label + " " + modeLabel + "部分演習",
+    note: "監査済み共同作問から " + order.length + "問。" +
+      (order.length < request.size ? "希望より " + (request.size - order.length) + "問不足。" : "") +
+      (request.mode === "random" ? "既に見た問題を含む場合があります。" : "")};
+}
+
 async function open(value, start) {
   if (busy) return;
   busy = true;
@@ -152,18 +215,28 @@ async function open(value, start) {
     let state;
     if (offline) {
       if (start) {
-        const course = offline.courses[value];
-        const order = course.view.questions.map((_, i) => i);
-        if (course.shuffled) {
-          for (let i = order.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [order[i], order[j]] = [order[j], order[i]];
+        let selection;
+        if (typeof value === "object") {
+          selection = localAssembly(value);
+          if (!selection) {
+            showMessage("希望条件に合う問題が不足しています。初見優先に既見の問題は追加されません。");
+            return;
           }
+        } else {
+          const course = offline.courses[value];
+          const order = course.view.questions.map((_, i) => i);
+          if (course.shuffled) {
+            for (let i = order.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [order[i], order[j]] = [order[j], order[i]];
+            }
+          }
+          selection = {index: value, order, seconds: course.view.seconds};
         }
         const now = Date.now();
         value = String(now) + "-" + Math.random().toString(36).slice(2);
-        sessions[value] = {index: offline.courses.indexOf(course), order, started: now,
-          deadline: now + course.view.seconds * 1000, answers: {}, selected: null, flags: [], final: false};
+        sessions[value] = {...selection, started: now, deadline: now + selection.seconds * 1000,
+          answers: {}, selected: null, flags: [], final: false};
         storeLocal();
       }
       state = localSession(value);
@@ -373,6 +446,7 @@ function render() {
   clearInterval(timer);
   const {view, result} = current;
   element("h2", view.label, app);
+  if (view.note) element("p", view.note, app);
   const summary = element("div", undefined, app);
   summary.className = "summary";
   if (result) {

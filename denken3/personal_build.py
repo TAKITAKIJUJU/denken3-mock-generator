@@ -18,6 +18,7 @@ from .personal_practice import validate_courses
 from .subject_audit import intake
 from .subject_candidates import verify_candidate
 from .theory.explanation_review import review_questions
+from .theory.release import load_items
 
 LAW_CALCULATIONS = ("facility-feeder-limit", "facility-load-shutdown", "coincident-demand")
 
@@ -42,7 +43,12 @@ def _part(shown, points, position, lines, reasons=(), formula=""):
             "rationales": list(reasons), "formula": str(formula)}
 
 
-def theory(root, audits, catalog):
+def _describe(item):
+    return {"id": item.id, "family": item.family, "subject": item.subject, "topic": item.topic,
+            "edition": str(item.revision), "level": "foundation-standard", "section": item.section}
+
+
+def theory(root, audits, catalog, inventory=None):
     path = root / "integration/r2-readback"
     questions = review_questions(path / "candidate", path / "audit-receipt.json", path / "freeze.json", revised=True)
     review = read_json(audits / "theory-r4-explanation-v2-audit.json")
@@ -66,6 +72,7 @@ def theory(root, audits, catalog):
             if candidate.audit_input_sha256 != frozen["audit_sha256"]:
                 raise ValueError("frozen theory lineage hash differs")
             registry._validate_chain(db, ref, date.today(), candidate.legal_context)
+    known = load_items(path / "candidate") if inventory is not None else {}
     ready = []
     for q, frozen in zip(questions, original["inputs"], strict=True):
         parts = []
@@ -76,10 +83,12 @@ def theory(root, audits, catalog):
                 raise ValueError("theory edition 2 audit does not match")
             parts.append(_part(p, 5, p["answer"], p["lines"], p["rationales"], p["formula"]))
         ready.append(_question(q, frozen["audit_sha256"], "frozen-first", parts))
+        if inventory is not None:
+            inventory[frozen["audit_sha256"]] = _describe(known[q["id"]])
     return ready
 
 
-def subject_paper(root, audits, subject):
+def subject_paper(root, audits, subject, inventory=None):
     if subject == "power":
         from .power_revision2 import FAMILIES, SLOTS
         audit = audits / "power-r7-upper-r2-audit.json"
@@ -108,6 +117,8 @@ def subject_paper(root, audits, subject):
         parts = [_part(shown, p.points, answer, p.explanation, [c.rationale for c in p.choices])
                  for shown, p, answer in zip(view["parts"], item.parts, response["independent_answer"], strict=True)]
         ready.append(_question(view, response["audit_input_hash"], "frozen-first", parts))
+        if inventory is not None:
+            inventory[response["audit_input_hash"]] = _describe(item)
     return ready, excluded
 
 
@@ -136,7 +147,7 @@ def joint_question(family, item, *, teaching=False):
     return _question(view, item["audit_input_hash"], source, parts)
 
 
-def build(root, inputs, *, catalog, teaching=False):
+def build(root, inputs, *, catalog, teaching=False, inventory=None):
     """Use the private validated extracts, along with existing frozen workspace assets."""
     pack = inputs / "pack"
     audits = inputs / "06"
@@ -152,8 +163,8 @@ def build(root, inputs, *, catalog, teaching=False):
     earlier, old = old_items(root / "joint9-v2/accepted-receipt.json",
                              pilot["primary_records"][FROZEN_PILOT_THEORY_ID],
                              next((inputs / "03").glob("01_*")), inputs / "blind3/theory-pilot-blind.html")
-    power, power_excluded = subject_paper(root, audits, "power")
-    law, law_excluded = subject_paper(root, audits, "law")
+    power, power_excluded = subject_paper(root, audits, "power", inventory)
+    law, law_excluded = subject_paper(root, audits, "law", inventory)
     courses = []
 
     def add(label, note, questions, seconds, *, optional=(), shuffled=False):
@@ -162,7 +173,7 @@ def build(root, inputs, *, catalog, teaching=False):
                                 optional=list(optional), shuffled=shuffled))
 
     add("理論 第1回固定模試", "90分・100点。問17・問18は片方を選択。解説版2。",
-        theory(root, audits, catalog), 90 * 60, optional=(16, 17))
+        theory(root, audits, catalog, inventory), 90 * 60, optional=(16, 17))
     if not power_excluded and len(power) == 17:
         add("電力 第1回固定模試", "90分・100点。B問題はすべて必須。", power, 90 * 60)
     elif power:
@@ -171,6 +182,11 @@ def build(root, inputs, *, catalog, teaching=False):
         "対象回の法令基準日は未確認です。元の配点を使う部分演習です。", law, 20 * 60)
     counts = {}
     for label, subject in SUBJECTS.items():
+        if inventory is not None:
+            from .practice_assembly import describe_joint
+            for family, item in (earlier | thawed).items():
+                if item["subject"] == label:
+                    inventory[item["audit_input_hash"]] = describe_joint(family, subject, item)
         drills = [joint_question(f, item, teaching=teaching) for f, item in (earlier | thawed).items() if item["subject"] == label]
         counts[subject] = len(drills)
         add(f"{label} 共同作問シャッフル演習",

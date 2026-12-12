@@ -31,11 +31,13 @@ def _page(offline=None):
     return body.encode(), policy
 
 
-def offline_page(courses, seal, *, history_key=None):
+def offline_page(courses, seal, *, history_key=None, assembly=None):
     payload = {"key": (history_key or seal)[:20], "courses": [
         {"label": c.label, "note": c.note, "shuffled": c.shuffled, "view": view, "keys": keys}
         for c in courses for view, keys in [c.view(shuffle=False)]
     ]}
+    if assembly is not None:
+        payload["assembly"] = assembly
     return _page(payload)[0]
 
 
