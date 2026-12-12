@@ -39,3 +39,12 @@ CBT_LIVE_SMOKE_VERIFIED=true node online/deploy.mjs empty <release-directory>
 - Cloudflare Browser RunのPlaywrightを320px・390pxのタッチ設定で実行した。同じ本番ホストから合成教材を受験し、保存、別ブラウザーへの復旧、再開、提出、採点・復習を確認した。復旧前の別ブラウザーで履歴一覧への混入、他者の受験の取得・更新・提出・削除が拒否された。
 - 空カタログと本番D1を同じWorkerの版に束ねて切り替えた。切替後に、教材・編成・履歴がいずれも0件、空状態の案内、直接教材パスの404と受験開始の409、noindex、390pxのモバイル相当表示を確認した。Time Travelのブックマーク取得も確認した。Android実機とD1の実巻き戻しは未実施。
 - 回帰テスト392件とWorkersランタイムの統合テスト3件が合格した。現行81問・107解答欄を封印済み非公開バンクから読み戻し、従来と同一のオンライン教材マニフェストハッシュになることを照合した。初回の空リリースはCloudflareのデプロイ `6c84fc8d-0b2`。
+
+## Androidからの名前解決調査とHTTPS転送
+
+- Cloudflare APIでゾーンのActive、`byron.ns.cloudflare.com` と `noor.ns.cloudflare.com`、専用ホストのプロキシ付きCustom Domain、Workerの有効状態、専用ホストを含む証明書のActive、SSLモードFullを確認した。Google Public DNS と AliDNS は同じ委任先を返し、CBTホストでAとAAAAを返した。Cloudflareの設定でDNSSECは無効、公開DNSが返す親ゾーンのDSは空で、設定の矛盾は検出されなかった。
+- 公開DNSでCBTホストの正引きTTLは300秒。未登録の確認用ラベルのNXDOMAIN応答からSOAの負キャッシュTTLは1,800秒だった。専用レコードは2026-12-12 11:22 UTCに作成された。登録直前のNXDOMAINを保持したリゾルバーであれば、通常のTTLで11:52 UTC前後まで失敗が残り得る。利用端末の実リゾルバーのNXDOMAINは未採取であり、この計算は原因の確定を意味しない。
+- Single Redirectsの `denken3_cbt_https_only` は `(http.host eq "cbt.tshr-admin.com" and not ssl)` だけに適用する。HTTPを308で同じホストのHTTPSへ転送し、パスとクエリ文字列を保つ。外部のHTTPクライアントで308と転送先の200を確認した。別ホストを対象に広げる場合は別途承認を扱う。切り戻しではこのルールだけを無効にする。
+- 修正後に公開ホストのHTTPSと `/api/courses` が200で応答し、教材・編成・履歴が0件のままであることを確認した。端末ではBraveとChromeの両方で同じ回線からDNSエラーを再現したため、端末や回線が共通して利用するDNS経路を切り分ける。
+- 11:41 UTCごろに利用者からAndroid実機で接続が回復したと報告があった。生きていた公開DNS応答とレコード作成直後の時間帯に整合するが、該当回線や端末のキャッシュ履歴を取得していないため、負キャッシュと伝播を区別できなかった。
+- 外部検査で、両ネームサーバーへのIPv6疎通、配信先のIPv6疎通、IPv4・IPv6の両方で同じサイト内容、HTTPSへの転送、証明書のホスト名と信頼チェーンを確認した。 [Internet.nlの測定結果](https://internet.nl/site/cbt.tshr-admin.com/4484773/)
