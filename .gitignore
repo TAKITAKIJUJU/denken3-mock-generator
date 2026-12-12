@@ -240,3 +240,7 @@ output/.lock
 .catalog-data/
 *.sqlite3
 *.sqlite3-*
+
+# Local Miniflare / Wrangler test cache
+.wrangler/
+
