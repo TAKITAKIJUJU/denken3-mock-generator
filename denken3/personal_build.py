@@ -88,7 +88,7 @@ def theory(root, audits, catalog, inventory=None):
     return ready
 
 
-def subject_paper(root, audits, subject, inventory=None):
+def subject_paper(root, audits, subject, inventory=None, *, teaching=False):
     if subject == "power":
         from .power_revision2 import FAMILIES, SLOTS
         audit = audits / "power-r7-upper-r2-audit.json"
@@ -114,8 +114,17 @@ def subject_paper(root, audits, subject, inventory=None):
         item = Item.model_validate_json((workspace / "staged" / f"{name}.json").read_bytes())
         entry = verify_candidate(item, FAMILIES[name], points, rules)
         view = public_item(entry) | {"number": number}
-        parts = [_part(shown, p.points, answer, p.explanation, [c.rationale for c in p.choices])
-                 for shown, p, answer in zip(view["parts"], item.parts, response["independent_answer"], strict=True)]
+        enriched = []
+        if teaching:
+            from .personal_worked_examples import worked
+            enriched = worked(item, FAMILIES[name], response["independent_answer"])
+        parts = []
+        for i, (shown, part, answer) in enumerate(
+            zip(view["parts"], item.parts, response["independent_answer"], strict=True)
+        ):
+            lines, reasons, formula = (enriched[i] if enriched else
+                                       (part.explanation, [c.rationale for c in part.choices], ""))
+            parts.append(_part(shown, part.points, answer, lines, reasons, formula))
         ready.append(_question(view, response["audit_input_hash"], "frozen-first", parts))
         if inventory is not None:
             inventory[response["audit_input_hash"]] = _describe(item)
@@ -163,8 +172,8 @@ def build(root, inputs, *, catalog, teaching=False, inventory=None):
     earlier, old = old_items(root / "joint9-v2/accepted-receipt.json",
                              pilot["primary_records"][FROZEN_PILOT_THEORY_ID],
                              next((inputs / "03").glob("01_*")), inputs / "blind3/theory-pilot-blind.html")
-    power, power_excluded = subject_paper(root, audits, "power", inventory)
-    law, law_excluded = subject_paper(root, audits, "law", inventory)
+    power, power_excluded = subject_paper(root, audits, "power", inventory, teaching=teaching)
+    law, law_excluded = subject_paper(root, audits, "law", inventory, teaching=teaching)
     courses = []
 
     def add(label, note, questions, seconds, *, optional=(), shuffled=False):

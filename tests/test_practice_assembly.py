@@ -140,3 +140,31 @@ def test_persistent_practice_replays_and_reserves_exposure_on_open(enrollment, t
     assert "review" in finished
     assert request("/api/save", answers | {"write_version": 1})[0] == 409
     assert len(request("/api/courses")[1]["history"]) == 2
+
+
+def test_personal_automation_checkpoint_checks_both_seals_and_ledger(enrollment, tmp_path):
+    from denken3.models import canonical
+    from denken3.personal_checkpoint import AUTOMATION, pack, validate
+
+    root = tmp_path / "build"
+    target = tmp_path / "extracted"
+    root.mkdir()
+    target.mkdir()
+    doc, inventory = enrollment
+    for f in AUTOMATION:
+        (root / f).write_bytes(b"synthetic-member")
+    (root / "allowlist.json").write_bytes(canonical(doc))
+    (root / "inventory.json").write_bytes(canonical(inventory))
+    (root / "seal.json").write_bytes(canonical({"allowlist": digest(doc), "inventory": digest(inventory)}))
+    ledger = [{"input": q["proof"]["digest"], "part": 1} for c in doc["courses"] for q in c["questions"]]
+    (root / "teaching-ledger.json").write_bytes(canonical(ledger))
+    archive = tmp_path / "automation.tar.gz"
+    pack(root, archive)
+    assert validate(archive, target) == {"files_verified": len(AUTOMATION), "courses_verified": 2}
+    (root / "teaching-ledger.json").write_bytes(canonical(ledger[1:]))
+    bad = tmp_path / "incomplete.tar.gz"
+    pack(root, bad)
+    wrong = tmp_path / "wrong"
+    wrong.mkdir()
+    with pytest.raises(ValueError, match="coverage"):
+        validate(bad, wrong)

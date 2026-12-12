@@ -28,7 +28,7 @@ def _private(path):
 
 
 def _teaching_ledger(before, after):
-    changes = {"added": 0, "missing": 0, "existing": 0}
+    changes = {"added": 0, "expanded": 0, "missing": 0, "existing": 0}
     rows = []
     for old, new in zip(before["courses"], after["courses"], strict=True):
         for a, b in zip(old["questions"], new["questions"], strict=True):
@@ -38,9 +38,14 @@ def _teaching_ledger(before, after):
                 if any(pa[k] != pb[k] for k in pa if k not in {"lines", "rationales", "formula"}):
                     raise ValueError("frozen answer or scoring data differs")
                 current = {k: pb[k] for k in ("lines", "rationales", "formula")}
-                state = "existing" if pa["lines"] else ("added" if pb["lines"] else "missing")
+                if not pb["lines"]:
+                    state = "missing"
+                elif not pa["lines"]:
+                    state = "added"
+                else:
+                    state = "expanded" if any(pa[k] != v for k,v in current.items()) else "existing"
                 changes[state] += 1
-                rows.append({"input": a["proof"]["digest"], "part": number, "edition": 2 if state == "added" else 1,
+                rows.append({"input": a["proof"]["digest"], "part": number, "edition": 2 if state in {"added", "expanded"} else 1,
                              "status": state, "sha256": digest(current)})
     return changes, rows
 

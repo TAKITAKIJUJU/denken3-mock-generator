@@ -173,3 +173,22 @@ def test_legacy_numeric_teaching_agrees_with_fixed_and_alternate_seed():
             lessons = explanations(family, item)
             assert len(lessons) == len(item["answer"])
             assert all(lines and len(reasons) == 5 and formula for lines, reasons, formula in lessons)
+
+
+def test_first_power_and_facility_worked_examples_against_generated_display():
+    from denken3.law_fixed import FAMILIES as LAW, SLOTS as LAW_SLOTS
+    from denken3.personal_worked_examples import STEPS, worked
+    from denken3.power_revision2 import FAMILIES as POWER, SLOTS as POWER_SLOTS
+    from denken3.subject_candidates import generate
+
+    coverage = 0
+    for subject, families, slots in (("power", POWER, POWER_SLOTS), ("law", LAW, LAW_SLOTS)):
+        for name, allocation in slots:
+            if name not in STEPS:
+                continue
+            item = generate(subject, name, families[name], 193, allocation)
+            positions = [next(i for i, c in enumerate(p.choices, 1) if c.id == p.answer) for p in item.parts]
+            coverage += len(worked(item, families[name], positions))
+            with pytest.raises(ValueError, match="audited display"):
+                worked(item, families[name], [i % 5 + 1 for i in positions])
+    assert coverage == 17

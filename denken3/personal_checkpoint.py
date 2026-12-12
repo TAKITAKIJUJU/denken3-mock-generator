@@ -1,6 +1,7 @@
 """Save and restore the personal-practice artifacts through the private workspace backup."""
 
 import argparse
+import io
 import json
 import os
 from pathlib import Path
@@ -10,33 +11,54 @@ from .catalog.backup import _diagnostic, restore_archive, save_archive
 from .catalog.checkpoint import CheckpointError, SHA256, extract_archive, sha256_file
 from .personal_intake import read_json
 from .personal_practice import validate_courses
+from .practice_assembly import PracticeBank
+from .practice_state import read_seal
 from .private_checkpoint import PrivateR2
 
 FILES = {"allowlist.json", "seal.txt", "personal-practice.html", "intake-summary.json", "source-pack.zip"}
+AUTOMATION = {"allowlist.json", "inventory.json", "seal.json", "intake-summary.json", "teaching-ledger.json",
+              "personal-practice-r2.html", "personal-smoke.html", "automation-source.zip", "candidate-blind.zip",
+              "held-candidates.tar.gz", "acceptance.json", "browser-check.py"}
 MANIFEST = "manifest.json"
+FORMATS = {"personal-mvp-v1": FILES, "personal-automation-v1": AUTOMATION}
 
 
 def _manifest(root):
-    return {"schema": "personal-mvp-v1",
-            "files": {name: sha256_file(root / name) for name in sorted(FILES)}}
+    entries = {p.name for p in root.iterdir()} - {MANIFEST}
+    schema = next((name for name, files in FORMATS.items() if files == entries), None)
+    if schema is None or any((root / name).is_symlink() or not (root / name).is_file()
+                             for name in entries):
+        raise CheckpointError("invalid personal workspace members")
+    if any(not 0 < (root / name).stat().st_size <= 4_000_000 for name in entries):
+        raise CheckpointError("invalid personal workspace member sizes")
+    return {"schema": schema, "files": {name: sha256_file(root / name) for name in sorted(entries)}}
 
 
 def validate(archive, root):
     extract_archive(archive, root)
-    if ({p.name for p in root.iterdir()} != FILES | {MANIFEST}
-            or any(not p.is_file() or not 0 < p.stat().st_size <= 4_000_000 for p in root.iterdir())):
-        raise CheckpointError("invalid personal workspace members")
-    if read_json(root / MANIFEST) != _manifest(root):
+    manifest = _manifest(root)
+    if read_json(root / MANIFEST) != manifest:
         raise CheckpointError("personal workspace hashes differ")
-    courses = validate_courses(read_json(root / "allowlist.json"), (root / "seal.txt").read_text().strip())
-    return {"files_verified": len(FILES), "courses_verified": len(courses)}
+    allowlist = read_json(root / "allowlist.json")
+    if manifest["schema"] == "personal-mvp-v1":
+        courses = validate_courses(allowlist, (root / "seal.txt").read_text().strip())
+    else:
+        inventory, seal = read_seal(root / "seal.json")
+        bank = PracticeBank(allowlist, seal, read_json(root / "inventory.json"), inventory)
+        courses = bank.courses
+        ledger = read_json(root / "teaching-ledger.json")
+        entries = {(q["proof"]["digest"], i) for c in courses for q in c.questions
+                   for i in range(1, len(q["parts"]) + 1)}
+        if len(ledger) != len(entries) or {(r["input"], r["part"]) for r in ledger} != entries:
+            raise CheckpointError("personal teaching ledger coverage differs")
+    return {"files_verified": len(manifest["files"]), "courses_verified": len(courses)}
 
 
 def pack(root, archive):
-    manifest = json.dumps(_manifest(root), sort_keys=True).encode()
-    import io
+    structure = _manifest(root)
+    manifest = json.dumps(structure, sort_keys=True).encode()
     with tarfile.open(archive, "x:gz") as snapshot:
-        for name in sorted(FILES):
+        for name in structure["files"]:
             path = root / name
             if path.is_symlink() or not path.is_file():
                 raise CheckpointError("invalid private input member")
