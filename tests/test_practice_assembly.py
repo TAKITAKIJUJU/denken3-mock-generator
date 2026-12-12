@@ -168,3 +168,29 @@ def test_personal_automation_checkpoint_checks_both_seals_and_ledger(enrollment,
     wrong.mkdir()
     with pytest.raises(ValueError, match="coverage"):
         validate(bad, wrong)
+
+
+def test_supplemental_and_basic_courses_never_enter_existing_assembly(enrollment):
+    doc, inventory = deepcopy(enrollment)
+    for i, tier in enumerate(("patch-normal", "patch-basic")):
+        base = deepcopy(doc["courses"][0])
+        q = base["questions"][i]
+        key = digest(tier)
+        record = inventory["members"][q["proof"]["digest"]]
+        q["proof"] = q["proof"] | {"digest": key, "source": tier}
+        doc["courses"].append(base | {"questions": [q]})
+        inventory["members"][key] = record | {"id": tier, "family": tier}
+    inventory["allowlist"] = digest(doc)
+    bank = open_fixture((doc, inventory))
+    assert bank.fixed_plan(2, 1)["mode"] == "supplemental"
+    plan = bank.fixed_plan(3, 1)
+    assert plan["mode"] == "basics"
+    assert bank.course(plan).maximum == 1
+    assert set(bank.drills["theory"]).isdisjoint({digest("patch-basic"), digest("patch-normal")})
+    assert bank.offline_index()["subjects"]["theory"]["index"] == 1
+    with pytest.raises(ValueError, match="snapshot"):
+        bank.course(plan | {"mode": "fixed"})
+    doc["courses"][3]["shuffled"] = True
+    inventory["allowlist"] = digest(doc)
+    with pytest.raises(ValueError, match="separate partial"):
+        open_fixture((doc, inventory))

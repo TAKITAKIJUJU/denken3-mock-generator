@@ -10,6 +10,8 @@ from .circuits import MATH, validate_markup
 from .joint_next12_v1.presentation import joint_svg
 from .models import canonical
 
+PATCH_PRACTICE = {"patch-normal": "supplemental", "patch-basic": "basics"}
+
 
 @dataclass(frozen=True)
 class Course:
@@ -65,6 +67,9 @@ def validate_courses(document, expected_hash):
         if ((optional and course.shuffled) or len(optional) != len(set(optional))
                 or any(type(i) is not int or not 0 <= i < len(course.questions) for i in optional)):
             raise ValueError("invalid optional route")
+        sources = {q["proof"]["source"] for q in course.questions}
+        if sources & PATCH_PRACTICE.keys() and (len(sources) != 1 or course.shuffled or course.optional):
+            raise ValueError("patch tiers must use separate partial courses")
         for q in course.questions:
             if (set(q) != {"number", "stem", "figure", "solution_figure", "parts", "proof"}
                     or not q["stem"].strip() or not 1 <= len(q["parts"]) <= 2):
@@ -72,7 +77,7 @@ def validate_courses(document, expected_hash):
             proof = q["proof"]
             if (set(proof) != {"digest", "status", "source"}
                     or proof["status"] != "ai-pass-personal"
-                    or proof["source"] not in {"frozen-first", "joint9-v2", "pilot-frozen", "next14"}
+                    or proof["source"] not in {"frozen-first", "joint9-v2", "pilot-frozen", "next14", *PATCH_PRACTICE}
                     or not re.fullmatch("[0-9a-f]{64}", proof["digest"])
                     or proof["digest"] in revoked or proof["digest"] in all_hashes):
                 raise ValueError("question lacks a valid personal audit binding")

@@ -6,7 +6,7 @@ from random import Random
 
 from .exam_session import POWER, THEORY
 from .models import canonical, digest
-from .personal_practice import Course, validate_courses
+from .personal_practice import PATCH_PRACTICE, Course, validate_courses
 
 LABELS = {"theory": "理論", "power": "電力", "law": "法規"}
 TOPICS = {
@@ -65,10 +65,15 @@ class PracticeBank:
         self.revision = inventory_seal
         self.members = {}
         self.fixed = {}
+        self.supplemental = {}
         self.drills = {s: [] for s in LABELS}
         identities = set()
         for index, course in enumerate(self.courses):
             refs = []
+            sources = {q["proof"]["source"] for q in course.questions}
+            supplements = sources & PATCH_PRACTICE.keys()
+            if supplements:
+                self.supplemental[index] = PATCH_PRACTICE[next(iter(supplements))]
             for q in course.questions:
                 key = q["proof"]["digest"]
                 record = inventory["members"][key]
@@ -78,7 +83,7 @@ class PracticeBank:
                         or not all(isinstance(f, str) and f for f in fields)
                         or member.section != ("A" if len(q["parts"]) == 1 else "B")
                         or (member.subject, member.id, member.edition) in identities
-                        or course.shuffled == (q["proof"]["source"] == "frozen-first")):
+                        or (not supplements and course.shuffled == (q["proof"]["source"] == "frozen-first"))):
                     raise ValueError("invalid assembly inventory entry")
                 identities.add((member.subject, member.id, member.edition))
                 self.members[key] = member
@@ -93,13 +98,15 @@ class PracticeBank:
         self.enemies = {frozenset(pair) for pair in inventory["enemies"]}
         if any(len(pair) != 2 or not pair <= self.members.keys() for pair in self.enemies):
             raise ValueError("invalid enemy-item relation")
+        if any(not self._compatible(self.fixed[i]) for i in self.supplemental):
+            raise ValueError("partial course contains related questions")
 
     def _compatible(self, keys):
         return (len({self.members[k].family for k in keys}) == len(keys)
                 and not any(pair <= set(keys) for pair in self.enemies))
 
     def course_index(self, subject, *, shuffled=False):
-        return next((i for i, keys in self.fixed.items() if self.members[keys[0]].subject == subject
+        return next((i for i, keys in self.fixed.items() if i not in self.supplemental and self.members[keys[0]].subject == subject
                      and self.courses[i].shuffled == shuffled), None)
 
     def fixed_plan(self, index, seed):
@@ -110,7 +117,8 @@ class PracticeBank:
         if source.shuffled:
             Random(seed).shuffle(keys)
         subject = self.members[keys[0]].subject
-        return self._plan("shuffle" if source.shuffled else "fixed", subject, seed, keys, index, len(keys))
+        return self._plan(self.supplemental.get(index, "shuffle" if source.shuffled else "fixed"),
+                          subject, seed, keys, index, len(keys))
 
     def _plan(self, mode, subject, seed, keys, index, size):
         return {"revision": self.revision, "mode": mode, "subject": subject, "seed": seed, "keys": list(keys),
@@ -150,7 +158,7 @@ class PracticeBank:
         if plan["revision"] != self.revision:
             raise ValueError("session belongs to a different frozen inventory")
         keys, mode, subject = plan["keys"], plan["mode"], plan["subject"]
-        if mode in {"fixed", "shuffle"}:
+        if mode in {"fixed", "shuffle", *PATCH_PRACTICE.values()}:
             if self.fixed_plan(plan["index"], plan["seed"]) != plan:
                 raise ValueError("fixed or shuffled snapshot differs")
             template = self.courses[plan["index"]]
@@ -207,7 +215,8 @@ class PracticeBank:
         for key in original:
             current = self.members[key]
             pools.append([k for k, member in self.members.items()
-                          if (member.subject, member.section, member.points, member.topic, member.level)
+                          if member.question["proof"]["source"] not in PATCH_PRACTICE
+                          and (member.subject, member.section, member.points, member.topic, member.level)
                           == (subject, current.section, current.points, current.topic, current.level)])
         if set().union(*map(set, pools)) == set(original):
             return {"sets": 0, "complete": True, "why": "no-additional-matching-families",
