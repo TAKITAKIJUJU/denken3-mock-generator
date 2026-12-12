@@ -1,0 +1,159 @@
+"""Authenticated loopback practice with server-side grading and an offline export."""
+
+import argparse
+from base64 import b64encode
+from hashlib import sha256
+from hmac import compare_digest
+import json
+import os
+from pathlib import Path
+from secrets import token_urlsafe
+from threading import Lock
+from time import time
+from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+from markupsafe import Markup
+
+from .exam import ENV
+from .personal_intake import read_json
+from .personal_practice import make_attempt, marked, validate_courses
+
+ASSET = Path(__file__).resolve().parent.parent / "templates"
+
+
+def _page(offline=None):
+    script = (ASSET / "personal-practice.js").read_text()
+    inline_hash = b64encode(sha256(script.encode()).digest()).decode()
+    # The JSON data block is inert. Only the application script is executable.
+    policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
+              "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
+    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), offline=offline, policy=policy)
+    return body.encode(), policy
+
+
+def offline_page(courses, seal):
+    payload = {"key": seal[:20], "courses": [
+        {"label": c.label, "note": c.note, "shuffled": c.shuffled, "view": view, "keys": keys}
+        for c in courses for view, keys in [c.view(shuffle=False)]
+    ]}
+    return _page(payload)[0]
+
+
+def personal_web(courses, password, *, clock=time):
+    if (not isinstance(password, str) or not password.isascii() or not 24 <= len(password) <= 100
+            or not all(c.isalnum() or c in "-_" for c in password)):
+        raise ValueError("a private generated password is required")
+    credentials = "Basic " + b64encode(("owner:" + password).encode()).decode()
+    html_bytes, policy = _page()
+    descriptions = [{"label": course.label, "note": course.note} for course in courses]
+    sessions = {}
+    lock = Lock()
+
+    def response(start, status, payload, *, html=False):
+        data = payload if html else json.dumps(payload, ensure_ascii=False).encode()
+        headers = [("Content-Type", "text/html; charset=utf-8" if html else "application/json; charset=utf-8"),
+                   ("Content-Length", str(len(data))), ("Cache-Control", "private, no-store"),
+                   ("Vary", "Authorization"), ("Referrer-Policy", "no-referrer"), ("Pragma", "no-cache"),
+                   ("Content-Security-Policy", policy + "; frame-ancestors 'none'"),
+                   ("X-Content-Type-Options", "nosniff")]
+        if status.startswith("401"):
+            headers.append(("WWW-Authenticate", 'Basic realm="Personal practice"'))
+        start(status, headers)
+        return [data]
+
+    def app(env, start):
+        auth = env.get("HTTP_AUTHORIZATION", "")
+        if len(auth) > 256 or not auth.isascii() or not compare_digest(credentials, auth):
+            return response(start, "401 Unauthorized", {"error": "本人認証が必要です。"})
+        path, method = env["PATH_INFO"], env["REQUEST_METHOD"]
+        if (path, method) == ("/", "GET"):
+            return response(start, "200 OK", html_bytes, html=True)
+        if (path, method) == ("/api/courses", "GET"):
+            with lock:
+                return response(start, "200 OK", {"courses": descriptions, "history": [
+                    {"id": key, "label": s["view"]["label"], "started": s["started"], "result": s["result"]}
+                    for key, s in reversed(sessions.items())]})
+        routes = {("/api/start", "POST"), ("/api/session", "POST"), ("/api/save", "POST"), ("/api/submit", "POST")}
+        if (path, method) not in routes:
+            return response(start, "404 Not Found", {"error": "対象の操作が見つかりません。"})
+        try:
+            origin = env.get("HTTP_ORIGIN")
+            if origin and origin != env["wsgi.url_scheme"] + "://" + env.get("HTTP_HOST", ""):
+                raise ValueError("cross-origin change")
+            size = int(env.get("CONTENT_LENGTH", "0"))
+            if not 1 <= size <= 8192 or env.get("CONTENT_TYPE") != "application/json":
+                raise ValueError("invalid request")
+            payload = json.loads(env["wsgi.input"].read(size))
+            if not isinstance(payload, dict):
+                raise ValueError("invalid request")
+            with lock:
+                now = clock()
+                if path == "/api/start":
+                    index = payload.get("index")
+                    if set(payload) != {"index"} or type(index) is not int or not 0 <= index < len(courses):
+                        raise ValueError("invalid course")
+                    view, keys = courses[index].view()
+                    key = token_urlsafe(18)
+                    attempt = make_attempt(view, keys, deadline=now + view["seconds"])
+                    default = next((q["number"] for q in view["questions"] if q["optional"]), None)
+                    attempt.save({}, selected=default, now=now)
+                    state = sessions[key] = {"view": view, "keys": keys, "attempt": attempt, "selected": None,
+                                             "default": default, "started": now, "result": None}
+                else:
+                    key = payload.get("id")
+                    state = sessions[key]
+                    view, keys, attempt = (state[k] for k in ("view", "keys", "attempt"))
+                    default = state["default"]
+                    if path == "/api/session" and set(payload) != {"id"}:
+                        raise ValueError("invalid resume")
+                    if path in {"/api/save", "/api/submit"}:
+                        chosen = payload.get("selected")
+                        answers = payload.get("answers")
+                        alternatives = {q["number"] for q in view["questions"] if q["optional"]}
+                        if (set(payload) != {"id", "selected", "answers"} or not isinstance(answers, dict)
+                                or (chosen is not None and (not isinstance(chosen, str) or chosen not in alternatives))
+                                or (chosen is None and any(p["slot"] in answers for q in view["questions"]
+                                                           if q["optional"] for p in q["parts"]))):
+                            raise ValueError("invalid answers")
+                        if state["result"] is not None:
+                            raise ValueError("attempt is already final")
+                        if path == "/api/save":
+                            attempt.save(answers, selected=chosen or default, now=now)
+                            state["selected"] = chosen
+                        elif now < attempt.deadline:
+                            state["result"] = attempt.submit(answers, selected=chosen, now=now)
+                            state["selected"] = chosen
+                if state["result"] is None and now >= attempt.deadline:
+                    state["result"] = attempt.submit({}, now=now)
+                progress = attempt.progress()
+                result = {"id": key, "view": view, "answers": progress["answers"], "selected": state["selected"],
+                          "remaining": max(0, attempt.deadline - now), "result": state["result"]}
+                if state["result"] is not None:
+                    result["review"] = marked(view, keys, progress["answers"], state["selected"])
+                return response(start, "200 OK", result)
+        except (TypeError, ValueError, KeyError, OverflowError):
+            return response(start, "409 Conflict", {"error": "操作を保存できません。締切と選択内容を確認してください。"})
+
+    return app
+
+
+class _QuietHandler(WSGIRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("allowlist", type=Path)
+    parser.add_argument("seal", type=Path)
+    parser.add_argument("--port", default=8765, type=int)
+    args = parser.parse_args()
+    courses = validate_courses(read_json(args.allowlist), args.seal.read_text().strip())
+    password = token_urlsafe(32)
+    with make_server("127.0.0.1", args.port, personal_web(courses, password), handler_class=_QuietHandler) as server:
+        print(f"http://127.0.0.1:{server.server_port}/\nUser: owner\nPassword: {password}", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
