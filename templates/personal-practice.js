@@ -323,6 +323,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   try {
     let history;
     let subjects;
+    let before;
     if (offline) {
       courseList = offline.courses.map(courseMeta);
       const valid = Object.entries(sessions).filter(([, value]) => validSession(value));
@@ -337,6 +338,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       courseList = loaded.courses;
       history = loaded.history;
       subjects = loaded.assembly;
+      before = loaded.before;
     }
     const interrupted = history.filter(s => !s.result && s.available !== false);
     if (interrupted.length) historyRows(app, interrupted, "受験を再開");
@@ -373,6 +375,23 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
     showCourses();
     if (subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
     historyRows(app, history.filter(s => s.result || s.available === false), "受験履歴");
+    if (before) {
+      const more = button(app, "以前の履歴を表示", async () => {
+        more.disabled = true;
+        try {
+          const page = await api("history?before=" + encodeURIComponent(before));
+          if (!more.isConnected) return;
+          historyRows(app, page.history, "以前の受験履歴");
+          before = page.before;
+          if (before) app.append(more);
+          else more.remove();
+        } catch {
+          showMessage("以前の履歴を読み込めません。");
+        } finally {
+          more.disabled = false;
+        }
+      });
+    }
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
   } catch {
     showMessage("受験一覧を取得できません。受験入口を開き直してください。");

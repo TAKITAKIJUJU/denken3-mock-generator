@@ -1,0 +1,12 @@
+{
+  "name": "denken3-personal-cbt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "deploy": "node deploy.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260730.0"
+  }
+}
