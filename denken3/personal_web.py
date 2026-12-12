@@ -54,7 +54,13 @@ def personal_web(courses, password, *, clock=time, bank=None, journal=None):
         raise ValueError("a private generated password is required")
     credentials = "Basic " + b64encode(("owner:" + password).encode()).decode()
     html_bytes, policy = _page()
-    descriptions = [{"label": course.label, "note": course.note} for course in courses]
+    descriptions = []
+    for course in courses:
+        listed = sum(len(q["parts"]) for q in course.questions)
+        ungraded = sum(len(course.questions[i]["parts"]) for i in course.optional[1:])
+        descriptions.append({"label": course.label, "note": course.note, "count": len(course.questions),
+                             "seconds": course.seconds, "maximum": course.maximum, "listed": listed,
+                             "graded": listed - ungraded, "optional": len(course.optional)})
     sessions = {}
     lock = Lock()
 
@@ -83,7 +89,8 @@ def personal_web(courses, password, *, clock=time, bank=None, journal=None):
                     history = (journal.history(db, bank.revision) if journal else [
                         {"id": key, "label": s["view"]["label"], "started": s["started"], "result": s["result"]}
                         for key, s in reversed(sessions.items())])
-                    subjects = {k: {"label": v} for k, v in LABELS.items() if bank and bank.drills[k]}
+                    subjects = {k: {"label": v, "count": len(bank.drills[k])}
+                                for k, v in LABELS.items() if bank and bank.drills[k]}
                     return response(start, "200 OK", {"courses": descriptions, "history": history,
                                                        "assembly": subjects})
             except sqlite3.Error:

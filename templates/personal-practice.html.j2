@@ -1,63 +1,161 @@
 <!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="{{ policy }}">
 <title>電験三種 個人練習</title>
 <style>
-:root { color-scheme: light; font: 100%/1.65 system-ui, sans-serif; color: #16283b; background: #edf1f4 }
+:root {
+  color-scheme: light; font: 100%/1.65 system-ui, sans-serif;
+  --ink: #142b43; --muted: #465e73; --navy: #102d49; --blue: #155598;
+  --line: #8296a8; --surface: #fff; --canvas: #edf2f6; --warm: #fff1cb;
+  color: var(--ink); background: var(--canvas);
+}
 * { box-sizing: border-box }
 body { margin: 0 }
-main { max-width: 800px; margin: auto; padding: 0 12px 32px }
-header { padding: 20px 0 8px }
-h1, h2, h3 { line-height: 1.28; overflow-wrap: anywhere }
-h1 { margin: 0; font-size: 1.65rem }
-h2 { font-size: 1.25rem; margin: 0 0 10px }
-h3 { font-size: 1.05rem; margin: 0 0 8px }
-p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere }
-section, article { background: #fff; border: 1px solid #b5c3cd; padding: 14px; border-radius: 8px; margin-bottom: 12px; min-width: 0 }
-button, select { font: inherit; color: inherit; padding: 8px 12px; border: 1px solid #64798a; border-radius: 5px; min-height: 44px; background: #fff; max-width: 100%; overflow-wrap: anywhere }
+main { max-width: 62rem; margin: auto; padding: 0 max(12px, env(safe-area-inset-right)) 28px max(12px, env(safe-area-inset-left)) }
+h1, h2, h3 { line-height: 1.27; overflow-wrap: anywhere; margin: 0 0 .55rem }
+h1 { font-size: 1.55rem }
+h2 { font-size: 1.22rem }
+h3 { font-size: 1.04rem }
+p { margin: 0 0 .65rem; white-space: pre-wrap; overflow-wrap: anywhere }
+small { font-size: .84rem; line-height: 1.5 }
+button, select {
+  font: inherit; color: inherit; background: white; border: 1px solid var(--line);
+  border-radius: 7px; min-height: 48px; max-width: 100%; padding: 6px 11px; overflow-wrap: anywhere;
+}
 button { cursor: pointer }
-button.primary { background: #174454; color: white }
-button:disabled { opacity: .6; cursor: default }
-button:focus-visible, select:focus-visible, label:focus-within { outline: 2px solid #244ac2; outline-offset: 2px }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.summary { position: relative; background: #edf1f4; border-bottom: 1px solid #b5c3cd; padding: 8px 0 }
-.summary p { margin: 0 }
-.exam-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 1px 0; background: #edf1f4; border-bottom: 1px solid #b5c3cd }
-.exam-bar p { margin: 0 }
-.exam-bar button { padding-block: 3px; line-height: 1.2 }
-.practice-question, fieldset, .choice { scroll-margin-top: 64px }
-dialog { width: min(95%, 520px); max-height: 86dvh; padding: 12px; border: 1px solid #64798a; border-radius: 8px; color: inherit }
-dialog::backdrop { background: #16283b88 }
-.jump-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); margin-top: 12px }
-.jump-grid button { text-align: left }
-.review-flag[aria-pressed="true"] { background: #f6e6bc }
-#save-status { min-height: 1.5em; color: #5a422a }
-.notice { border-left: 4px solid #a96621; padding-left: 10px }
-figure { margin: 10px 0; overflow: auto; max-width: 100% }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 650 }
+button:disabled { opacity: .58; cursor: default }
+:focus-visible { outline: 3px solid #235db4; outline-offset: 2px }
+[hidden] { display: none !important }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.site-head { padding: calc(14px + env(safe-area-inset-top)) 0 5px }
+.site-head h1 { color: var(--navy) }
+.notice { color: var(--muted); margin-bottom: .45rem }
+.home-layout { padding-top: .5rem }
+.home-section { margin: 0 0 1.35rem }
+.panel { background: var(--surface); border: 1px solid #b6c3d0; border-radius: 10px; padding: 13px }
+.course-list { list-style: none; padding: 0; margin: 0 }
+.course-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: .6rem 0 }
+.course-row + .course-row { border-top: 1px solid #c5d1dc }
+.course-row h3, .course-row p { margin-bottom: .16rem }
+.course-facts, .secondary { color: var(--muted); font-size: .86rem }
+.home-layout .panel + .panel { margin-top: .5rem }
+.message:not(:empty) { color: #7a320c; background: #fff3d9; padding: .35rem .55rem; border-left: 3px solid #9c591d; margin: .3rem 0 }
+.message:empty { display: none }
+main.is-cbt { height: 100vh; height: 100dvh; padding-bottom: 0; display: flex; flex-direction: column; overflow: hidden }
+.is-cbt .site-head { display: none }
+.is-cbt #app { flex: 1; min-height: 0 }
+.is-cbt .message:not(:empty) { flex: none; max-height: 20vh; overflow: auto }
+.cbt-frame { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-height: 0 }
+.cbt-head {
+  background: var(--navy); color: white; border-radius: 0 0 8px 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+}
+.cbt-head-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: .5rem }
+.cbt-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.cbt-progress { color: #e0ebf5; font-size: .82rem; min-width: 0 }
+#remaining {
+  white-space: nowrap; font-variant-numeric: tabular-nums; background: #294761; padding: .07rem .4rem;
+  border-radius: 5px; font-size: .94rem; font-weight: 650;
+}
+#remaining[data-warning="soon"] { background: #ffebb3; color: #523608 }
+#remaining[data-warning="urgent"] { background: #ffe3dc; color: #782e22 }
+#save-status { font-size: .75rem; white-space: nowrap; line-height: 1.35; color: var(--muted) }
+#save-status[data-error="true"] { color: #86390d }
+.cbt-head #save-status { color: #e0ebf5 }
+.cbt-head #save-status[data-error="true"] { color: #ffe0a4 }
+.cbt-badge { white-space: nowrap }
+.workspace-scroll { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior-y: contain; scroll-padding-block: .5rem; touch-action: pan-y pinch-zoom }
+.workspace-scroll :is(button, input, h2, legend) { scroll-margin-block: .6rem }
+.cbt-footer {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr); gap: 8px; padding: 7px 0 max(7px, env(safe-area-inset-bottom));
+  border-top: 1px solid #b1c2d1; background: var(--canvas);
+}
+.cbt-footer button { white-space: nowrap; padding-inline: 4px }
+.practice-question { background: var(--surface); border-radius: 8px; margin: .55rem 0; padding: clamp(9px, 2.6vw, 20px); min-width: 0 }
+.question-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px 12px; align-items: start; margin-bottom: .6rem }
+.question-head h2, .question-head p { margin: 0 }
+.question-meta { color: var(--muted); font-size: .86rem }
+.review-flag[aria-pressed="true"], .flag { background: var(--warm); border-color: #9c701d; color: #533a0a }
+.exam-tools { padding: .4rem 0; font-size: .9rem }
+.route-panel { background: #eaf3fc; border: 1px solid #829db8; border-radius: 8px; margin-bottom: .75rem; padding: .5rem .6rem }
+.route-panel p { margin-bottom: .25rem }
+fieldset { margin: .65rem 0; min-inline-size: 0; border: 1px solid #a4b3c2; border-radius: 8px; padding: .5rem }
+legend { padding: 0 5px; font-size: .88rem; font-weight: 650 }
+.choice-list { display: grid; gap: 7px; margin-bottom: 8px }
+.choice {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  min-height: 48px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.choice.disabled { cursor: default }
+.choice:has(input:checked) { background: #e8f2ff; border-color: #22609e; box-shadow: inset 0 0 0 1px #22609e }
+.choice input { accent-color: var(--blue); margin: 0; inline-size: 18px; block-size: 18px }
+.choice-body { min-width: 0; overflow-wrap: anywhere }
+.choice-tick { visibility: hidden; color: #145b9b; font-weight: 700 }
+.choice:has(input:checked) .choice-tick { visibility: visible }
+.choice figure { margin: .15rem 0 0 }
+.clear-answer { font-size: .88rem }
+.media-frame { max-width: 100%; min-width: 0; margin: .5rem 0 }
+figure, .table { margin: 0; overflow: auto; max-width: 100%; min-width: 0; touch-action: pan-x pan-y pinch-zoom }
 figure svg { display: block; margin: auto; max-width: 100%; height: auto }
-figure math { display: block; width: max-content; min-width: 100% }
-.table { overflow: auto; max-width: 100%; margin-bottom: 12px }
-table { border-collapse: collapse; width: 100% }
-th, td { border: 1px solid #b5c3cd; padding: 4px 8px; text-align: left; white-space: normal; overflow-wrap: anywhere }
-fieldset { margin: 12px 0; min-inline-size: 0; border: 1px solid #b5c3cd; border-radius: 5px; padding: 8px }
-legend { padding: 0 5px }
-.choice { display: flex; align-items: center; gap: 9px; padding: 6px 8px; min-height: 44px; border: 1px solid #b5c3cd; border-radius: 5px; margin-bottom: 6px; cursor: pointer }
-.choice span { overflow-wrap: anywhere; min-width: 0 }
-.choice:has(input:checked) { background: #e2f0f3; border-color: #174454 }
-.choice input { flex: none; margin: 0 }
-details { margin-top: 8px }
-summary { cursor: pointer }
-details p, .saved { margin-top: 8px }
+figure math { display: block; width: max-content; min-width: 100%; padding: .12em .08em }
+.media-frame button { margin-top: .35rem; font-size: .88rem }
+table { border-collapse: collapse; width: 100%; min-width: 12rem }
+th, td { border: 1px solid var(--line); padding: 5px 7px; text-align: left; overflow-wrap: anywhere }
+th { background: #edf3f8 }
+th:first-child { white-space: nowrap }
+dialog {
+  width: min(calc(100% - 20px), 36rem); max-height: calc(100vh - 20px); max-height: min(88dvh, 48rem);
+  padding: 0; border: 1px solid #6f8499; border-radius: 12px; color: var(--ink); background: white;
+}
+dialog::backdrop { background: #0d203bcc }
+dialog[open] { display: flex; flex-direction: column }
+.dialog-inner, .dialog-bar { padding: 12px }
+.dialog-inner { min-height: 0; overflow: auto; overscroll-behavior: contain }
+.dialog-bar { flex: none; border-bottom: 1px solid #b1c2d1; display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.dialog-bar h2 { margin: 0 }
+.sheet .dialog-inner { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
+.jump-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr)); gap: 8px; padding: .6rem 0 }
+.jump-grid button { text-align: left; line-height: 1.25 }
+.jump-grid button[aria-current="true"] { background: #e8f2ff; border: 2px solid var(--blue) }
+.jump-grid strong, .jump-grid small { display: block }
+.filter-row button[aria-pressed="true"] { background: var(--navy); color: white; border-color: var(--navy) }
+.zoom { width: min(calc(100% - 12px), 62rem); max-height: 94vh; max-height: 94dvh; height: 90vh; height: 90dvh }
+.zoom .dialog-inner { flex: 1; padding: 8px; display: grid; grid-template-rows: auto minmax(0,1fr); gap: 8px }
+.zoom-pan { overflow: auto; touch-action: pan-x pan-y pinch-zoom; background: #f1f5f9; border: 1px solid var(--line); min-height: 0 }
+.zoom-space { position: relative }
+.zoom-art { transform-origin: top left; position: absolute; overflow: visible }
+.zoom-art figure, .zoom-art .table { overflow: visible; max-width: none }
+.result-card { margin: .55rem 0 }
+.result-score { font-size: 1.85rem; font-weight: 750; font-variant-numeric: tabular-nums }
+.result-stats { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: .5rem 0 }
+.result-stats div { display: flex; align-items: baseline; gap: 5px }
+.result-stats dt { font-size: .84rem; color: var(--muted) }
+.result-stats dd { margin: 0; font-weight: 650 }
+.review-details { border-top: 1px solid #b8c6d3; margin-top: .7rem; padding: .4rem .2rem }
+.review-details summary { min-height: 44px; padding: 8px 2px; cursor: pointer; font-weight: 650 }
+.review-details p { margin: .5rem 0 }
+.review-summary { border-left: 3px solid #8a4c12; padding: .25rem .5rem; background: #fff3dc }
+.review-summary[data-correct="true"] { border-color: #24705f; background: #e6f5ee }
+.reason-list { padding-left: 1.6em; margin: .5rem 0; overflow-wrap: anywhere }
+.reason-list li { margin-block: .4rem; white-space: pre-wrap }
+@media (max-width: 540px) {
+  .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0 }
+}
+@media (max-height: 460px) and (orientation: landscape) {
+  .cbt-head { padding-block: 2px }
+  .cbt-footer { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)) }
+}
 </style>
 <main>
-<header>
+<header class="site-head">
 <h1>電験三種 個人練習</h1>
-<p class="notice">本人専用の練習用です。AI生成問題を使用しています。専門家の正式承認は前提にしていません。</p>
-{% if offline %}<p>オフライン版では回答と履歴を開いたブラウザーに保存します。受験中はソースを開かずに利用してください。</p>{% endif %}
+<p class="notice">本人専用のAI生成問題です。正式承認前の学習用です。</p>
+{% if offline %}<p class="notice"><small>答案と履歴はブラウザーに保存します。別ファイルや別アプリでは保存領域が異なる場合があります。HTMLのソースには採点データが含まれます。</small></p>{% endif %}
 </header>
-<p id="message" role="status" aria-live="polite"></p>
+<p id="message" class="message" role="status" aria-live="polite"></p>
 <div id="app"></div>
 </main>
 {% if offline %}<script type="application/json" id="offline">{{ offline | tojson }}</script>{% endif %}

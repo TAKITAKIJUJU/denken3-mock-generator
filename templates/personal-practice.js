@@ -3,8 +3,21 @@ const app = document.querySelector("#app");
 const message = document.querySelector("#message");
 const dataBlock = document.querySelector("#offline");
 const offline = dataBlock ? JSON.parse(dataBlock.textContent) : null;
+dataBlock?.remove();
+const main = document.querySelector("main");
 const storageKey = offline && "denken3.personal." + offline.key;
 let sessions = {};
+let savedSessions = {};
+let storageReadable = true;
+let questionIndex = 0;
+let viewMode = "exam";
+let scrollPane = null;
+let examContent = null;
+let navigatorBar = null;
+let modal = null;
+let courseList = [];
+let subjectTab = null;
+let expiryBlocked = false;
 let current = null;
 let timer = null;
 let busy = false;
@@ -32,33 +45,78 @@ function showMessage(text = "") {
   message.textContent = text;
 }
 
-function safeMarkup(text, parent) {
-  if (!text) return;
-  const wrapper = element("figure", undefined, parent);
-  // Markup in either transport is validated against SVG/MathML allowlists by the builder.
-  // This is the only HTML insertion path. User values and all other text use textContent.
-  wrapper.innerHTML = text;
+function readStoredSessions() {
+  const raw = localStorage.getItem(storageKey);
+  const value = raw ? JSON.parse(raw) : {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid history");
+  return value;
 }
 
 function loadLocal() {
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (raw) sessions = JSON.parse(raw);
+    sessions = Object.assign(Object.create(null), readStoredSessions());
+    savedSessions = {...sessions};
   } catch {
-    showMessage("保存済み履歴を読み込めません。この画面を閉じる前に結果を確認してください。");
+    storageReadable = false;
+    showMessage("保存済みの履歴を読み込めません。元の履歴は上書きせず、このタブ内で受験を続けられます。");
   }
 }
 
-function storeLocal() {
+function storeLocal(id) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(sessions));
+    if (!storageReadable) throw new Error("history unavailable");
+    const latest = readStoredSessions();
+    if (JSON.stringify(latest[id]) !== JSON.stringify(savedSessions[id])) throw new Error("conflicting history");
+    const record = sessions[id];
+    localStorage.setItem(storageKey, JSON.stringify({...latest, [id]: record}));
+    savedSessions = {...latest, [id]: record};
+    sessions = Object.assign(Object.create(null), latest, {[id]: record});
     saveError = false;
     return true;
   } catch {
     saveError = true;
-    showMessage("端末に保存できません。回答はこのタブ内にあります。保存を再試行してください。");
+    showMessage("回答を端末に保存できません。保存を再試行してください。このタブを閉じると変更が失われます。");
     return false;
   }
+}
+
+function validSession(session) {
+  if (!session || !Number.isInteger(session.index) || !offline.courses[session.index]?.view
+      || !Array.isArray(session.order) || !session.order.length
+      || !session.answers || typeof session.answers !== "object" || Array.isArray(session.answers)
+      || (session.flags !== undefined && !Array.isArray(session.flags))
+      || !Number.isFinite(session.started) || !Number.isFinite(session.deadline)) return false;
+  return new Set(session.order).size === session.order.length &&
+    session.order.every(i => Number.isInteger(i) && offline.courses[session.index].view.questions[i]);
+}
+
+function rememberedIndex(id) {
+  try { return Number(localStorage.getItem("denken3.cbt-position." + id)) || 0; }
+  catch { return 0; }
+}
+
+function rememberPosition() {
+  if (!current) return;
+  try { localStorage.setItem("denken3.cbt-position." + current.id, String(questionIndex)); }
+  catch { /* Position is a UI preference. Answers have their own save status. */ }
+}
+
+function setRoute(id, replace = false) {
+  try {
+    const state = id ? {practice: id} : {practiceHome: true};
+    if (replace) window.history.replaceState(state, "");
+    else window.history.pushState(state, "");
+  } catch { /* The visible resume button also works in file viewers. */ }
+}
+
+function showScreen(isExam) {
+  main.classList.toggle("is-cbt", isExam);
+  app.classList.toggle("home-layout", !isExam);
+}
+
+function focusHeading(heading) {
+  heading.tabIndex = -1;
+  heading.focus({preventScroll: true});
 }
 
 async function api(route, payload) {
@@ -82,7 +140,7 @@ function localOutcome(session) {
   const base = offline.courses[session.index];
   const view = localView(session);
   const optional = view.questions.filter(q => q.optional);
-  const route = session.selected;
+  const route = session.selected ?? null;
   const questions = view.questions.filter(q => !q.optional || q.number === route);
   const review = {};
   let score = 0;
@@ -99,76 +157,6 @@ function localOutcome(session) {
   const result = {score, maximum: view.maximum, unanswered};
   if (optional.length && route === null) result.unselected = optional[0].parts.length;
   return {result, review};
-}
-
-function localSession(id) {
-  const s = sessions[id];
-  if (!s.final && Date.now() >= s.deadline) {
-    s.final = true;
-    storeLocal();
-  }
-  return {id, view: localView(s), selected: s.selected, answers: {...s.answers},
-    deadline: s.deadline, flags: [...(s.flags || [])], result: null, ...(s.final ? localOutcome(s) : {})};
-}
-
-async function home() {
-  clearInterval(timer);
-  current = null;
-  app.replaceChildren();
-  let courses;
-  let history;
-  let subjects;
-  try {
-    if (offline) {
-      courses = offline.courses;
-      history = Object.entries(sessions).reverse().map(([id, item]) => {
-        const s = localSession(id);
-        return {id, label: s.view.label, started: item.started / 1000, result: s.result};
-      });
-    } else {
-      ({courses, history, assembly: subjects} = await api("courses"));
-    }
-    if (offline?.assembly) assemblyPanel(app, offline.assembly.subjects);
-    if (!offline && subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
-    for (const [index, course] of courses.entries()) {
-      const card = element("section", undefined, app);
-      element("h2", course.label, card);
-      element("p", course.note, card);
-      button(card, "開始", () => open(index, true), true).setAttribute("aria-label", course.label + " 開始");
-    }
-    const past = element("section", undefined, app);
-    element("h2", "受験履歴", past);
-    if (history.length === 0) element("p", "受験履歴はまだありません。", past);
-    for (const item of history) {
-      const line = element("p", item.label + " · " + new Date(item.started * 1000).toLocaleString() + " · " +
-        (item.result ? item.result.score + " / " + item.result.maximum + "点 " : "途中 "), past);
-      if (item.available === false) element("span", "旧版（得点記録のみ）", line);
-      else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false));
-    }
-  } catch {
-    showMessage("受験一覧を取得できません。受験入口を開き直してください。");
-  }
-}
-
-function assemblyPanel(parent, subjects) {
-  const section = element("section", undefined, parent);
-  element("h2", "部分演習を組む", section);
-  const settings = element("div", undefined, section);
-  settings.className = "actions";
-  const subjectLabel = element("label", "科目 ", settings);
-  const subjectInput = element("select", undefined, subjectLabel);
-  for (const [value, subject] of Object.entries(subjects)) element("option", subject.label, subjectInput).value = value;
-  const modeLabel = element("label", "方式 ", settings);
-  const modeInput = element("select", undefined, modeLabel);
-  element("option", "初見優先", modeInput).value = "unseen";
-  element("option", "ランダム（既見を含む）", modeInput).value = "random";
-  const countLabel = element("label", "希望問題数 ", settings);
-  const countInput = element("select", undefined, countLabel);
-  for (const i of [1, 2, 3, 4, 5, 6, 7, 8]) element("option", String(i), countInput).value = String(i);
-  countInput.value = "4";
-  button(settings, "編成して開始", () => open({subject: subjectInput.value, mode: modeInput.value,
-    size: Number(countInput.value)}, true), true);
-  element("p", "共同作問から別の問題集合を選びます。固定模試の問題は予約し、閲覧した問題と同じ出題系列は初見優先から除外します。", section);
 }
 
 function localAssembly(request) {
@@ -210,10 +198,219 @@ function localAssembly(request) {
       (request.mode === "random" ? "既に見た問題を含む場合があります。" : "")};
 }
 
-async function open(value, start) {
+
+function localSession(id, finalize = false) {
+  const s = sessions[id];
+  if (!validSession(s)) throw new Error("unknown or incompatible session");
+  const expired = Date.now() >= s.deadline;
+  if (!s.final && expired && finalize) {
+    sessions[id] = {...s, final: true, finished: s.deadline};
+    storeLocal(id);
+  }
+  const graded = s.final || expired;
+  return {id, view: localView(s), selected: s.selected ?? null, answers: {...s.answers},
+    deadline: s.deadline, started: s.started, finished: s.finished,
+    flags: [...(s.flags || [])], result: null, ...(graded ? localOutcome(s) : {})};
+}
+
+function courseMeta(course) {
+  if (!course.view) return course;
+  const {questions, seconds, maximum} = course.view;
+  const listed = questions.reduce((n, q) => n + q.parts.length, 0);
+  const optional = questions.filter(q => q.optional);
+  const graded = listed - optional.slice(1).reduce((n, q) => n + q.parts.length, 0);
+  return {...course, count: questions.length, listed, graded, optional: optional.length, seconds, maximum};
+}
+
+function courseMode(label) {
+  if (label.includes("基礎練習")) return "基礎練習";
+  if (label.includes("固定模試")) return "固定模試";
+  if (label.includes("シャッフル")) return "シャッフル演習";
+  return "部分演習";
+}
+
+function formatDuration(seconds) {
+  const n = Math.max(0, Math.ceil(seconds));
+  return Math.floor(n / 60) + "分" + (n % 60 ? n % 60 + "秒" : "");
+}
+
+function courseFacts(c) {
+  if (!Number.isFinite(c.count)) return "";
+  const targets = c.listed === c.graded ? c.graded + "解答欄" :
+    "採点 " + c.graded + "欄 / 表示 " + c.listed + "欄";
+  return c.count + "大問 · " + targets + " · " + c.maximum + "点 · " + formatDuration(c.seconds);
+}
+
+function createDialog(title, style, fill, onClose) {
+  if (modal) return null;
+  const invoker = document.activeElement;
+  const dialog = element("dialog", undefined, document.body);
+  if (style) dialog.className = style;
+  modal = dialog;
+  const bar = element("header", undefined, dialog);
+  bar.className = "dialog-bar";
+  element("h2", title, bar).id = "dialog-title";
+  dialog.setAttribute("aria-labelledby", "dialog-title");
+  const close = button(bar, "閉じる", () => dialog.close());
+  const inner = element("div", undefined, dialog);
+  inner.className = "dialog-inner";
+  dialog.addEventListener("close", () => {
+    if (modal === dialog) modal = null;
+    dialog.remove();
+    const moved = onClose?.();
+    if (!moved && invoker?.isConnected) invoker.focus({preventScroll: true});
+  }, {once: true});
+  fill(inner, dialog);
+  dialog.showModal();
+  close.focus({preventScroll:true});
+  return dialog;
+}
+
+function startConfirmation(value) {
+  if (busy) return;
+  const fixed = typeof value === "number" ? courseList[value] : null;
+  createDialog("受験を始める", "sheet", (inner, dialog) => {
+    if (fixed) {
+      element("h3", fixed.label, inner);
+      element("p", courseMode(fixed.label) + " · " + courseFacts(fixed), inner);
+      if (fixed.optional) element("p", "選択Bは表示された候補から1大問を選びます。", inner);
+    } else {
+      element("p", ({theory:"理論", power:"電力", law:"法規"})[value.subject] + " · " +
+        (value.mode === "unseen" ? "初見優先" : "ランダム") + "の部分演習", inner);
+      element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
+    }
+    element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
+    element("p", "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
+    button(inner, "開始する", () => {
+      if (!dialog.open) return;
+      dialog.close();
+      open(value, true);
+    }, true).autofocus = true;
+  });
+}
+
+function historyRows(parent, rows, title) {
+  const section = element("section", undefined, parent);
+  const heading = element("h2", title, section);
+  heading.tabIndex = -1;
+  section.className = "home-section panel";
+  if (!rows.length) element("p", "受験履歴はまだありません。", section).className = "secondary";
+  for (const item of rows) {
+    const line = element("div", undefined, section);
+    line.className = "course-row";
+    const description = element("div", undefined, line);
+    element("h3", item.label, description);
+    const date = new Date(item.started * 1000).toLocaleString();
+    const status = item.result ? item.result.score + " / " + item.result.maximum + "点" : "中断中・時間は進みます";
+    element("p", date + " · " + status, description).className = "course-facts";
+    if (item.available === false) element("span", "旧版の得点記録", line);
+    else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false), !item.result);
+  }
+}
+
+async function home({syncRoute = true, keepMessage = false} = {}) {
+  const leavingExam = Boolean(current);
+  clearInterval(timer);
+  timer = null;
+  current = null;
+  busy = false;
+  if (syncRoute) setRoute(null, true);
+  if (!keepMessage) showMessage();
+  showScreen(false);
+  app.replaceChildren();
+  window.scrollTo(0, 0);
+  try {
+    let history;
+    let subjects;
+    if (offline) {
+      courseList = offline.courses.map(courseMeta);
+      const valid = Object.entries(sessions).filter(([, value]) => validSession(value));
+      if (valid.length !== Object.keys(sessions).length) showMessage("一部の旧履歴は表示できません。記録は保存領域に残しています。");
+      history = valid.reverse().map(([id, item]) => {
+        const s = localSession(id);
+        return {id, label: s.view.label, started: item.started / 1000, result: s.result};
+      });
+      subjects = offline.assembly?.subjects;
+    } else {
+      const loaded = await api("courses");
+      courseList = loaded.courses;
+      history = loaded.history;
+      subjects = loaded.assembly;
+    }
+    const interrupted = history.filter(s => !s.result && s.available !== false);
+    if (interrupted.length) historyRows(app, interrupted, "受験を再開");
+    const listing = element("section", undefined, app);
+    listing.className = "home-section panel";
+    element("h2", "受験コース", listing);
+    const tabs = element("div", undefined, listing);
+    tabs.className = "actions filter-row";
+    tabs.setAttribute("aria-label", "科目");
+    const list = element("ul", undefined, listing);
+    list.className = "course-list";
+    const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
+    subjectTab = subjectsInList.includes(subjectTab) ? subjectTab : subjectsInList[0];
+    const subjectButtons = new Map();
+    function showCourses() {
+      for (const [label, control] of subjectButtons) control.setAttribute("aria-pressed", subjectTab === label);
+      list.replaceChildren();
+      courseList.forEach((course, index) => {
+        const subject = course.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認";
+        if (subject !== subjectTab) return;
+        const li = element("li", undefined, list);
+        li.className = "course-row";
+        const description = element("div", undefined, li);
+        element("h3", course.label, description);
+        element("p", courseMode(course.label) + " · " + courseFacts(course), description).className = "course-facts";
+        if (course.note) element("p", course.note, description).className = "secondary";
+        button(li, "開始", () => startConfirmation(index), true).setAttribute("aria-label", course.label + " 開始");
+      });
+    }
+    for (const label of subjectsInList) {
+      const control = button(tabs, label, () => {subjectTab = label; showCourses();});
+      subjectButtons.set(label, control);
+    }
+    showCourses();
+    if (subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
+    historyRows(app, history.filter(s => s.result || s.available === false), "受験履歴");
+    if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
+  } catch {
+    showMessage("受験一覧を取得できません。受験入口を開き直してください。");
+  }
+}
+
+function assemblyPanel(parent, subjects) {
+  const section = element("section", undefined, parent);
+  section.className = "home-section panel";
+  element("h2", "部分演習を組む", section);
+  element("p", "初見優先は閲覧済みの問題・系列を除きます。不足時は対象数を減らし、既見問題で補いません。", section);
+  const settings = element("div", undefined, section);
+  settings.className = "actions";
+  function select(label, values) {
+    const wrap = element("label", label + " ", settings);
+    const input = element("select", undefined, wrap);
+    for (const [value, text] of values) element("option", text, input).value = value;
+    return input;
+  }
+  const subject = select("編成する科目", Object.entries(subjects).map(([key, opt]) => [key, opt.label]));
+  const mode = select("方式", [["unseen","初見優先"],["random","ランダム（既見を含む）"]]);
+  const size = select("希望問題数", Array.from({length:8}, (_,i) => [i+1,String(i+1)]));
+  size.value = "4";
+  const supply = element("p", "", section);
+  supply.className = "course-facts";
+  function showSupply() {
+    const available = subjects[subject.value]?.sets?.[1]?.length ?? subjects[subject.value]?.count;
+    if (Number.isInteger(available)) supply.textContent = "この科目の編成供給数 " + available + "大問";
+  }
+  subject.addEventListener("change", showSupply);
+  showSupply();
+  button(settings, "編成へ", () => startConfirmation({subject:subject.value, mode:mode.value, size:Number(size.value)}), true);
+}
+
+async function open(value, start, {restoreRoute = false} = {}) {
   if (busy) return;
   busy = true;
   saveError = false;
+  expiryBlocked = false;
   showMessage();
   try {
     let state;
@@ -223,7 +420,7 @@ async function open(value, start) {
         if (typeof value === "object") {
           selection = localAssembly(value);
           if (!selection) {
-            showMessage("希望条件に合う問題が不足しています。初見優先に既見の問題は追加されません。");
+            showMessage("希望条件に合う問題が不足しています。既見の問題を追加せず、今回は開始しません。");
             return;
           }
         } else {
@@ -241,43 +438,53 @@ async function open(value, start) {
         value = String(now) + "-" + Math.random().toString(36).slice(2);
         sessions[value] = {...selection, started: now, deadline: now + selection.seconds * 1000,
           answers: {}, selected: null, flags: [], final: false};
-        storeLocal();
+        storeLocal(value);
       }
-      state = localSession(value);
+      state = localSession(value, true);
+    } else if (start) {
+      const selection = typeof value === "object" ? value : {index: value};
+      const intent = JSON.stringify(selection);
+      if (!startRequest || startRequest.intent !== intent) {
+        const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
+          .map(byte => byte.toString(16).padStart(2, "0")).join("");
+        startRequest = {intent, nonce};
+      }
+      const requestStarted = Date.now();
+      state = await api("start", {...selection, request: startRequest.nonce});
+      startRequest = null;
+      if (state.state === "insufficient") {
+        showMessage("希望条件に合う問題が不足しています。既見の問題を追加せず、今回は開始しません。");
+        return;
+      }
+      state.deadline = requestStarted + state.remaining * 1000;
     } else {
-      if (start) {
-        const selection = typeof value === "object" ? value : {index: value};
-        const intent = JSON.stringify(selection);
-        if (!startRequest || startRequest.intent !== intent) {
-          const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
-            .map(byte => byte.toString(16).padStart(2, "0")).join("");
-          startRequest = {intent, nonce};
-        }
-        state = await api("start", {...selection, request: startRequest.nonce});
-        startRequest = null;
-        if (state.state === "insufficient") {
-          showMessage("希望条件に合う問題が不足しています。初見優先に既見の問題は追加されません。");
-          return;
-        }
-      } else {
-        state = await api("session", {id: value});
-      }
-      state.deadline = Date.now() + state.remaining * 1000;
+      const receivedAt = Date.now();
+      state = await api("session", {id: value});
+      state.deadline = receivedAt + state.remaining * 1000;
     }
     current = state;
-    render();
-    window.scrollTo(0, 0);
+    if (!state.result && offline && !storageReadable) saveError = true;
+    if (!restoreRoute) setRoute(state.id);
+    const remembered = rememberedIndex(state.id);
+    questionIndex = Number.isInteger(remembered) ? Math.max(0, Math.min(remembered, state.view.questions.length - 1)) : 0;
+    renderFrame(state.result ? "result" : "exam");
   } catch {
+    if (restoreRoute) await home();
     showMessage("受験を開始または再開できませんでした。");
   } finally {
     busy = false;
+    if (current && !current.result) updateCountdown();
   }
 }
 
 function refreshSaveStatus() {
   const status = document.querySelector("#save-status");
-  if (status) status.textContent = saving ? "保存中…" : saveError ? "未保存の変更があります。" :
-    (offline ? "端末に保存済み" : "サーバーに保存済み");
+  if (status) {
+    status.textContent = saving ? "保存中" : saveError ? "未保存" : "保存済";
+    status.dataset.error = String(saveError);
+  }
+  const retry = document.querySelector("#retry-save");
+  if (retry) retry.hidden = !saveError && !expiryBlocked;
 }
 
 function snapshot(s) {
@@ -285,13 +492,17 @@ function snapshot(s) {
     write_version: s.write_version};
 }
 
-function queueSave() {
+function queueSave({finalizing = false} = {}) {
   const s = current;
   if (!s) return;
   if (offline) {
-    const {answers, selected, flags} = snapshot(s);
-    Object.assign(sessions[s.id], {answers, selected, flags});
-    storeLocal();
+    if (s.result && !finalizing) {
+      storeLocal(s.id);
+    } else {
+      const {answers, selected, flags} = snapshot(s);
+      sessions[s.id] = {...sessions[s.id], answers, selected, flags};
+      storeLocal(s.id);
+    }
     refreshSaveStatus();
     return;
   }
@@ -301,14 +512,13 @@ function queueSave() {
   refreshSaveStatus();
   const task = pending.then(async () => {
     try {
-      delete payload.write_version;
-      if (s.write_version !== undefined) payload.write_version = s.write_version;
+      payload.write_version = s.write_version;
       const saved = await api("save", payload);
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
       saveError = false;
     } catch {
       saveError = true;
-      showMessage("回答を保存できませんでした。締切前に保存を再試行してください。");
+      showMessage("回答の保存に失敗しました。受験を終了する前に保存を再試行してください。");
     }
   });
   pending = task;
@@ -318,76 +528,295 @@ function queueSave() {
   });
 }
 
-async function finish(expired = false) {
-  if (!current || current.result || busy) return;
-  if (!expired && current.view.questions.some(q => q.optional) && !current.selected) {
-    showMessage("採点するB問題を選んでください。");
-    document.querySelector("#route-choice")?.focus();
-    return;
+function active(q) {
+  return !q.optional || q.number === current.selected;
+}
+
+function progress() {
+  const questions = current.view.questions;
+  const graded = questions.filter(active).flatMap(q => q.parts);
+  const answered = graded.filter(p => current.answers[p.slot]).length;
+  const optional = questions.find(q => q.optional);
+  return {answered, total: graded.length, unanswered: graded.length - answered,
+    unselected: optional && !current.selected ? optional.parts.length : 0,
+    flags: new Set(current.flags || []).size};
+}
+
+function updateProgress() {
+  const text = document.querySelector("#unanswered");
+  if (!text) return;
+  const s = progress();
+  text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length +
+    " · 回答 " + s.answered + " / " + s.total + "欄";
+  if (s.unselected) element("span", " · B未選択", text).className = "cbt-badge";
+  for (const badge of document.querySelectorAll("[data-part-slot]")) {
+    const currentBlock = current.view.questions[questionIndex];
+    badge.textContent = active(currentBlock) ? current.answers[badge.dataset.partSlot] ? "回答済み" : "未回答" : "採点対象外";
   }
+}
+
+function secondsLeft() {
+  return Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
+}
+
+function updateCountdown() {
+  const node = document.querySelector("#remaining");
+  if (!node || !current || current.result) return;
+  const sec = secondsLeft();
+  const clock = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  if (node.textContent !== "残り " + clock) node.textContent = "残り " + clock;
+  node.dataset.warning = sec <= 60 ? "urgent" : sec <= 300 ? "soon" : "";
+  if (!sec && !busy && !expiryBlocked) finish(true);
+}
+
+function canEdit() {
+  if (!current || current.result || busy) return false;
+  if (Date.now() < current.deadline) return true;
+  updateCountdown();
+  return false;
+}
+
+async function finish(expired) {
+  if (!current || current.result || busy) return;
+  if (!expired && progress().unselected) return;
   busy = true;
+  if (modal?.open) modal.close();
   showMessage();
   try {
     await pending;
     const s = current;
+    expired ||= Date.now() >= s.deadline;
     if (offline) {
-      sessions[s.id].final = true;
-      queueSave();
+      sessions[s.id] = {...sessions[s.id], final: true, finished: expired ? s.deadline : Date.now()};
+      queueSave({finalizing:true});
       current = localSession(s.id);
     } else {
-      const state = await api(expired ? "session" : "submit", expired ? {id: s.id} :
-        snapshot(s));
-      serverUpdate(state);
-      if (current.result) {
-        if (expired && saveError) showMessage("締切までにサーバーに保存された回答で採点しました。");
+      const since = Date.now();
+      let state;
+      try {
+        state = await api(expired ? "session" : "submit", expired ? {id:s.id} : snapshot(s));
+      } catch (error) {
+        state = await api("session", {id:s.id});
+        if (!state.result) throw error;
+      }
+      if (state.result) {
+        if (saveError && expired) showMessage("締切までにサーバーに保存された回答で採点しました。");
         saveError = false;
       }
+      current = {...state, deadline: since + state.remaining * 1000};
     }
-    if (current.result) {
-      render();
-      window.scrollTo(0, 0);
-      document.querySelector("#result")?.focus();
-    }
+    if (current.result) renderFrame("result");
+    else showMessage("サーバーの締切前です。残り時間を同期しました。");
   } catch {
-    showMessage("採点結果を取得できません。接続を確認して履歴から再開してください。");
+    expiryBlocked = expired;
+    refreshSaveStatus();
+    showMessage(expired ? "締切後の結果を取得できません。通信確認後に結果を再取得してください。" :
+      "提出結果を確認できません。通信確認後に再試行してください。");
   } finally {
     busy = false;
   }
 }
 
-function serverUpdate(state) {
-  current = {...state, deadline: Date.now() + state.remaining * 1000};
-}
-
-function active(q) {
-  return !q.optional || q.number === current.selected;
-}
-
-function progressText() {
-  const missing = unanswered();
-  return !current.selected && current.view.questions.some(q => q.optional) ?
-    "必須の未回答 " + missing + "欄 · 選択B未選択" : "未回答 " + missing + "欄";
-}
-
-function unanswered() {
-  return current.view.questions.filter(active)
-    .flatMap(q => q.parts).filter(p => !current.answers[p.slot]).length;
-}
-
-function describeProgress() {
-  const node = document.querySelector("#remaining");
-  if (!node || !current || current.result) return;
-  const sec = Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
-  node.textContent = "残り " + Math.floor(sec / 60) + "分" + String(sec % 60).padStart(2, "0") + "秒";
-  if (sec === 0) {
-    clearInterval(timer);
-    finish(true);
+async function leave(fromBack = false) {
+  if (busy) {
+    if (fromBack && current) setRoute(current.id);
+    return;
   }
+  busy = true;
+  try {
+    await pending;
+    if (saveError) {
+      if (fromBack && current) setRoute(current.id);
+      showMessage("未保存の回答があります。ページを離れる前に保存を再試行してください。");
+      return;
+    }
+    await home({syncRoute:!fromBack});
+  } finally {
+    busy = false;
+  }
+}
+
+function askLeave() {
+  if (current.result) { leave(); return; }
+  createDialog("保存して中断", "sheet", (inner, dialog) => {
+    element("p", "一覧に戻っても制限時間は進みます。再開すると最後に開いた問題に戻ります。", inner);
+    button(inner, "保存して一覧へ", () => {dialog.close(); leave();}, true);
+  });
+}
+
+function questionName(q) {
+  return q.number.startsWith("Q") ? "問" + q.number.slice(1) : "問" + q.number;
+}
+
+function moveTo(index) {
+  if (index < 0 || index >= current.view.questions.length) return;
+  questionIndex = index;
+  rememberPosition();
+  renderQuestion();
+}
+
+function jumpFilter(q, filter) {
+  if (filter === "flag") return current.flags?.includes(q.number);
+  if (filter === "unanswered") return active(q) && q.parts.some(p => !current.answers[p.slot]);
+  if (filter === "wrong") return active(q) && q.parts.some(p => {
+    const review = current.review?.[p.slot];
+    return review?.chosen && review.chosen !== String(review.correct);
+  });
+  return true;
+}
+
+function questionState(q) {
+  const count = q.parts.filter(p => current.answers[p.slot]).length;
+  const value = count === q.parts.length ? "回答済み" : count ? "一部回答" : "未回答";
+  const route = q.optional ? !current.selected ? "選択B未選択" : active(q) ? "選択B・採点対象" : "選択B・対象外" : "";
+  return [value + (q.parts.length > 1 && active(q) ? " " + count + "/" + q.parts.length : ""), route]
+    .filter((text, index) => text && (active(q) || index !== 0)).join(" · ");
+}
+
+function showQuestionList(initial = "all") {
+  let selected = initial;
+  let targeted = null;
+  let end = false;
+  createDialog(viewMode === "review" ? "復習一覧" : "問題一覧", "sheet", (inner, dialog) => {
+    const s = progress();
+    element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問" +
+      (s.unselected ? " · 選択B未選択 " + s.unselected + "欄" : ""), inner);
+    const filters = element("div", undefined, inner);
+    filters.className = "actions filter-row";
+    filters.setAttribute("aria-label", "問題フィルタ");
+    const choices = [["all","全問"],["unanswered","未回答"],["flag","見直し"]];
+    if (viewMode === "review") choices.splice(1,0,["wrong","間違い"]);
+    const controls = new Map();
+    const list = element("div", undefined, inner);
+    list.className = "jump-grid";
+    function update() {
+      for (const [k, b] of controls) b.setAttribute("aria-pressed", k === selected);
+      list.replaceChildren();
+      for (const [index, q] of current.view.questions.entries()) {
+        if (!jumpFilter(q, selected)) continue;
+        const tile = button(list, "", () => {targeted = index; dialog.close();});
+        if (index === questionIndex) tile.setAttribute("aria-current", "true");
+        element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
+        const marked = current.flags?.includes(q.number) ? " · 見直し" : "";
+        element("small", questionState(q) + marked, tile);
+      }
+      if (!list.childElementCount) element("p", "該当する問題はありません。", list);
+    }
+    for (const [k,text] of choices) controls.set(k, button(filters,text,() => {selected=k; update();}));
+    update();
+    if (!current.result) {
+      button(inner, "終了確認へ", () => {end = true; dialog.close();});
+    }
+  }, () => {
+    if (!current) return false;
+    if (targeted !== null) {moveTo(targeted); return true;}
+    if (end) {showFinish(); return true;}
+    return false;
+  });
+}
+
+function showFinish() {
+  if (!canEdit()) return;
+  let reopen = null;
+  let choose = false;
+  createDialog("受験の終了確認", "sheet", (inner,dialog) => {
+    const s = progress();
+    element("p", "残り " + formatDuration(secondsLeft()) + " · 回答 " + s.answered + " / " + s.total + "欄", inner);
+    element("p", "未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問", inner);
+    if (s.unselected) {
+      element("p", "選択Bが未選択です。提出前に選んでください。締切時はB選択枠が無得点になります。", inner).className = "route-panel";
+    } else {
+      element("p", "提出すると採点が確定します。提出後は回答を変更できません。", inner);
+    }
+    const actions = element("div", undefined, inner);
+    actions.className = "actions";
+    button(actions, "受験を続ける", () => dialog.close());
+    if (s.unanswered) button(actions, "未回答へ戻る", () => {reopen = "unanswered"; dialog.close();});
+    if (s.flags) button(actions, "見直しへ戻る", () => {reopen = "flag"; dialog.close();});
+    if (s.unselected) button(actions, "選択Bへ移動", () => {choose = true; dialog.close();}, true);
+    else button(actions, "提出して採点", () => finish(false), true);
+  }, () => {
+    if (!current || current.result || busy) return false;
+    if (reopen) {showQuestionList(reopen); return true;}
+    if (choose) {moveTo(current.view.questions.findIndex(q => q.optional)); return true;}
+    return false;
+  });
+}
+
+function zoomMedia(node, name) {
+  const anchor = document.createComment("media-position");
+  node.before(anchor);
+  let moved = false;
+  const dialog = createDialog(name + "の拡大表示", "zoom", inner => {
+    const size = node.getBoundingClientRect();
+    const svg = node.querySelector("svg");
+    const intrinsic = Math.max(1, svg?.viewBox?.baseVal?.width || node.scrollWidth || size.width);
+    const displayRatio = svg?.viewBox?.baseVal?.width > 0 ? intrinsic / Math.max(1, size.width) : 1;
+    const tools = element("div", undefined, inner);
+    tools.className = "actions";
+    const pan = element("div", undefined, inner);
+    pan.className = "zoom-pan";
+    pan.tabIndex = 0;
+    pan.setAttribute("aria-label", name + "。拡大後はスクロールで範囲を移動できます");
+    const canvas = element("div", undefined, pan);
+    canvas.className = "zoom-space";
+    const art = element("div", undefined, canvas);
+    art.className = "zoom-art";
+    const width = Math.max(1, size.width, node.scrollWidth);
+    art.style.width = width + "px";
+    art.append(node);
+    moved = true;
+    let scale = 1;
+    let fitSelected = true;
+    const sizeLabel = element("small", "", tools);
+    function setScale(next) {
+      scale = Math.min(5, Math.max(.25, next));
+      art.style.transform = "scale(" + scale + ")";
+      canvas.style.width = Math.ceil(Math.max(art.scrollWidth, width) * scale) + "px";
+      canvas.style.height = Math.ceil(art.scrollHeight * scale) + "px";
+      sizeLabel.textContent = Math.round(scale * 100) + "%";
+    }
+    function fit() {
+      fitSelected = true;
+      setScale(Math.min(pan.clientWidth / Math.max(1, art.scrollWidth),
+        pan.clientHeight / Math.max(1, art.scrollHeight)));
+      pan.scrollTo(0,0);
+    }
+    button(tools, "縮小", () => {fitSelected=false; setScale(scale / 1.25);});
+    button(tools, "拡大", () => {fitSelected=false; setScale(scale * 1.25);});
+    button(tools, "全体", fit);
+    button(tools, "原寸", () => {fitSelected=false; setScale(displayRatio);});
+    requestAnimationFrame(fit);
+    const resize = new ResizeObserver(() => {if (fitSelected) fit();});
+    resize.observe(pan);
+    modal.addEventListener("close", () => resize.disconnect(), {once:true});
+  }, () => {
+    if (moved) anchor.replaceWith(node);
+    else anchor.remove();
+    return false;
+  });
+  if (!dialog) anchor.remove();
+}
+
+function wrapMedia(content, parent, name) {
+  const frame = element("div", undefined, parent);
+  frame.className = "media-frame";
+  frame.append(content);
+  button(frame, "拡大", () => zoomMedia(content, name)).setAttribute("aria-label", name + "を拡大");
+}
+
+function safeMarkup(text, parent, name = "") {
+  if (!text) return;
+  const wrapper = element("figure");
+  // Only the existing, server-validated markup projection reaches this sink.
+  wrapper.innerHTML = text;
+  if (name) wrapMedia(wrapper, parent, name);
+  else parent.append(wrapper);
 }
 
 function addTable(p, parent) {
   if (!p.columns.length) return;
-  const wrap = element("div", undefined, parent);
+  const wrap = element("div");
   wrap.className = "table";
   wrap.tabIndex = 0;
   wrap.setAttribute("aria-label", "組合せ表");
@@ -400,166 +829,284 @@ function addTable(p, parent) {
     element("th", String(index + 1), row).scope = "row";
     for (const cell of entry.cells) element("td", cell, row);
   }
+  wrapMedia(wrap, parent, "組合せ表");
 }
 
 function answerControls(p, target, enabled) {
+  const choices = element("div", undefined, target);
+  choices.className = "choice-list";
   for (const [index, entry] of p.choices.entries()) {
-    const label = element("label", undefined, target);
-    label.className = "choice";
+    const label = element("label", undefined, choices);
+    label.className = enabled ? "choice" : "choice disabled";
     const radio = element("input", undefined, label);
     radio.type = "radio";
     radio.name = p.slot;
     radio.value = String(index + 1);
     radio.disabled = !enabled;
     radio.checked = current.answers[p.slot] === radio.value;
-    element("span", p.columns.length ? radio.value : radio.value + "　" + entry.text, label);
-    safeMarkup(entry.math, label);
+    const body = element("span", undefined, label);
+    body.className = "choice-body";
+    element("span", p.columns.length ? radio.value : radio.value + "　" + entry.text, body);
+    safeMarkup(entry.math, body);
+    element("span", "✓", label).setAttribute("aria-hidden", "true");
+    label.lastElementChild.className = "choice-tick";
     radio.addEventListener("change", () => {
+      if (!canEdit()) {
+        for (const input of choices.querySelectorAll("input")) input.checked = current.answers[p.slot] === input.value;
+        return;
+      }
       current.answers[p.slot] = radio.value;
-      document.querySelector("#unanswered").textContent = progressText();
+      updateProgress();
       queueSave();
     });
   }
-  if (enabled) button(target, "回答を消す", () => {
-    delete current.answers[p.slot];
-    for (const radio of target.querySelectorAll("input")) radio.checked = false;
-    document.querySelector("#unanswered").textContent = progressText();
-    queueSave();
-  });
+  if (enabled) {
+    const clear = button(target, "回答を消す", () => {
+      if (!canEdit()) return;
+      delete current.answers[p.slot];
+      for (const radio of choices.querySelectorAll("input")) radio.checked = false;
+      updateProgress();
+      queueSave();
+    });
+    clear.className = "clear-answer";
+  }
 }
 
-function renderReview(review, target) {
+function renderReview(review, target, points) {
   const details = element("details", undefined, target);
+  details.className = "review-details";
+  details.open = true;
   const chosen = review.chosen;
-  element("summary", (chosen === String(review.correct) ? "正解" : chosen ? "不正解" : "未回答") +
-    " · 正答 " + review.correct + " · 解説", details);
+  const correct = chosen === String(review.correct);
+  element("summary", "解説", details);
+  const verdict = element("p", (correct ? "✓ 正解" : chosen ? "× 不正解" : "− 未回答") +
+    " · あなたの回答 " + (chosen || "なし") + " · 正答 " + review.correct +
+    " · " + (correct ? points : 0) + " / " + points + "点", details);
+  verdict.className = "review-summary";
+  verdict.dataset.correct = String(correct);
   for (const line of review.lines) element("p", line, details);
   if (!review.lines.length) element("p", "この問題の解説は未整備です。", details);
   safeMarkup(review.formula, details);
-  safeMarkup(review.figure, details);
-  for (const [index, reason] of review.rationales.entries()) {
-    if (reason) element("p", String(index + 1) + "　" + reason, details);
-  }
-}
-
-function showQuestionList() {
-  const overlay = element("dialog", undefined, document.body);
-  element("h2", "問題一覧", overlay);
-  button(overlay, "閉じる", () => overlay.close());
-  const list = element("div", undefined, overlay);
-  list.className = "jump-grid";
-  for (const [index, q] of current.view.questions.entries()) {
-    const filled = q.parts.filter(p => current.answers[p.slot]).length;
-    const flag = current.flags?.includes(q.number) ? " · 見直し" : "";
-    const text = q.optional && !active(q) ? "B未選択" :
-      filled === q.parts.length ? "回答済み" : filled ? "一部回答" : "未回答";
-    button(list, questionName(q) + " · " + text + flag, () => {
-      overlay.close();
-      const heading = document.querySelector("#question-" + index);
-      heading.focus({preventScroll:true});
-      heading.scrollIntoView({block:"start"});
+  safeMarkup(review.figure, details, "解説図");
+  if (review.rationales.some(Boolean)) {
+    element("h3", "選択肢の理由", details);
+    const list = element("ol", undefined, details);
+    list.className = "reason-list";
+    review.rationales.forEach((reason, i) => {
+      if (reason) element("li", reason, list).value = i + 1;
     });
   }
-  overlay.addEventListener("close", () => overlay.remove());
-  overlay.showModal();
 }
 
-function questionName(q) {
-  return q.number.startsWith("Q") ? "問" + q.number.slice(1) : "問" + q.number;
-}
-
-function render() {
-  app.replaceChildren();
-  clearInterval(timer);
-  const {view, result} = current;
-  element("h2", view.label, app);
-  if (view.note) element("p", view.note, app);
-  const summary = element("div", undefined, app);
-  summary.className = "summary";
-  if (result) {
-    const score = element("h3", result.score + " / " + result.maximum + "点 · 未回答 " + result.unanswered + "欄", summary);
-    score.id = "result";
-    score.tabIndex = -1;
-    if (result.unselected) element("p", "B問題は未選択で締め切られました。選択Bの" +
-      result.unselected + "欄は無得点です。特定のB問題への割当はありません。", summary);
-  } else {
-    const bar = element("div", undefined, app);
-    bar.className = "exam-bar";
-    app.insertBefore(bar, summary);
-    const progress = element("p", "", bar);
-    progress.id = "remaining";
-    button(bar, "問題一覧", showQuestionList);
-    element("p", progressText(), summary).id = "unanswered";
+function changeRoute(next) {
+  if (!canEdit() || next === current.selected) return;
+  const old = current.view.questions.find(q => q.optional && q.number === current.selected);
+  function apply() {
+    if (!canEdit()) return;
+    if (old) for (const p of old.parts) delete current.answers[p.slot];
+    current.selected = next;
+    queueSave();
+    renderQuestion();
   }
-  const actions = element("div", undefined, summary);
-  actions.className = "actions";
-  button(actions, result ? "受験一覧・履歴へ" : "保存して一覧へ", async () => {
-    await pending;
-    if (!saveError) home();
-    else showMessage("未保存の回答があります。保存を再試行してください。");
+  if (!old?.parts.some(p => current.answers[p.slot])) {apply(); return;}
+  createDialog("選択Bを変更する", "sheet", (inner, dialog) => {
+    element("p", "採点対象を変更すると、これまでの選択Bの回答が消えます。", inner);
+    button(inner, "回答を消して変更", () => {dialog.close(); apply();}, true);
   });
-  if (!result || offline) button(actions, "保存を再試行", queueSave);
-  if (!result) button(actions, "提出して採点", () => {
-    if (window.confirm("受験を終了して採点しますか？　未回答 " + unanswered() + "欄")) finish();
-  }, true);
-  if (!result && view.questions.some(q => q.optional)) {
-    const label = element("label", "採点するB問題 ", actions);
-    const choice = element("select", undefined, label);
-    choice.id = "route-choice";
-    element("option", "選択してください", choice).value = "";
-    for (const q of view.questions.filter(q => q.optional)) element("option", q.number, choice).value = q.number;
-    choice.value = current.selected || "";
-    choice.addEventListener("change", () => {
-      const prior = current.selected;
-      const next = choice.value || null;
-      const old = view.questions.find(q => q.optional && q.number === prior);
-      if (old && old.parts.some(p => current.answers[p.slot]) && !window.confirm("選択を変えると、前の選択問題の回答が消えます。変更しますか？")) {
-        choice.value = prior;
-        return;
-      }
-      if (old) for (const p of old.parts) delete current.answers[p.slot];
-      current.selected = next;
+}
+
+function showExamTools() {
+  let action = "";
+  createDialog("受験メニュー", "sheet", (inner, dialog) => {
+    inner.classList.add("exam-tools");
+    button(inner, "回答を保存", () => {dialog.close(); queueSave();});
+    button(inner, "保存して中断", () => {action="leave"; dialog.close();});
+    button(inner, "終了確認へ", () => {action="submit"; dialog.close();});
+  }, () => {
+    if (current?.result || viewMode !== "exam") return false;
+    if (action === "leave") {askLeave(); return true;}
+    if (action === "submit") {showFinish(); return true;}
+    return false;
+  });
+}
+
+function renderQuestion() {
+  if (!current || viewMode === "result") return;
+  examContent.replaceChildren();
+  const q = current.view.questions[questionIndex];
+  const article = element("article", undefined, examContent);
+  article.className = "practice-question";
+  const title = element("div", undefined, article);
+  title.className = "question-head";
+  const caption = element("div", undefined, title);
+  const heading = element("h2", questionName(q), caption);
+  heading.id = "question-heading";
+  element("p", (q.optional ? "選択B" : q.parts.length === 2 ? "必須B" : "A問題") + " · " +
+    q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
+  if (!current.result) {
+    const flag = button(title, "見直し", () => {
+      if (!canEdit()) return;
+      const marks = new Set(current.flags || []);
+      if (marks.has(q.number)) marks.delete(q.number);
+      else marks.add(q.number);
+      current.flags = [...marks];
+      flag.setAttribute("aria-pressed", marks.has(q.number));
+      flag.textContent = marks.has(q.number) ? "★ 見直し" : "☆ 見直し";
       queueSave();
-      render();
-      document.querySelector("#route-choice")?.focus();
     });
+    flag.className = "review-flag";
+    flag.setAttribute("aria-label", "見直し");
+    flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
+    flag.textContent = current.flags?.includes(q.number) ? "★ 見直し" : "☆ 見直し";
+  } else if (current.flags?.includes(q.number)) {
+    element("small", "★ 見直し", title).className = "flag";
   }
-  const save = element("p", "", summary);
-  save.id = "save-status";
-  save.setAttribute("role", "status");
+  if (q.optional) {
+    const box = element("div", undefined, article);
+    box.className = "route-panel";
+    element("p", active(q) ? "選択B・採点対象" : current.selected ? "選択B・採点対象外" : "選択B・未選択", box);
+    if (!active(q) && !current.result) button(box, "このB問題を選ぶ", () => changeRoute(q.number));
+    if (!active(q) && current.result) element("small", "この問題は得点・解説の対象外です。", box);
+  }
+  element("p", q.stem, article);
+  safeMarkup(q.figure, article, "問題図");
+  const partBlocks = [];
+  if (q.parts.length > 1) {
+    const links = element("div", undefined, article);
+    links.className = "actions";
+    q.parts.forEach((p, i) => button(links, "小問 " + p.number, () => focusAt(partBlocks[i])));
+  }
+  for (const p of q.parts) {
+    const target = element("fieldset", undefined, article);
+    const label = element("legend", (p.number || "選択肢") + " · " + p.points + "点", target);
+    partBlocks.push(label);
+    if (q.parts.length > 1) {
+      const partActions = element("div", undefined, target);
+      partActions.className = "actions";
+      if (!current.result) element("small", "", partActions).dataset.partSlot = p.slot;
+      button(partActions, "共通問題文へ", () => focusAt(heading));
+    }
+    if (p.prompt) element("p", p.prompt, target);
+    addTable(p, target);
+    answerControls(p, target, !current.result && active(q));
+    if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points);
+  }
+  navigatorBar.prev.disabled = questionIndex === 0;
+  navigatorBar.next.disabled = questionIndex + 1 === current.view.questions.length;
+  scrollPane.scrollTop = 0;
+  focusHeading(heading);
+  updateProgress();
+  if (current.result) document.querySelector("#review-position").textContent =
+    "復習 · 問 " + (questionIndex + 1) + " / " + current.view.questions.length;
+}
+
+function focusAt(node) {
+  if (!node) return;
+  focusHeading(node);
+  node.scrollIntoView({block:"start"});
+}
+
+function renderResult() {
+  const {view, result, review} = current;
+  const card = element("section", undefined, examContent);
+  card.className = "result-card panel";
+  const heading = element("h2", "採点結果", card);
+  heading.id = "result";
+  focusHeading(heading);
+  element("p", courseMode(view.label), card).className = "course-facts";
+  element("p", result.score + " / " + result.maximum + "点", card).className = "result-score";
+  const values = Object.values(review);
+  const correct = values.filter(r => r.chosen === String(r.correct)).length;
+  const answered = values.filter(r => r.chosen).length;
+  const stats = element("dl", undefined, card);
+  stats.className = "result-stats";
+  for (const [label,value] of [["回答済み",answered],["未回答",result.unanswered],["正解",correct],["不正解",answered-correct]]) {
+    const box = element("div", undefined, stats);
+    element("dt",label,box);
+    element("dd",value+"欄",box);
+  }
+  if (current.finished && current.started) element("p","所要時間 " + formatDuration((current.finished-current.started)/1000),card);
+  if (result.unselected) element("p","締切までに選択Bが選ばれなかったため、選択枠 " + result.unselected + "欄は無得点です。",card);
+  const resultStatus = element("p", "", card);
+  resultStatus.id = "save-status";
+  const actions = element("div", undefined, card);
+  actions.className = "actions";
+  const retry = button(actions, "保存を再試行", () => queueSave());
+  retry.id = "retry-save";
   refreshSaveStatus();
-  for (const [index, q] of view.questions.entries()) {
-    const article = element("article", undefined, app);
-    article.className = "practice-question";
-    const heading = element("h3", questionName(q) + (q.optional ? "（選択B）" : ""), article);
-    heading.id = "question-" + index;
-    heading.tabIndex = -1;
-    if (!result) {
-      const flag = button(article, "見直し", () => {
-        const flags = new Set(current.flags || []);
-        if (flags.has(q.number)) flags.delete(q.number);
-        else flags.add(q.number);
-        current.flags = [...flags];
-        flag.setAttribute("aria-pressed", flags.has(q.number));
-        queueSave();
-      });
-      flag.className = "review-flag";
-      flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
-    }
-    element("p", q.stem, article);
-    safeMarkup(q.figure, article);
-    for (const p of q.parts) {
-      const target = element("fieldset", undefined, article);
-      element("legend", p.number + "　" + p.points + "点", target);
-      if (p.prompt) element("p", p.prompt, target);
-      addTable(p, target);
-      answerControls(p, target, !result && active(q));
-      if (result && current.review[p.slot]) renderReview(current.review[p.slot], target);
-    }
+  button(actions, "問題別に復習", () => renderFrame("review"), true);
+  const index = courseList.findIndex(c => c.label === view.label);
+  if (index >= 0) button(actions,"再受験へ",() => startConfirmation(index));
+  button(actions,"受験一覧・履歴へ",() => leave());
+}
+
+function renderFrame(mode) {
+  clearInterval(timer);
+  timer = null;
+  showScreen(true);
+  viewMode = mode;
+  app.replaceChildren();
+  const frame = element("div", undefined, app);
+  frame.className = "cbt-frame";
+  const header = element("header", undefined, frame);
+  header.className = "cbt-head";
+  const row = element("div", undefined, header);
+  row.className = "cbt-head-row";
+  const name = element("span", current.view.label, row);
+  name.className = "cbt-title";
+  name.title = current.view.label;
+  if (mode === "exam") {
+    const clock = element("span", "", row);
+    clock.id = "remaining";
+    clock.setAttribute("role", "timer");
+    const stats = element("div", undefined, header);
+    stats.className = "cbt-head-row";
+    element("span", "", stats).id = "unanswered";
+    stats.firstElementChild.className = "cbt-progress";
+    const status = element("span", "", stats);
+    status.id = "save-status";
+    status.setAttribute("role", "status");
+  } else if (mode === "review") {
+    element("div", "", header).id = "review-position";
   }
-  if (!result) {
-    timer = setInterval(describeProgress, 250);
-    describeProgress();
+  scrollPane = element("div", undefined, frame);
+  scrollPane.className = "workspace-scroll";
+  examContent = element("div", undefined, scrollPane);
+  const footer = element("nav", undefined, frame);
+  footer.setAttribute("aria-label", "受験操作");
+  footer.className = "cbt-footer";
+  if (mode === "exam") {
+    const tools = element("div", undefined, examContent);
+    tools.className = "actions exam-tools";
+    button(tools, "メニュー", showExamTools);
+    const retry = button(tools, "保存を再試行", () => {
+      if (expiryBlocked) {expiryBlocked = false; finish(true);}
+      else queueSave();
+    });
+    retry.id = "retry-save";
+    refreshSaveStatus();
+    examContent = element("div", undefined, examContent);
+  }
+  if (mode === "result") {
+    footer.hidden = true;
+    renderResult();
+    return;
+  }
+  const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
+  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), true);
+  const next = button(footer, "次へ", () => moveTo(questionIndex+1));
+  navigatorBar = {prev, list, next};
+  if (mode === "review") {
+    const tools = element("div", undefined, examContent);
+    tools.className = "actions exam-tools";
+    button(tools, "採点結果へ", () => renderFrame("result"));
+    button(tools, "受験一覧・履歴へ", () => leave());
+    examContent = element("div", undefined, examContent);
+  }
+  renderQuestion();
+  if (mode === "exam") {
+    timer = setInterval(updateCountdown, 250);
+    updateCountdown();
   }
 }
 
@@ -569,5 +1116,30 @@ window.addEventListener("beforeunload", event => {
     event.returnValue = "";
   }
 });
+window.addEventListener("popstate", event => {
+  if (modal?.open) {
+    modal.close();
+    if (current) setRoute(current.id);
+    return;
+  }
+  if (current) {
+    if (event.state?.practice === current.id) return;
+    if (viewMode === "review") {setRoute(current.id); renderFrame("result");}
+    else if (event.state?.practice) {
+      if (!saveError && !saving && !busy) open(event.state.practice, false, {restoreRoute:true});
+      else setRoute(current.id);
+    } else leave(true);
+  } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true});
+});
+document.addEventListener("visibilitychange", () => {if (!document.hidden) updateCountdown();});
 if (offline) loadLocal();
-home();
+const resumeRoute = window.history.state?.practice;
+if (resumeRoute) {
+  if (offline) {
+    courseList = offline.courses.map(courseMeta);
+    open(resumeRoute,false,{restoreRoute:true});
+  } else api("courses").then(data => {courseList = data.courses;}).catch(() => {})
+    .then(() => open(resumeRoute,false,{restoreRoute:true}));
+} else {
+  home({keepMessage:true});
+}
