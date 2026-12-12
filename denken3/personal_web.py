@@ -31,8 +31,8 @@ def _page(offline=None):
     return body.encode(), policy
 
 
-def offline_page(courses, seal):
-    payload = {"key": seal[:20], "courses": [
+def offline_page(courses, seal, *, history_key=None):
+    payload = {"key": (history_key or seal)[:20], "courses": [
         {"label": c.label, "note": c.note, "shuffled": c.shuffled, "view": view, "keys": keys}
         for c in courses for view, keys in [c.view(shuffle=False)]
     ]}
@@ -95,22 +95,23 @@ def personal_web(courses, password, *, clock=time):
                     view, keys = courses[index].view()
                     key = token_urlsafe(18)
                     attempt = make_attempt(view, keys, deadline=now + view["seconds"])
-                    default = next((q["number"] for q in view["questions"] if q["optional"]), None)
-                    attempt.save({}, selected=default, now=now)
                     state = sessions[key] = {"view": view, "keys": keys, "attempt": attempt, "selected": None,
-                                             "default": default, "started": now, "result": None}
+                                             "flags": [], "started": now, "result": None}
                 else:
                     key = payload.get("id")
                     state = sessions[key]
                     view, keys, attempt = (state[k] for k in ("view", "keys", "attempt"))
-                    default = state["default"]
                     if path == "/api/session" and set(payload) != {"id"}:
                         raise ValueError("invalid resume")
                     if path in {"/api/save", "/api/submit"}:
                         chosen = payload.get("selected")
                         answers = payload.get("answers")
                         alternatives = {q["number"] for q in view["questions"] if q["optional"]}
-                        if (set(payload) != {"id", "selected", "answers"} or not isinstance(answers, dict)
+                        flags = payload.get("flags", state["flags"])
+                        questions = {q["number"] for q in view["questions"]}
+                        if (set(payload) - {"id", "selected", "answers", "flags"} or not isinstance(answers, dict)
+                                or not isinstance(flags, list) or any(f not in questions for f in flags)
+                                or len(flags) != len(set(flags))
                                 or (chosen is not None and (not isinstance(chosen, str) or chosen not in alternatives))
                                 or (chosen is None and any(p["slot"] in answers for q in view["questions"]
                                                            if q["optional"] for p in q["parts"]))):
@@ -118,16 +119,16 @@ def personal_web(courses, password, *, clock=time):
                         if state["result"] is not None:
                             raise ValueError("attempt is already final")
                         if path == "/api/save":
-                            attempt.save(answers, selected=chosen or default, now=now)
-                            state["selected"] = chosen
+                            attempt.save(answers, selected=chosen, now=now, allow_unselected=True)
+                            state["selected"], state["flags"] = chosen, flags
                         elif now < attempt.deadline:
                             state["result"] = attempt.submit(answers, selected=chosen, now=now)
-                            state["selected"] = chosen
+                            state["selected"], state["flags"] = chosen, flags
                 if state["result"] is None and now >= attempt.deadline:
-                    state["result"] = attempt.submit({}, now=now)
+                    state["result"] = attempt.submit({}, now=now, allow_unselected=True)
                 progress = attempt.progress()
                 result = {"id": key, "view": view, "answers": progress["answers"], "selected": state["selected"],
-                          "remaining": max(0, attempt.deadline - now), "result": state["result"]}
+                          "remaining": max(0, attempt.deadline - now), "result": state["result"], "flags": state["flags"]}
                 if state["result"] is not None:
                     result["review"] = marked(view, keys, progress["answers"], state["selected"])
                 return response(start, "200 OK", result)

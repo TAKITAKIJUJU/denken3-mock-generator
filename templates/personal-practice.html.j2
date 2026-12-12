@@ -22,8 +22,17 @@ button.primary { background: #174454; color: white }
 button:disabled { opacity: .6; cursor: default }
 button:focus-visible, select:focus-visible, label:focus-within { outline: 2px solid #244ac2; outline-offset: 2px }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
-.summary { position: sticky; top: 0; z-index: 1; background: #edf1f4; border-bottom: 1px solid #b5c3cd; padding: 8px 0 }
+.summary { position: relative; background: #edf1f4; border-bottom: 1px solid #b5c3cd; padding: 8px 0 }
 .summary p { margin: 0 }
+.exam-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; background: #edf1f4; border-bottom: 1px solid #b5c3cd }
+.exam-bar p { margin: 0 }
+.practice-question, fieldset, .choice { scroll-margin-top: 64px }
+dialog { width: min(95%, 520px); max-height: 86dvh; padding: 12px; border: 1px solid #64798a; border-radius: 8px; color: inherit }
+dialog::backdrop { background: #16283b88 }
+.jump-grid { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); margin-top: 12px }
+.jump-grid button { text-align: left }
+.review-flag[aria-pressed="true"] { background: #f6e6bc }
+#save-status { min-height: 1.5em; color: #5a422a }
 .notice { border-left: 4px solid #a96621; padding-left: 10px }
 figure { margin: 10px 0; overflow: auto; max-width: 100% }
 figure svg { display: block; margin: auto; max-width: 100%; height: auto }
@@ -45,7 +54,7 @@ details p, .saved { margin-top: 8px }
 <header>
 <h1>電験三種 個人練習</h1>
 <p class="notice">本人専用の練習用です。AI生成問題を使用しています。専門家の正式承認は前提にしていません。</p>
-{% if offline %}<p>オフライン版です。正答は提出後に画面に表示します。ソースを表示せずに受験してください。</p>{% endif %}
+{% if offline %}<p>オフライン版では回答と履歴を開いたブラウザーに保存します。受験中はソースを開かずに利用してください。</p>{% endif %}
 </header>
 <p id="message" role="status" aria-live="polite"></p>
 <div id="app"></div>

@@ -46,13 +46,19 @@ class Attempt:
             raise ValueError("this paper has no optional route")
         return self._mandatory
 
-    def save(self, answers, *, selected=None, now):
+    def save(self, answers, *, selected=None, now, allow_unselected=False):
         """Replace the saved snapshot before the deadline without exposing solutions."""
         if self._result is not None:
             raise ValueError("attempt is already final")
         if now >= self.deadline:
             raise ValueError("attempt has timed out")
-        active = {p.id:p for p in self._route(selected)}
+        if self._optional and selected is None and allow_unselected:
+            if len({len(group) for group in self._optional.values()}) != 1:
+                raise ValueError("unselected B routes must have the same response count")
+            route = self._mandatory
+        else:
+            route = self._route(selected)
+        active = {p.id:p for p in route}
         if any(key not in active or not isinstance(value,str) or value not in active[key].choices
                for key,value in answers.items()):
             raise ValueError("answer is outside the active scoring route")
@@ -61,7 +67,7 @@ class Attempt:
     def progress(self):
         return {"selected":self._selected,"answers":self._answers.copy(),"final":self._result is not None}
 
-    def submit(self, answers, *, selected=None, now):
+    def submit(self, answers, *, selected=None, now, allow_unselected=False):
         if self._result is not None:
             raise ValueError("attempt is already final")
         if now >= self.deadline:
@@ -69,8 +75,15 @@ class Attempt:
                 raise ValueError("attempt has timed out")
         else:
             self.save(answers,selected=selected,now=now)
-        used = self._route(self._selected)
-        self._result = {"score":sum(p.points for p in used if self._answers.get(p.id)==p.correct),
-                        "maximum":self.maximum,
-                        "unanswered":sum(p.id not in self._answers for p in used)}
+        if now >= self.deadline and allow_unselected and self._optional and self._selected is None:
+            if len({len(group) for group in self._optional.values()}) != 1:
+                raise ValueError("unselected B routes must have the same response count")
+            self._result = self._grade(self._mandatory) | {"unselected": len(next(iter(self._optional.values())))}
+        else:
+            self._result = self._grade(self._route(self._selected))
         return self._result.copy()
+
+    def _grade(self, used):
+        return {"score": sum(p.points for p in used if self._answers.get(p.id) == p.correct),
+                "maximum": self.maximum,
+                "unanswered": sum(p.id not in self._answers for p in used)}

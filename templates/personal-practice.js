@@ -10,6 +10,7 @@ let timer = null;
 let busy = false;
 let pending = Promise.resolve();
 let saveError = false;
+let saving = false;
 
 function element(tag, text, parent) {
   const node = document.createElement(tag);
@@ -50,8 +51,12 @@ function loadLocal() {
 function storeLocal() {
   try {
     localStorage.setItem(storageKey, JSON.stringify(sessions));
+    saveError = false;
+    return true;
   } catch {
-    showMessage("端末に保存できません。この画面を開いている間は受験できます。");
+    saveError = true;
+    showMessage("端末に保存できません。回答はこのタブ内にあります。保存を再試行してください。");
+    return false;
   }
 }
 
@@ -74,7 +79,7 @@ function localOutcome(session) {
   const base = offline.courses[session.index];
   const view = localView(session);
   const optional = view.questions.filter(q => q.optional);
-  const route = session.selected ?? optional[0]?.number;
+  const route = session.selected;
   const questions = view.questions.filter(q => !q.optional || q.number === route);
   const review = {};
   let score = 0;
@@ -85,10 +90,12 @@ function localOutcome(session) {
       const chosen = session.answers[part.slot];
       if (chosen === String(key.correct)) score += part.points;
       if (!chosen) unanswered++;
-      if (!q.optional || session.selected === q.number) review[part.slot] = {...key, chosen};
+      review[part.slot] = {...key, chosen};
     }
   }
-  return {result: {score, maximum: view.maximum, unanswered}, review};
+  const result = {score, maximum: view.maximum, unanswered};
+  if (optional.length && route === null) result.unselected = optional[0].parts.length;
+  return {result, review};
 }
 
 function localSession(id) {
@@ -98,7 +105,7 @@ function localSession(id) {
     storeLocal();
   }
   return {id, view: localView(s), selected: s.selected, answers: {...s.answers},
-    deadline: s.deadline, result: null, ...(s.final ? localOutcome(s) : {})};
+    deadline: s.deadline, flags: [...(s.flags || [])], result: null, ...(s.final ? localOutcome(s) : {})};
 }
 
 async function home() {
@@ -139,6 +146,7 @@ async function home() {
 async function open(value, start) {
   if (busy) return;
   busy = true;
+  saveError = false;
   showMessage();
   try {
     let state;
@@ -155,7 +163,7 @@ async function open(value, start) {
         const now = Date.now();
         value = String(now) + "-" + Math.random().toString(36).slice(2);
         sessions[value] = {index: offline.courses.indexOf(course), order, started: now,
-          deadline: now + course.view.seconds * 1000, answers: {}, selected: null, final: false};
+          deadline: now + course.view.seconds * 1000, answers: {}, selected: null, flags: [], final: false};
         storeLocal();
       }
       state = localSession(value);
@@ -163,7 +171,6 @@ async function open(value, start) {
       state = await api(start ? "start" : "session", start ? {index: value} : {id: value});
       state.deadline = Date.now() + state.remaining * 1000;
     }
-    saveError = false;
     current = state;
     render();
     window.scrollTo(0, 0);
@@ -174,24 +181,44 @@ async function open(value, start) {
   }
 }
 
+function refreshSaveStatus() {
+  const status = document.querySelector("#save-status");
+  if (status) status.textContent = saving ? "保存中…" : saveError ? "未保存の変更があります。" :
+    (offline ? "端末に保存済み" : "サーバーに保存済み");
+}
+
+function snapshot(s) {
+  return {id: s.id, answers: {...s.answers}, selected: s.selected, flags: [...(s.flags || [])]};
+}
+
 function queueSave() {
   const s = current;
-  if (!s || s.result || Date.now() >= s.deadline) return;
-  const payload = {id: s.id, answers: {...s.answers}, selected: s.selected};
+  if (!s) return;
   if (offline) {
-    Object.assign(sessions[s.id], {answers: payload.answers, selected: payload.selected});
+    const {answers, selected, flags} = snapshot(s);
+    Object.assign(sessions[s.id], {answers, selected, flags});
     storeLocal();
-  } else {
-    pending = pending.then(async () => {
-      try {
-        await api("save", payload);
-        saveError = false;
-      } catch {
-        saveError = true;
-        showMessage("回答を保存できませんでした。締切前であれば、接続を確認して回答を選び直してください。");
-      }
-    });
+    refreshSaveStatus();
+    return;
   }
+  if (s.result || Date.now() >= s.deadline) return;
+  const payload = snapshot(s);
+  saving = true;
+  refreshSaveStatus();
+  const task = pending.then(async () => {
+    try {
+      await api("save", payload);
+      saveError = false;
+    } catch {
+      saveError = true;
+      showMessage("回答を保存できませんでした。締切前に保存を再試行してください。");
+    }
+  });
+  pending = task;
+  task.then(() => {
+    if (pending === task) saving = false;
+    refreshSaveStatus();
+  });
 }
 
 async function finish(expired = false) {
@@ -208,11 +235,11 @@ async function finish(expired = false) {
     const s = current;
     if (offline) {
       sessions[s.id].final = true;
-      storeLocal();
+      queueSave();
       current = localSession(s.id);
     } else {
       const state = await api(expired ? "session" : "submit", expired ? {id: s.id} :
-        {id: s.id, answers: s.answers, selected: s.selected});
+        snapshot(s));
       serverUpdate(state);
       if (expired && saveError) showMessage("締切までにサーバーに保存された回答で採点しました。");
     }
@@ -234,6 +261,12 @@ function serverUpdate(state) {
 
 function active(q) {
   return !q.optional || q.number === current.selected;
+}
+
+function progressText() {
+  const missing = unanswered();
+  return !current.selected && current.view.questions.some(q => q.optional) ?
+    "必須の未回答 " + missing + "欄 · 選択B未選択" : "未回答 " + missing + "欄";
 }
 
 function unanswered() {
@@ -283,14 +316,14 @@ function answerControls(p, target, enabled) {
     safeMarkup(entry.math, label);
     radio.addEventListener("change", () => {
       current.answers[p.slot] = radio.value;
-      document.querySelector("#unanswered").textContent = "未回答 " + unanswered() + "欄";
+      document.querySelector("#unanswered").textContent = progressText();
       queueSave();
     });
   }
   if (enabled) button(target, "回答を消す", () => {
     delete current.answers[p.slot];
     for (const radio of target.querySelectorAll("input")) radio.checked = false;
-    document.querySelector("#unanswered").textContent = "未回答 " + unanswered() + "欄";
+    document.querySelector("#unanswered").textContent = progressText();
     queueSave();
   });
 }
@@ -309,6 +342,32 @@ function renderReview(review, target) {
   }
 }
 
+function showQuestionList() {
+  const overlay = element("dialog", undefined, document.body);
+  element("h2", "問題一覧", overlay);
+  button(overlay, "閉じる", () => overlay.close());
+  const list = element("div", undefined, overlay);
+  list.className = "jump-grid";
+  for (const [index, q] of current.view.questions.entries()) {
+    const filled = q.parts.filter(p => current.answers[p.slot]).length;
+    const flag = current.flags?.includes(q.number) ? " · 見直し" : "";
+    const text = q.optional && !active(q) ? "B未選択" :
+      filled === q.parts.length ? "回答済み" : filled ? "一部回答" : "未回答";
+    button(list, questionName(q) + " · " + text + flag, () => {
+      overlay.close();
+      const heading = document.querySelector("#question-" + index);
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:"start"});
+    });
+  }
+  overlay.addEventListener("close", () => overlay.remove());
+  overlay.showModal();
+}
+
+function questionName(q) {
+  return q.number.startsWith("Q") ? "問" + q.number.slice(1) : "問" + q.number;
+}
+
 function render() {
   app.replaceChildren();
   clearInterval(timer);
@@ -320,17 +379,25 @@ function render() {
     const score = element("h3", result.score + " / " + result.maximum + "点 · 未回答 " + result.unanswered + "欄", summary);
     score.id = "result";
     score.tabIndex = -1;
+    if (result.unselected) element("p", "B問題は未選択で締め切られました。選択Bの" +
+      result.unselected + "欄は無得点です。特定のB問題への割当はありません。", summary);
   } else {
-    const progress = element("p", "", summary);
+    const bar = element("div", undefined, app);
+    bar.className = "exam-bar";
+    app.insertBefore(bar, summary);
+    const progress = element("p", "", bar);
     progress.id = "remaining";
-    element("p", "未回答 " + unanswered() + "欄", summary).id = "unanswered";
+    button(bar, "問題一覧", showQuestionList);
+    element("p", progressText(), summary).id = "unanswered";
   }
   const actions = element("div", undefined, summary);
   actions.className = "actions";
   button(actions, result ? "受験一覧・履歴へ" : "保存して一覧へ", async () => {
     await pending;
     if (!saveError) home();
+    else showMessage("未保存の回答があります。保存を再試行してください。");
   });
+  if (!result || offline) button(actions, "保存を再試行", queueSave);
   if (!result) button(actions, "提出して採点", () => {
     if (window.confirm("受験を終了して採点しますか？　未回答 " + unanswered() + "欄")) finish();
   }, true);
@@ -356,11 +423,28 @@ function render() {
       document.querySelector("#route-choice")?.focus();
     });
   }
-  for (const q of view.questions) {
+  const save = element("p", "", summary);
+  save.id = "save-status";
+  save.setAttribute("role", "status");
+  refreshSaveStatus();
+  for (const [index, q] of view.questions.entries()) {
     const article = element("article", undefined, app);
-    const number = q.number;
-    element("h3", (number.startsWith("Q") ? "問" + number.slice(1) : "問" + number) +
-      (q.optional ? "（選択B）" : ""), article);
+    article.className = "practice-question";
+    const heading = element("h3", questionName(q) + (q.optional ? "（選択B）" : ""), article);
+    heading.id = "question-" + index;
+    heading.tabIndex = -1;
+    if (!result) {
+      const flag = button(article, "見直し", () => {
+        const flags = new Set(current.flags || []);
+        if (flags.has(q.number)) flags.delete(q.number);
+        else flags.add(q.number);
+        current.flags = [...flags];
+        flag.setAttribute("aria-pressed", flags.has(q.number));
+        queueSave();
+      });
+      flag.className = "review-flag";
+      flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
+    }
     element("p", q.stem, article);
     safeMarkup(q.figure, article);
     for (const p of q.parts) {
@@ -378,5 +462,11 @@ function render() {
   }
 }
 
+window.addEventListener("beforeunload", event => {
+  if (current && (saveError || saving)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
 if (offline) loadLocal();
 home();

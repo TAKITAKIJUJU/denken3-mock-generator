@@ -111,25 +111,32 @@ def subject_paper(root, audits, subject):
     return ready, excluded
 
 
-def joint_question(family, item):
+def joint_question(family, item, *, teaching=False):
     source = ("joint9-v2" if family in JOINT9_FROZEN_IDS else
               "pilot-frozen" if family == FROZEN_PILOT_THEORY_ID else "next14")
     count = len(item["answer"])
     reasons = item.get("distractor_reasons", {})
     solution = item.get("solution") or item.get("explanation") or ""
     parts = []
+    updated = ()
+    if teaching:
+        from .personal_teaching import explanations
+        updated = explanations(family, item)
     for p, correct in zip(normalized_parts(item), item["answer"], strict=True):
         key = chr(96 + p["number"])
         part = p | {"number": f"({key})" if count > 1 else ""}
         explanations = reasons.get(key, {}) if count > 1 else reasons
         part_reasons = [explanations.get(str(i), "") for i in range(1, 6)] if explanations else []
         lines = solution.splitlines() if isinstance(solution, str) else list(solution)
-        parts.append(_part(part, 1, correct, lines, part_reasons))
+        formula = ""
+        if updated:
+            lines, part_reasons, formula = updated[p["number"] - 1]
+        parts.append(_part(part, 1, correct, lines, part_reasons, formula))
     view = {"stem": item["prompt"], "figure": item["figure_svg"]}
     return _question(view, item["audit_input_hash"], source, parts)
 
 
-def build(root, inputs, *, catalog):
+def build(root, inputs, *, catalog, teaching=False):
     """Use the private validated extracts, along with existing frozen workspace assets."""
     pack = inputs / "pack"
     audits = inputs / "06"
@@ -164,7 +171,7 @@ def build(root, inputs, *, catalog):
         "対象回の法令基準日は未確認です。元の配点を使う部分演習です。", law, 20 * 60)
     counts = {}
     for label, subject in SUBJECTS.items():
-        drills = [joint_question(f, item) for f, item in (earlier | thawed).items() if item["subject"] == label]
+        drills = [joint_question(f, item, teaching=teaching) for f, item in (earlier | thawed).items() if item["subject"] == label]
         counts[subject] = len(drills)
         add(f"{label} 共同作問シャッフル演習",
             f"監査が一致した固定実体 {len(drills)} 問。各解答欄1点。開始ごとに出題順をシャッフルします。",
@@ -194,11 +201,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("catalog", "private_root", "verified_extract", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--teaching-revision-2", action="store_true")
     args = parser.parse_args()
     if ".catalog-data" not in args.output.resolve().parts:
         parser.error("choose a new output directory below .catalog-data")
     os.umask(0o077)
-    document, seal, report = build(args.private_root, args.verified_extract, catalog=args.catalog)
+    document, seal, report = build(args.private_root, args.verified_extract, catalog=args.catalog,
+                                   teaching=args.teaching_revision_2)
     page = offline_page(validate_courses(document, seal), seal)
     args.output.mkdir(mode=0o700)
     (args.output / "allowlist.json").write_bytes(canonical(document))

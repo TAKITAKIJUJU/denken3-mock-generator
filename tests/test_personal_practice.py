@@ -147,3 +147,29 @@ def test_personal_app_scores_saved_route_and_does_not_serve_keys(practice_docume
     assert graded["result"] == {"score": 10, "maximum": 10, "unanswered": 0}
     assert set(graded["review"]) == {"1.1", "3.1"}
     assert request("/api/submit", state)[0] == "409"
+
+
+def test_unselected_b_keeps_full_maximum_without_assigning_a_question(practice_document):
+    from denken3.personal_practice import make_attempt, marked
+
+    course, = validate_courses(practice_document, _seal(practice_document))
+    view, keys = course.view()
+    attempt = make_attempt(view, keys, deadline=40)
+    attempt.save({"1.1": "3"}, now=39, allow_unselected=True)
+    with pytest.raises(ValueError, match="outside"):
+        attempt.save({"2.1": "3"}, now=39, allow_unselected=True)
+    assert attempt.submit({}, now=40, allow_unselected=True) == {
+        "score": 5, "maximum": 10, "unanswered": 0, "unselected": 1,
+    }
+    assert set(marked(view, keys, {"1.1": "3"}, None)) == {"1.1"}
+
+
+def test_legacy_numeric_teaching_agrees_with_fixed_and_alternate_seed():
+    from denken3.personal_teaching import LESSONS, explanations
+
+    for family in LESSONS:
+        for seed in (731, 2671):
+            item = generate_any_24(family, seed)
+            lessons = explanations(family, item)
+            assert len(lessons) == len(item["answer"])
+            assert all(lines and len(reasons) == 5 and formula for lines, reasons, formula in lessons)
