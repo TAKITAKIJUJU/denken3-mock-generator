@@ -9,7 +9,7 @@ import {emptyCatalog,fixture} from "./synthetic.mjs";
 const url = new URL("./",import.meta.url);
 const read = path => readFile(new URL(path,url),"utf8");
 const host = "cbt.tshr-admin.com";
-export async function runtime(html = "", csp = "", phase1 = false) {
+export async function runtime(html = "", csp = "", phase1 = false, config = {}) {
   const root = await mkdtemp(join(tmpdir(),"denken3-online-"));
   const path = join(root,"bank");
   const bank = phase1 && await paper(path);
@@ -20,6 +20,8 @@ export async function runtime(html = "", csp = "", phase1 = false) {
   const revoked = await fixture(revokedPath,"revoked");
   const emptyPath = join(root,"empty");
   const empty = await emptyCatalog(emptyPath);
+  let isolated = config.isolated ?? "yes";
+  let trust = config.releaseTrust;
   const options = catalog => ({
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
@@ -27,26 +29,50 @@ export async function runtime(html = "", csp = "", phase1 = false) {
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
       ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
-    bindings:{ISOLATED:"yes",HOST:host,CATALOG:catalog},
+    bindings:{
+      ISOLATED:isolated,
+      HOST:host,
+      CATALOG:catalog,
+      ...(trust !== undefined ? {RELEASE_TRUST:trust} : {}),
+    },
     ratelimits:{API_LIMIT:{simple:{limit:120,period:60},namespace_id:"2906130145"},
       START_LIMIT:{simple:{limit:12,period:60},namespace_id:"2906130146"}},
     d1Databases:{DB:"personal"},d1Persist:join(root,"d1"),
     r2Buckets:{BANK:"test-bank"},r2Persist:join(root,"r2"),
   });
   let mf = new Miniflare(options(digest));
-  const db = await mf.getD1Database("DB");
-  for (const file of (await readdir(join(url.pathname,"migrations"))).sort())
+  const applyMigration = async (db, file) => {
     for (const sql of (await read("migrations/"+file)).split(";").map(s=>s.trim()).filter(Boolean))
-    await db.prepare(sql).run();
+      await db.prepare(sql).run();
+  };
+  const db = await mf.getD1Database("DB");
+  const initialMigrations = config.migrations ?? (await readdir(join(url.pathname,"migrations"))).sort();
+  for (const file of initialMigrations)
+    await applyMigration(db, file);
   const bucket = await mf.getR2Bucket("BANK");
   for (const dir of [path,nextPath,revokedPath,emptyPath]) for (const key of await readdir(join(dir,"objects")))
     await bucket.put("cbt/v1/"+key,await readFile(join(dir,"objects",key)));
   return {
     bank,
     db:()=>mf.getD1Database("DB"),
-    async replace(data) {
-      const key = await writeCatalog(path,data);
+    async migrate(file = "0002_plans.sql") {
+      const storage = await mf.getD1Database("DB");
+      await applyMigration(storage, file);
+      const columns = (await storage.prepare("PRAGMA table_info(attempts)").all()).results.map(c=>c.name);
+      await storage.prepare("SELECT a.snapshot FROM attempts a JOIN plans p ON a.plan_id=p.id JOIN generation_jobs j ON j.plan_id=p.id JOIN question_exposures e ON e.attempt=a.id LIMIT 0").run();
+      const integrity = (await storage.prepare("PRAGMA quick_check").all()).results;
+      const foreignKeys = (await storage.prepare("PRAGMA foreign_key_check").all()).results;
+      return {columns, integrity, foreignKeys};
+    },
+    async replace(data, nextConfig = {}) {
+      if (Object.hasOwn(nextConfig, "releaseTrust")) trust = nextConfig.releaseTrust;
+      if (Object.hasOwn(nextConfig, "isolated")) isolated = nextConfig.isolated;
       const storage = await mf.getR2Bucket("BANK");
+      if (nextConfig.objectDir) {
+        for (const key of await readdir(nextConfig.objectDir))
+          await storage.put("cbt/v1/"+key,await readFile(join(nextConfig.objectDir,key)));
+      }
+      const key = typeof data === "string" ? data : await writeCatalog(path,data);
       for (const file of await readdir(join(path,"objects")))
         await storage.put("cbt/v1/"+file,await readFile(join(path,"objects",file)));
       await mf.dispose();

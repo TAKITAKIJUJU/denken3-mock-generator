@@ -184,7 +184,10 @@ async function api(request, env, path) {
     if (Object.keys(doc).length !== 1 || typeof doc.code !== "string" || !codeFormat.test(doc.code))
       throw new RangeError();
     const hash = await ownerHash(doc.code);
-    if (!await db.prepare("SELECT 1 FROM attempts WHERE owner=? LIMIT 1").bind(hash).first())
+    const hasAttempt = await db.prepare("SELECT 1 FROM attempts WHERE owner=? LIMIT 1").bind(hash).first();
+    const hasPlansTable = !hasAttempt && await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans'").first();
+    const hasPlan = hasPlansTable && await db.prepare("SELECT 1 FROM plans WHERE owner=? LIMIT 1").bind(hash).first();
+    if (!hasAttempt && !hasPlan)
       return reply(404,{error:"復旧コードに対応する履歴が見つかりません。"});
     const response = reply(200,{restored:true});
     response.headers.set("Set-Cookie",cookie(doc.code));

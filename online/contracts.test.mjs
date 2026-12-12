@@ -1,10 +1,51 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
 import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {paper} from "./phase1-fixture.mjs";
-import {components,prepare,provenance,permitted} from "./contracts.mjs";
+import {components,fingerprint,prepare,provenance,permitted,summary,versions} from "./contracts.mjs";
+import {put} from "./synthetic.mjs";
+import {runtime} from "./test-runtime.mjs";
+
+async function subjectBank(root, profile, sitting) {
+  const awards = [...profile.a.map(n=>[n]),...profile.required_b,...profile.optional_b];
+  const slots = awards.map((points,i)=>({
+    number:String(i+1),
+    section:i < profile.a.length ? "A" : "B",
+    group:i < profile.a.length + profile.required_b.length ? null : "B",
+    points,
+  }));
+  const rules = {profile,sitting,year:2025,term:"first",slots};
+  const ruleHash = await fingerprint(rules);
+  const members = {}, keys = [];
+  for (const [i,slot] of slots.entries()) {
+    const q = {
+      number:slot.number,stem:"合成確認 "+profile.subject+"・"+slot.number,figure:"",solution_figure:"",
+      parts:slot.points.map((points,j)=>({
+        number:slot.section==="A"?"":["(a)","(b)"][j],prompt:"確認",columns:[],
+        choices:Array.from({length:5},(_,k)=>({id:"c"+k,text:String(k+1),cells:[],math:""})),
+        points,correct:1+(i+j)%5,lines:["解説"],rationales:[],formula:"",
+      })),
+    };
+    const meta = {
+      id:`${profile.subject}-${i}`,family:`${profile.subject}-${i}`,revision:1,
+      origin:{kind:"original"},topic:"topic"+(i%3),secondary:[],
+      legal:profile.subject==="law",day:profile.legal_reference_day ?? null,
+    };
+    const binding = {object:await put(root,q),meta,rules:ruleHash,slot:slot.number};
+    const key = await fingerprint(binding);
+    keys.push(key);
+    const m = members[key] = {binding,state:"synthetic-ready",versions:await versions(q,rules)};
+    for (const gate of ["rights","specialist"])
+      m[gate] = Object.fromEntries(components.map(c=>[c,{component:c,gate,decision:"synthetic-pass",
+        target:key,version:m.versions[c],evidence:"test-only-"+gate}]));
+  }
+  const course = {label:profile.subject+" 合成確認",note:"契約確認用",rules,mode:"D",keys,choices:[],shuffled:false};
+  Object.assign(course,summary(course));
+  return {schema:2,members,courses:[course],retained:[],drills:{},enemies:[]};
+}
 
 test("all components require both scoped decisions at creation and on recheck",async t=>{
   const root = await mkdtemp(join(tmpdir(),"contracts-"));
@@ -55,3 +96,67 @@ test("source position, recipe, original identity and legal day cannot substitute
   meta.origin.position="A2";
   assert.throws(()=>check("C"),/source/);
 });
+
+test("power and law profiles fit Schema 2 contract and enforce provisional, legal day, points and slot rejections",async t=>{
+  const root = await mkdtemp(join(tmpdir(),"contracts-subjects-"));
+  t.after(()=>rm(root,{recursive:true}));
+  const load = async k=>JSON.parse(await readFile(join(root,"objects",k)));
+
+  const powerProfile = {
+    id:"power-r7-upper",revision:1,subject:"power",session:"2025-08-31",minutes:90,
+    paper_url:"https://www.shiken.or.jp/chief/upload/20250831_ch_third_q02.pdf",
+    answers_url:"https://www.shiken.or.jp/chief/upload/20250831_ch_third_a01.pdf",
+    rules_state:"recorded-topic-and-scoring",legal_reference_day:null,
+    a:Array(14).fill(5),required_b:[[5,5],[5,5],[5,5]],optional_b:[],maximum:100,
+  };
+  const powerBank = await subjectBank(root,powerProfile,"power:2025:first");
+  const powerPlan = await prepare(powerBank,powerBank.courses[0],"power-hash",load);
+  assert.deepEqual([powerPlan.count,powerPlan.listed,powerPlan.graded,powerPlan.optional,powerPlan.select],
+    [17,20,20,0,0]);
+  const provisional = structuredClone(powerBank);
+  provisional.courses[0].rules.profile.rules_state = "provisional";
+  await assert.rejects(prepare(provisional,provisional.courses[0],"p",load),/rules/);
+
+  const lawProfile = {
+    id:"law-r7-upper",revision:2,subject:"law",session:"2025-08-31",minutes:65,
+    paper_url:"https://www.shiken.or.jp/chief/upload/20250831_ch_third_q04.pdf",
+    answers_url:"https://www.shiken.or.jp/chief/upload/20250831_ch_third_a01.pdf",
+    rules_state:"recorded-topic-and-scoring",legal_reference_day:"2025-04-01",
+    a:Array(10).fill(6),required_b:[[6,7],[6,7],[7,7]],optional_b:[],maximum:100,
+  };
+  const lawBank = await subjectBank(root,lawProfile,"law:2025:first");
+  const lawPlan = await prepare(lawBank,lawBank.courses[0],"law-hash",load);
+  assert.deepEqual([lawPlan.seconds,lawPlan.count,lawPlan.listed,lawPlan.graded,lawPlan.optional],
+    [3900,13,16,16,0]);
+
+  const noDay = structuredClone(lawBank);
+  noDay.courses[0].rules.profile.legal_reference_day = null;
+  await assert.rejects(prepare(noDay,noDay.courses[0],"law-hash",load),/legal/);
+
+  const badPoints = structuredClone(lawBank);
+  badPoints.courses[0].rules.slots[10].points = [5,5];
+  await assert.rejects(prepare(badPoints,badPoints.courses[0],"law-hash",load),/slot/);
+
+  const missingSlot = structuredClone(lawBank);
+  missingSlot.courses[0].rules.slots.pop();
+  missingSlot.courses[0].keys.pop();
+  await assert.rejects(prepare(missingSlot,missingSlot.courses[0],"law-hash",load),/slots/);
+});
+
+test("production boundary blocks Schema 2 outside ISOLATED mode and deploy rejects non-schema-1",async t=>{
+  const r = await runtime("","",true,{isolated:"no"});
+  t.after(()=>r.dispose());
+  const blockedCourses = await r.request("/api/courses");
+  assert.equal(blockedCourses.status,503);
+  const blockedPlan = await r.request("/api/plans",{index:0,request:crypto.randomUUID()},{cookie:"__Host-cbt_session="+"a".repeat(64)});
+  assert.equal(blockedPlan.status,503);
+
+  assert.throws(()=>execFileSync(process.execPath,["deploy.mjs","promote","."],{
+    cwd:new URL("./",import.meta.url),
+    env:{PATH:process.env.PATH},
+    stdio:"pipe",
+  }),/Missing deployment prerequisites/);
+  const deploySource = await readFile(new URL("./deploy.mjs",import.meta.url),"utf8");
+  assert(deploySource.includes("if (manifest.schema !== 1) throw new Error"));
+});
+
