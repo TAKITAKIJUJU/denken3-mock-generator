@@ -7,7 +7,10 @@ from hmac import compare_digest
 import json
 import os
 from pathlib import Path
-from secrets import token_urlsafe
+import re
+from contextlib import nullcontext
+import sqlite3
+from secrets import randbits, token_urlsafe
 from threading import Lock
 from time import time
 from wsgiref.simple_server import WSGIRequestHandler, make_server
@@ -17,6 +20,8 @@ from markupsafe import Markup
 from .exam import ENV
 from .personal_intake import read_json
 from .personal_practice import make_attempt, marked, validate_courses
+from .practice_assembly import LABELS
+from .practice_state import PracticeJournal
 
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
@@ -41,7 +46,9 @@ def offline_page(courses, seal, *, history_key=None, assembly=None):
     return _page(payload)[0]
 
 
-def personal_web(courses, password, *, clock=time):
+def personal_web(courses, password, *, clock=time, bank=None, journal=None):
+    if (bank is None) != (journal is None):
+        raise ValueError("persistent practice requires a sealed bank and journal")
     if (not isinstance(password, str) or not password.isascii() or not 24 <= len(password) <= 100
             or not all(c.isalnum() or c in "-_" for c in password)):
         raise ValueError("a private generated password is required")
@@ -71,16 +78,24 @@ def personal_web(courses, password, *, clock=time):
         if (path, method) == ("/", "GET"):
             return response(start, "200 OK", html_bytes, html=True)
         if (path, method) == ("/api/courses", "GET"):
-            with lock:
-                return response(start, "200 OK", {"courses": descriptions, "history": [
-                    {"id": key, "label": s["view"]["label"], "started": s["started"], "result": s["result"]}
-                    for key, s in reversed(sessions.items())]})
+            try:
+                with lock, (journal.transaction() if journal else nullcontext()) as db:
+                    history = (journal.history(db, bank.revision) if journal else [
+                        {"id": key, "label": s["view"]["label"], "started": s["started"], "result": s["result"]}
+                        for key, s in reversed(sessions.items())])
+                    subjects = {k: {"label": v} for k, v in LABELS.items() if bank and bank.drills[k]}
+                    return response(start, "200 OK", {"courses": descriptions, "history": history,
+                                                       "assembly": subjects})
+            except sqlite3.Error:
+                return response(start, "503 Service Unavailable", {"error": "履歴を読み込めません。"})
         routes = {("/api/start", "POST"), ("/api/session", "POST"), ("/api/save", "POST"), ("/api/submit", "POST")}
         if (path, method) not in routes:
             return response(start, "404 Not Found", {"error": "対象の操作が見つかりません。"})
         try:
             origin = env.get("HTTP_ORIGIN")
-            if origin and origin != env["wsgi.url_scheme"] + "://" + env.get("HTTP_HOST", ""):
+            if env.get("HTTP_SEC_FETCH_SITE") == "cross-site" or (
+                origin and origin != env["wsgi.url_scheme"] + "://" + env.get("HTTP_HOST", "")
+            ):
                 raise ValueError("cross-origin change")
             size = int(env.get("CONTENT_LENGTH", "0"))
             if not 1 <= size <= 8192 or env.get("CONTENT_TYPE") != "application/json":
@@ -88,11 +103,16 @@ def personal_web(courses, password, *, clock=time):
             payload = json.loads(env["wsgi.input"].read(size))
             if not isinstance(payload, dict):
                 raise ValueError("invalid request")
-            with lock:
+            with lock, (journal.transaction() if journal else nullcontext()) as db:
                 now = clock()
-                if path == "/api/start":
+                if journal:
+                    key, state, view, keys, attempt = _open_persistent(
+                        journal, db, bank, path, payload, now)
+                    if state is None:
+                        return response(start, "200 OK", {"state": "insufficient", "shortage": payload["size"]})
+                elif path == "/api/start":
                     index = payload.get("index")
-                    if set(payload) != {"index"} or type(index) is not int or not 0 <= index < len(courses):
+                    if set(payload) - {"index", "request"} or type(index) is not int or not 0 <= index < len(courses):
                         raise ValueError("invalid course")
                     view, keys = courses[index].view()
                     key = token_urlsafe(18)
@@ -103,6 +123,7 @@ def personal_web(courses, password, *, clock=time):
                     key = payload.get("id")
                     state = sessions[key]
                     view, keys, attempt = (state[k] for k in ("view", "keys", "attempt"))
+                if path != "/api/start":
                     if path == "/api/session" and set(payload) != {"id"}:
                         raise ValueError("invalid resume")
                     if path in {"/api/save", "/api/submit"}:
@@ -111,7 +132,11 @@ def personal_web(courses, password, *, clock=time):
                         alternatives = {q["number"] for q in view["questions"] if q["optional"]}
                         flags = payload.get("flags", state["flags"])
                         questions = {q["number"] for q in view["questions"]}
-                        if (set(payload) - {"id", "selected", "answers", "flags"} or not isinstance(answers, dict)
+                        if (journal and (type(payload.get("write_version")) is not int
+                                         or payload["write_version"] != state["write_version"])):
+                            raise ValueError("stale practice edit")
+                        if (set(payload) - {"id", "selected", "answers", "flags", "write_version"}
+                                or not isinstance(answers, dict)
                                 or not isinstance(flags, list) or any(f not in questions for f in flags)
                                 or len(flags) != len(set(flags))
                                 or (chosen is not None and (not isinstance(chosen, str) or chosen not in alternatives))
@@ -129,15 +154,60 @@ def personal_web(courses, password, *, clock=time):
                 if state["result"] is None and now >= attempt.deadline:
                     state["result"] = attempt.submit({}, now=now, allow_unselected=True)
                 progress = attempt.progress()
+                if journal:
+                    if path in {"/api/save", "/api/submit"}:
+                        state["write_version"] += 1
+                    state["answers"] = progress["answers"]
+                    journal.save(db, key, state)
                 result = {"id": key, "view": view, "answers": progress["answers"], "selected": state["selected"],
                           "remaining": max(0, attempt.deadline - now), "result": state["result"], "flags": state["flags"]}
+                if journal:
+                    result["write_version"] = state["write_version"]
                 if state["result"] is not None:
                     result["review"] = marked(view, keys, progress["answers"], state["selected"])
-                return response(start, "200 OK", result)
+            return response(start, "200 OK", result)
+        except sqlite3.Error:
+            return response(start, "503 Service Unavailable", {"error": "保存に失敗しました。再試行してください。"})
         except (TypeError, ValueError, KeyError, OverflowError):
             return response(start, "409 Conflict", {"error": "操作を保存できません。締切と選択内容を確認してください。"})
 
     return app
+
+
+def _open_persistent(journal, db, bank, path, payload, now):
+    if path == "/api/start":
+        request = payload.get("request")
+        kind = {k: payload[k] for k in payload if k != "request"}
+        if (not isinstance(request, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{16,100}", request)
+                or set(kind) not in ({"index"}, {"subject", "mode", "size"})):
+            raise ValueError("invalid start request")
+        key, state = journal.load(db, request=request)
+        if state is not None and state["request"] != kind:
+            raise ValueError("start request was already used for another selection")
+        if state is None:
+            if "index" in kind:
+                plan = bank.fixed_plan(kind["index"], randbits(64))
+            else:
+                seen = journal.exposures(db)
+                plan = bank.assemble(**kind, seed=randbits(64), seen_ids=seen["ids"], seen_families=seen["families"])
+            if not plan["keys"]:
+                return None, None, None, None, None
+            course = bank.course(plan)
+            key = token_urlsafe(18)
+            state = {"plan": plan, "request": kind, "selected": None, "flags": [], "answers": {},
+                     "started": now, "label": course.label, "result": None, "write_version": 0}
+            exposures = ((bank.members[k].id, bank.members[k].family) for k in plan["keys"])
+            journal.insert(db, key, request, state, exposures)
+    else:
+        key, state = journal.load(db, id=payload["id"])
+        if state is None:
+            raise ValueError("unknown practice session")
+    course = bank.course(state["plan"])
+    view, keys = course.view()
+    view["note"] = course.note
+    attempt = make_attempt(view, keys, deadline=state["started"] + view["seconds"])
+    attempt.save(state["answers"], selected=state["selected"], now=state["started"], allow_unselected=True)
+    return key, state, view, keys, attempt
 
 
 class _QuietHandler(WSGIRequestHandler):
@@ -150,11 +220,28 @@ def main():
     parser.add_argument("allowlist", type=Path)
     parser.add_argument("seal", type=Path)
     parser.add_argument("--port", default=8765, type=int)
+    parser.add_argument("--inventory", type=Path, help="directory containing the sealed revision 2 allowlist and inventory")
+    parser.add_argument("--journal", type=Path, help="private SQLite path for the persistent revision 2 history")
+    parser.add_argument("--password-file", type=Path, help="owner-readable local credentials for existing private access")
     args = parser.parse_args()
-    courses = validate_courses(read_json(args.allowlist), args.seal.read_text().strip())
-    password = token_urlsafe(32)
-    with make_server("127.0.0.1", args.port, personal_web(courses, password), handler_class=_QuietHandler) as server:
-        print(f"http://127.0.0.1:{server.server_port}/\nUser: owner\nPassword: {password}", flush=True)
+    bank = journal = None
+    if args.inventory and args.journal:
+        from .practice_cli import open_bank
+        bank = open_bank(args.inventory, args.seal)
+        journal = PracticeJournal(args.journal)
+        courses = bank.courses
+    elif args.inventory or args.journal:
+        parser.error("use both --inventory and --journal")
+    else:
+        courses = validate_courses(read_json(args.allowlist), args.seal.read_text().strip())
+    if args.password_file and args.password_file.stat().st_mode & 0o077:
+        parser.error("password file must have private permissions")
+    password = args.password_file.read_text().strip() if args.password_file else token_urlsafe(32)
+    app = personal_web(courses, password, bank=bank, journal=journal)
+    with make_server("127.0.0.1", args.port, app, handler_class=_QuietHandler) as server:
+        print(f"http://127.0.0.1:{server.server_port}/\nUser: owner", flush=True)
+        if not args.password_file:
+            print(f"Password: {password}", flush=True)
         server.serve_forever()
 
 

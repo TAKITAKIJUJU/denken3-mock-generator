@@ -85,3 +85,58 @@ def test_synthetic_distinct_full_patterns_and_budget():
     assert all(len(pattern) == 5 and pattern != frozenset(fixed) for pattern in patterns)
     assert all(len(a & b) / len(a | b) <= .7 for i, a in enumerate(patterns) for b in patterns[i+1:])
     assert _alternate_sets(pools, fixed, lambda keys: True, budget=1) == ([], True)
+
+
+def test_persistent_practice_replays_and_reserves_exposure_on_open(enrollment, tmp_path):
+    from base64 import b64encode
+    from io import BytesIO
+    import json
+
+    from denken3.personal_web import personal_web
+    from denken3.practice_state import PracticeJournal
+
+    bank = open_fixture(enrollment)
+    path = tmp_path / "history.sqlite3"
+    password = "sufficient-private-fixture-password"
+    auth = "Basic " + b64encode(("owner:" + password).encode()).decode()
+    now = [20.]
+    journal = PracticeJournal(path)
+    app = personal_web(bank.courses, password, bank=bank, journal=journal, clock=lambda: now[0])
+
+    def request(route, body=None, credential=auth):
+        data = json.dumps(body).encode() if body is not None else b""
+        env = {"PATH_INFO": route, "REQUEST_METHOD": "POST" if data else "GET",
+               "CONTENT_LENGTH": str(len(data)), "CONTENT_TYPE": "application/json",
+               "HTTP_AUTHORIZATION": credential, "wsgi.input": BytesIO(data)}
+        status = []
+        result = b"".join(app(env, lambda code, headers: status.append((code, dict(headers)))))
+        assert status[0][1]["Cache-Control"] == "private, no-store"
+        return int(status[0][0].split()[0]), json.loads(result)
+
+    params = {"subject": "theory", "mode": "unseen", "size": 3, "request": "first-practice-token"}
+    status, first = request("/api/start", params)
+    assert status == 200 and len(first["view"]["questions"]) == 3
+    assert "review" not in first and "seed" not in first and "family" not in first
+    assert request("/api/start", params)[1]["id"] == first["id"]
+    assert request("/api/start", params | {"size": 2})[0] == 409
+    assert request("/api/session", {"id": first["id"]}, credential="")[0] == 401
+    assert request("/api/history/exposure")[0] == 404
+    with journal.transaction() as db:
+        assert len(journal.exposures(db)["families"]) == 3
+    _, second = request("/api/start", params | {"request": "second-practice-token"})
+    assert len(second["view"]["questions"]) <= 2
+    assert "不足" in second["view"]["note"]
+    answers = {"id": first["id"], "selected": None, "answers": {"1.1": "1"}, "flags": ["1"],
+               "write_version": first["write_version"]}
+    status, saved = request("/api/save", answers)
+    assert status == 200 and saved["write_version"] == 1
+    assert request("/api/save", answers)[0] == 409
+    app = personal_web(bank.courses, password, bank=bank, journal=PracticeJournal(path), clock=lambda: now[0])
+    restored = request("/api/session", {"id": first["id"]})[1]
+    assert restored["answers"] == {"1.1": "1"} and restored["flags"] == ["1"] and restored["write_version"] == 1
+    now[0] += 1500
+    finished = request("/api/session", {"id": first["id"]})[1]
+    assert finished["result"] == {"score": 1, "unanswered": 2, "maximum": 3}
+    assert "review" in finished
+    assert request("/api/save", answers | {"write_version": 1})[0] == 409
+    assert len(request("/api/courses")[1]["history"]) == 2

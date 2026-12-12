@@ -11,6 +11,7 @@ let busy = false;
 let pending = Promise.resolve();
 let saveError = false;
 let saving = false;
+let startRequest = null;
 
 function element(tag, text, parent) {
   const node = document.createElement(tag);
@@ -116,6 +117,7 @@ async function home() {
   app.replaceChildren();
   let courses;
   let history;
+  let subjects;
   try {
     if (offline) {
       courses = offline.courses;
@@ -124,9 +126,10 @@ async function home() {
         return {id, label: s.view.label, started: item.started / 1000, result: s.result};
       });
     } else {
-      ({courses, history} = await api("courses"));
+      ({courses, history, assembly: subjects} = await api("courses"));
     }
     if (offline?.assembly) assemblyPanel(app, offline.assembly.subjects);
+    if (!offline && subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
     for (const [index, course] of courses.entries()) {
       const card = element("section", undefined, app);
       element("h2", course.label, card);
@@ -139,7 +142,8 @@ async function home() {
     for (const item of history) {
       const line = element("p", item.label + " · " + new Date(item.started * 1000).toLocaleString() + " · " +
         (item.result ? item.result.score + " / " + item.result.maximum + "点 " : "途中 "), past);
-      button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false));
+      if (item.available === false) element("span", "旧版（得点記録のみ）", line);
+      else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false));
     }
   } catch {
     showMessage("受験一覧を取得できません。受験入口を開き直してください。");
@@ -241,7 +245,23 @@ async function open(value, start) {
       }
       state = localSession(value);
     } else {
-      state = await api(start ? "start" : "session", start ? {index: value} : {id: value});
+      if (start) {
+        const selection = typeof value === "object" ? value : {index: value};
+        const intent = JSON.stringify(selection);
+        if (!startRequest || startRequest.intent !== intent) {
+          const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
+            .map(byte => byte.toString(16).padStart(2, "0")).join("");
+          startRequest = {intent, nonce};
+        }
+        state = await api("start", {...selection, request: startRequest.nonce});
+        startRequest = null;
+        if (state.state === "insufficient") {
+          showMessage("希望条件に合う問題が不足しています。初見優先に既見の問題は追加されません。");
+          return;
+        }
+      } else {
+        state = await api("session", {id: value});
+      }
       state.deadline = Date.now() + state.remaining * 1000;
     }
     current = state;
@@ -261,7 +281,8 @@ function refreshSaveStatus() {
 }
 
 function snapshot(s) {
-  return {id: s.id, answers: {...s.answers}, selected: s.selected, flags: [...(s.flags || [])]};
+  return {id: s.id, answers: {...s.answers}, selected: s.selected, flags: [...(s.flags || [])],
+    write_version: s.write_version};
 }
 
 function queueSave() {
@@ -280,7 +301,10 @@ function queueSave() {
   refreshSaveStatus();
   const task = pending.then(async () => {
     try {
-      await api("save", payload);
+      delete payload.write_version;
+      if (s.write_version !== undefined) payload.write_version = s.write_version;
+      const saved = await api("save", payload);
+      if (saved.write_version !== undefined) s.write_version = saved.write_version;
       saveError = false;
     } catch {
       saveError = true;
@@ -314,7 +338,10 @@ async function finish(expired = false) {
       const state = await api(expired ? "session" : "submit", expired ? {id: s.id} :
         snapshot(s));
       serverUpdate(state);
-      if (expired && saveError) showMessage("締切までにサーバーに保存された回答で採点しました。");
+      if (current.result) {
+        if (expired && saveError) showMessage("締切までにサーバーに保存された回答で採点しました。");
+        saveError = false;
+      }
     }
     if (current.result) {
       render();

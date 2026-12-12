@@ -12,7 +12,7 @@ from .personal_build import build
 from .personal_intake import read_json
 from .personal_web import offline_page
 from .practice_assembly import LABELS, PracticeBank
-from .practice_state import read_seal
+from .practice_state import PracticeJournal, read_seal
 
 
 def open_bank(directory, seal):
@@ -111,11 +111,23 @@ def main():
         command.add_argument("--topic")
         command.add_argument("--level", choices=("foundation-standard", "standard-applied"))
         command.add_argument("--history", type=Path, help="private exported exposure ledger")
+    export = sub.add_parser("exposure")
+    export.add_argument("journal", type=Path)
+    export.add_argument("output", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     try:
         if args.command == "prepare":
             report = prepare(args)
+        elif args.command == "exposure":
+            if not args.journal.is_file():
+                raise ValueError("missing persistent practice journal")
+            journal = PracticeJournal(args.journal)
+            with journal.transaction() as db:
+                data = journal.exposures(db)
+            with _private(args.output).open("xb") as handle:
+                handle.write(canonical(data))
+            report = {k: len(v) for k, v in data.items()}
         else:
             bank = open_bank(args.bank, args.seal)
             if args.command == "inspect":
