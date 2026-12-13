@@ -76,15 +76,22 @@ function parsePoolIntent(catalog, doc) {
   };
 }
 
+// F consumes the same signed topic-drill contract; its distinct workflow
+// is set only by the server's automatic selector, never an untrusted mode.
+export function studyMode(plan) {
+  return plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode;
+}
+
 function planSummaryResponse(plan) {
   if (!plan.assembly) return summary(plan.edition);
-  if (plan.assembly.kind === "topic_drill") {
+  if (["topic_drill","weakness_drill"].includes(plan.assembly.kind)) {
     return {
       seconds:plan.seconds,maximum:plan.maximum,count:plan.count,listed:plan.listed,
       graded:plan.graded,gradedQuestions:plan.gradedQuestions,optional:0,select:0,
       requestedCount:plan.assembly.requested,shortage:plan.assembly.shortage,
       seed:plan.assembly.seed,topic:plan.assembly.topic,policy:plan.assembly.policy,
-      novelty:plan.assembly.novelty,mode:"E",label:plan.label,note:plan.note,
+      novelty:plan.assembly.novelty,mode:studyMode(plan),label:plan.label,note:plan.note,
+      ...(plan.assembly.basis ? {basis:plan.assembly.basis} : {}),
     };
   }
   return {
@@ -95,7 +102,7 @@ function planSummaryResponse(plan) {
   };
 }
 
-export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
+export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=null) {
   if (Object.hasOwn(doc,"index")) {
     const {index,request} = doc;
     if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
@@ -119,6 +126,10 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
   }
 
   const parsed = parsePoolIntent(catalog, doc);
+  if (autoSelect) {
+    if (parsed.pool.kind !== "topic_drill" || parsed.topic !== "all") throw new RangeError();
+    parsed.intentKey.kind = "weakness_drill";
+  }
   const {request} = doc;
   const intentSig = (await fingerprint(parsed.intentKey)).slice(0,16);
   const findJob = ()=>db.prepare(`SELECT j.*,p.frozen,p.course_index FROM generation_jobs j
@@ -128,22 +139,32 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
   if (!existing) {
     await checkJobQuota(db,owner,seconds());
     const exposure = await loadOwnerExposure(db, owner);
-    const outcome = await assemblePoolPlan(
+    // Resolve only once for a new nonce. A network replay must not
+    // silently change the topic after the next exam has been graded.
+    const target = autoSelect && await autoSelect(parsed.pool,exposure,seconds());
+    const outcome = target && !target.ok ? target : await assemblePoolPlan(
       catalog, parsed.pool, hash,
-      {seed:parsed.resolvedSeed,policy:parsed.policy,topic:parsed.topic,size:parsed.size},
+      {seed:parsed.resolvedSeed,policy:parsed.policy,topic:target?.topic ?? parsed.topic,size:parsed.size},
       exposure, load, auth,
     );
     const now = seconds();
     const courseIdx = -(parsed.poolIndex + 1);
     if (outcome.ok) {
+      if (target) {
+        outcome.plan.assembly.kind = "weakness_drill";
+        outcome.plan.assembly.basis = target.basis;
+        outcome.plan.label = "弱点補強 · " + outcome.plan.label;
+        outcome.plan.note = target.note + " " + outcome.plan.note;
+      }
       outcome.plan.assembly.intentSig = intentSig;
-      await storeReadyPlan(db,owner,request,courseIdx,outcome.plan,outcome.kind,now);
+      // B uses source content, but the operation is constrained assembly.
+      await storeReadyPlan(db,owner,request,courseIdx,outcome.plan,"assembly",now);
     } else {
       const jobId = crypto.randomUUID();
       const storedReason = `[${intentSig}] ${outcome.reason}`;
       await db.prepare(`INSERT OR IGNORE INTO generation_jobs(id,owner,dedupe,kind,stage,reason,plan_id,updated)
         SELECT ?,?,?,?, ?,?,NULL,? WHERE ${recentJobs}`)
-        .bind(jobId,owner,request,parsed.pool.mode==="B"?"source":"assembly",outcome.stage,storedReason,now,owner,now-3600).run();
+        .bind(jobId,owner,request,"assembly",outcome.stage,storedReason,now,owner,now-3600).run();
     }
     existing = await findJob();
   }
@@ -215,7 +236,8 @@ export async function viewed(db,row,doc,now) {
 }
 
 export async function snapshot(db,row,plan,view,keys,answers,selected,result,now) {
-  const {rules,mode} = plan.edition;
+  const {rules} = plan.edition;
+  const mode = studyMode(plan);
   const {results:events} = await db.prepare(`SELECT position,prior_member,prior_family,prior_source
     FROM question_exposures WHERE owner=? AND attempt=? ORDER BY position`).bind(row.owner,row.id).all();
   if (events.length!==view.questions.length) throw new RangeError();

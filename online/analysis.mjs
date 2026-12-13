@@ -1,8 +1,8 @@
 // The immutable grading snapshot, not today's catalog, supplies all metrics.
 // No item, answer, plan or attempt identifiers cross the projection below.
-const limit = 250;
+export const limit = 250;
 const day = 86400;
-const modes = ["A","B","C","D","E"];
+const modes = ["A","B","C","D","E","F"];
 const rate = (n,d) => d ? Math.round(n * 1000 / d) : null;
 const nonnegative = n => Number.isSafeInteger(n) && n >= 0;
 const tag = s => typeof s === "string" && s.length > 0 && s.length <= 128 && !/[\u0000-\u001f\u007f]/u.test(s);
@@ -18,6 +18,8 @@ function filters(params) {
     seen.add(key);
   }
   const {subject,mode,days,sitting,topic,secondary} = result;
+  // F is subject-specific and must never silently fall back to theory.
+  if (mode==="F" && !seen.has("subject")) throw new RangeError();
   if (!["theory","power","law"].includes(subject) || !["all",...modes].includes(mode) ||
       !["all","30","90"].includes(days) || (sitting && !validSitting(sitting,subject)) ||
       (topic && !tag(topic)) || (secondary && !tag(secondary))) throw new RangeError();
@@ -74,9 +76,9 @@ function weakness(c) {
 // filters change the breakdown, never the exam's points or reference value.
 function exam(s,finished) {
   const {mode,score,maximum,sitting,subject,ruleRevision,elapsed} = s;
-  const format = mode === "E" ? "topic_drill" :
+  const format = mode === "F" ? "weakness_drill" : mode === "E" ? "topic_drill" :
     s.assembly?.kind === "variable_mock" ? "variable_mock" : "fixed";
-  const benchmarkEligible = mode !== "E" && validSitting(sitting,subject) &&
+  const benchmarkEligible = mode !== "E" && mode !== "F" && validSitting(sitting,subject) &&
     Number.isSafeInteger(ruleRevision) && ruleRevision > 0;
   const referencePoints = benchmarkEligible ? Math.ceil(maximum * 3 / 5) : null;
   return {mode,format,sitting:sitting ?? null,finished,score,maximum,
@@ -89,7 +91,7 @@ function validScore({score,maximum}) {
   return nonnegative(score) && nonnegative(maximum) && maximum > 0 && score <= maximum;
 }
 
-function checkedSnapshot(row,subject) {
+export function checkedSnapshot(row,subject) {
   const s = JSON.parse(row.snapshot), r = JSON.parse(row.result);
   if (s.schema !== 1 || s.subject !== subject || !modes.includes(s.mode) ||
       !validScore(s) || s.score !== r.score || s.maximum !== r.maximum ||
@@ -116,27 +118,69 @@ function checkedSnapshot(row,subject) {
 // Same expressions as 0003. INDEXED BY fails closed on an unmigrated DB.
 // One extra row detects truncation. Legacy rows have their own limit so an
 // unknown subject cannot crowd out a measured subject (or vice versa).
-const query = `SELECT started,result,snapshot,coalesce(json_extract(snapshot,'$.finished'),started) AS finished
+const fields = `id,started,result,snapshot,coalesce(json_extract(snapshot,'$.finished'),started) AS finished
   FROM attempts INDEXED BY attempts_owner_graded
   WHERE owner=? AND result IS NOT NULL AND coalesce(json_extract(snapshot,'$.subject'),'')=?
     AND coalesce(json_extract(snapshot,'$.finished'),started) BETWEEN ? AND ?
   ORDER BY coalesce(json_extract(snapshot,'$.finished'),started) DESC,rowid DESC LIMIT ?`;
 
-export async function analysis(db,owner,params,now) {
+const query = "SELECT "+fields;
+export const withPlan = "SELECT plan,plan_id,"+fields;
+
+// Half-open spans in server seconds. A running maximum (not LAG) also
+// handles a long interval containing several shorter nested intervals.
+async function activityFor(db,owner,attempts) {
+  const missing = {activitySeconds:null,activityAttempts:0,activityCoverageIncomplete:attempts.length>0};
+  if (!attempts.length || !await db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_intervals'").first()) return missing;
+  const out = await db.prepare(`WITH spans AS (
+      SELECT attempt,t0,t1,
+        max(t1) OVER (ORDER BY t0,t1,token ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) covered
+      FROM study_intervals INDEXED BY study_attempt
+      WHERE owner=? AND attempt IN (SELECT value FROM json_each(?))
+    ) SELECT count(DISTINCT attempt) activityAttempts,
+      sum(max(0, t1-max(t0,coalesce(covered,t0)))) activitySeconds FROM spans`)
+    .bind(owner,JSON.stringify(attempts)).first();
+  return {...out,activityCoverageIncomplete:out.activityAttempts < attempts.length};
+}
+
+// Do not sum per-subject times: two open subjects can share wall time.
+// Use the same bounded, indexed reads. Fetch only IDs, never whole records.
+async function activityReport(db,owner,matched,now) {
+  const windows = await db.batch(["theory","power","law"].map(subject=>
+    db.prepare(`SELECT id FROM attempts INDEXED BY attempts_owner_graded
+      WHERE owner=? AND result IS NOT NULL AND coalesce(json_extract(snapshot,'$.subject'),'')=?
+      AND coalesce(json_extract(snapshot,'$.finished'),started) BETWEEN 0 AND ?
+      ORDER BY coalesce(json_extract(snapshot,'$.finished'),started) DESC,rowid DESC LIMIT ?`)
+    .bind(owner,subject,now,limit+1)));
+  const ids = windows.flatMap(w=>w.results.slice(0,limit).map(r=>r.id));
+  const selected = await activityFor(db,owner,matched);
+  const all = ids.length===matched.length && ids.every((id,i)=>matched[i]===id)
+    ? selected : await activityFor(db,owner,ids);
+  return {...selected,activityAllSeconds:all.activitySeconds,activityAllAttempts:all.activityAttempts,
+    activityAllMissing:ids.length-all.activityAttempts,
+    activityAllTruncated:windows.some(w=>w.results.length>limit)};
+}
+
+export async function analysis(db,owner,params,now,extension=null) {
   const f = filters(params);
   const cutoff = f.days === "all" ? 0 : now-Number(f.days)*day;
   const since = now-90*day;
   const [current,old] = await db.batch([
-    db.prepare(query).bind(owner,f.subject,Math.min(cutoff,since),now,limit+1),
+    db.prepare(extension?.eligible ? withPlan : query).bind(owner,f.subject,Math.min(cutoff,since),now,limit+1),
     db.prepare(query).bind(owner,"",cutoff,now,limit+1),
   ]);
   const totals = counters(), byPrimary = new Map(), recent = new Map(), formats = new Map();
   const exposure = {firstSeen:counters(),repeat:counters(),unknown:counters()};
   const options = {sittings:new Set(),topics:new Set(),secondary:new Set()};
   const trend = [], benchmark = {eligible:0,reached:0};
+  const matched = [], observations = new Map();
   let elapsed = 0;
   for (const row of current.results.slice(0,limit)) {
     const s = checkedSnapshot(row,f.subject);
+    // Only the internal F selector may exclude withdrawn evidence. Normal
+    // score history remains immutable and independent of today's catalog.
+    if (extension?.eligible && !extension.eligible(row,s)) continue;
     const sample = exam(s,row.finished);
     const visited = new Set();
     const match = row.finished >= cutoff && (f.mode === "all" || s.mode === f.mode) &&
@@ -145,7 +189,13 @@ export async function analysis(db,owner,params,now) {
     for (const p of s.parts) {
       options.topics.add(p.topic);
       for (const secondary of p.secondary) options.secondary.add(secondary);
-      if (row.finished >= since) count(group(recent,p.topic),p,visited);
+      if (row.finished >= since) {
+        count(group(recent,p.topic),p,visited);
+        if (extension?.eligible && p.status!=="excluded" && p.status!=="unselected") {
+          if (!observations.has(p.topic)) observations.set(p.topic,{firstSeen:0,repeat:0,unknown:0});
+          observations.get(p.topic)[p.first===true ? "firstSeen" : p.first===false ? "repeat" : "unknown"]++;
+        }
+      }
       if (!match || (f.topic && p.topic !== f.topic) ||
           (f.secondary && !p.secondary.includes(f.secondary))) continue;
       count(totals,p,visited);
@@ -155,6 +205,7 @@ export async function analysis(db,owner,params,now) {
     }
     if (!visited.has(totals)) continue;
     trend.push(sample);
+    matched.push(row.id);
     elapsed += sample.elapsedSeconds;
     if (sample.benchmarkEligible) {
       benchmark.eligible++;
@@ -172,10 +223,13 @@ export async function analysis(db,owner,params,now) {
   const weaknessComplete = overflow === undefined || overflow < since;
   const weaknesses = weaknessComplete ? breakdown(recent).map(weakness).sort((a,b)=>
     (b.lossRatePermille ?? -1)-(a.lossRatePermille ?? -1) || b.lostPoints-a.lostPoints || byTopic(a,b)) : [];
+  const measured = extension?.activity
+    ? await activityReport(db,owner,matched,now) : {activitySeconds:null};
+  if (extension?.eligible) for (const row of weaknesses) row.exposure = observations.get(row.topic);
   return {subject:f.subject,limit,truncated:overflow !== undefined || old.results.length > limit,weaknessComplete,
     totals:metrics(totals),topics:breakdown(byPrimary),trend,legacy,benchmark,
     formats:Array.from(formats,([format,c])=>({format,...metrics(c)})),
     exposure:Object.fromEntries(Object.entries(exposure).map(([k,c])=>[k,metrics(c)])),
-    elapsedSeconds:trend.length ? elapsed : null,activitySeconds:null,weaknesses,
+    elapsedSeconds:trend.length ? elapsed : null,...measured,weaknesses,
     options:Object.fromEntries(Object.entries(options).map(([k,values])=>[k,[...values].sort()]))};
 }
