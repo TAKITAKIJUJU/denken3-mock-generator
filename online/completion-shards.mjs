@@ -108,13 +108,17 @@ export async function splitCatalog(catalog,{generation,expires,edition,registry}
 // Only call with the verified current admission statement, not a learner-supplied
 // header. Read strictly bounded raw bytes (loader must also precheck R2 size).
 // A partial read cannot yield a usable catalog. One shard in flight at a time.
-export async function readShards(root,loadBytes,statement) {
+async function verifyRoot(root,statement) {
   check(exact(root,"edition expires generation index purpose registry schema shards") &&
     root.schema===3 && root.purpose===purpose && header(root) &&
     statement?.purpose==="denken3-isolated-multi-v1" && statement.state==="prepared" &&
     ["generation","expires","edition","registry"].every(k=>root[k]===statement[k]) &&
     Array.isArray(root.shards) && root.shards.length>0 && root.shards.length<=maxParts &&
     canonicalBytes(root).length<=maxRoot && await fingerprint(root)===statement.catalog);
+}
+
+export async function readShards(root,loadBytes,statement) {
+  await verifyRoot(root,statement);
   const seen=new Set();
   async function part({sha256,byteLength}) {
     check(sha(sha256) && !seen.has(sha256) && positive(byteLength) && byteLength<=maxPart);
@@ -144,4 +148,61 @@ export async function readShards(root,loadBytes,statement) {
   }
   check(offset===rows.length && header(root));
   return {...index,members};
+}
+
+// Only the isolated, D1-authorized reader owns this single bounded snapshot.
+// It contains no question objects, learner data, promises, or admission result.
+// Cold: read and verify every byte exactly as before. Warm: still verify the
+// root and ALL referenced parts on every request. R2 verifies sha256 at PUT;
+// its stored checksum (not customMetadata or ETag) and size attest the exact
+// immutable bytes checked cold. Without sha256, hash the bytes again. The
+// caller checks the receipt, key, live authority, expiry and release signature
+// independently. Never use a warm copy to mask a missing or damaged part.
+function freezeTree(value) {
+  if (value && typeof value==="object") {
+    for (const child of Object.values(value)) freezeTree(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+async function verifyPart(part,bucket,loadBytes) {
+  const {sha256,byteLength}=part;
+  const meta=await bucket.head("cbt/v1/"+sha256);
+  check(meta && meta.size===byteLength);
+  const sum=meta.checksums?.sha256;
+  if (sum===undefined) {
+    const bytes=await loadBytes(sha256);
+    check(bytes instanceof Uint8Array && bytes.byteLength===byteLength && await digest(bytes)===sha256);
+  } else {
+    check(sum instanceof ArrayBuffer && sum.byteLength===32 &&
+      Array.from(new Uint8Array(sum),n=>n.toString(16).padStart(2,"0")).join("")===sha256);
+  }
+}
+
+export function shardReader() {
+  let slot;
+  return async (root,loadBytes,statement,bucket,receipt,pem)=>{
+    if (!sha(receipt) || typeof pem!=="string" || typeof bucket?.head!=="function")
+      return readShards(root,loadBytes,statement);
+    // Snapshot before any await: a concurrent request cannot replace what
+    // this invocation validates and then cause us to return another release.
+    const hit=slot;
+    if (hit && hit.receipt===receipt && hit.pin===statement?.catalog && hit.pem===pem) {
+      await verifyRoot(root,statement);
+      const parts=[root.index,...root.shards];
+      for (let i=0;i<parts.length;i+=4) {
+        const checks=await Promise.allSettled(parts.slice(i,i+4).map(p=>verifyPart(p,bucket,loadBytes)));
+        check(checks.every(x=>x.status==="fulfilled"));
+      }
+      check(header(root));
+      return hit.catalog;
+    }
+    slot=undefined;
+    const catalog=await readShards(root,loadBytes,statement);
+    const size=root.shards.reduce((n,p)=>n+p.byteLength,root.index.byteLength);
+    if (size<=11*1024*1024 && Object.keys(catalog.members).length<=2500)
+      slot={receipt,pin:statement.catalog,pem,catalog:freezeTree(catalog)};
+    return catalog;
+  };
 }

@@ -237,7 +237,7 @@ async function api(request, env, path, extension, verifyRelease) {
       try {
         catalog = await object(env,catalogPin,s.purpose===boundary.multiPurpose ? 2*1024*1024 : undefined);
         if (catalog.schema===3 && s.purpose===boundary.multiPurpose)
-          catalog = await boundary.readShards(catalog,k=>objectBytes(env,k),s);
+          catalog = await boundary.readShards(catalog,k=>objectBytes(env,k),s,env.BANK,head.digest,env.RELEASE_TRUST);
       } catch (error) {
         // Existing grades remain accessible even if release material is unavailable.
         if (path!=="/api/history") throw error;
@@ -386,8 +386,8 @@ async function api(request, env, path, extension, verifyRelease) {
 }
 
 export function handler(page, csp, extension = null) {
-  // A single immutable signature success, never an authorization, catalog,
-  // learner record, object, failed result, or outstanding request. Identical
+  // A single immutable signature success, never an authorization,
+  // learner record, failed result, or outstanding request. Identical
   // raw SHA-256 pin (including all shard hash checks) + receipt + public key
   // imply identical signed data. Re-read all three and run current admission
   // checks on EACH request; history's missing-material fallback is excluded.

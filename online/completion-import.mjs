@@ -201,7 +201,7 @@ export async function importSignedEdition({isolated,bucket,receipt,trustPem,prev
         const {objects,catalog}=await checkPackage(loadBytes,s,trustPem,registry);
         await withdrawalCheck(bucket,s,catalog);
         for (const [key,bytes] of objects)
-          await bucket.put(keyFor(key),bytes,{onlyIf:{etagDoesNotMatch:"*"}});
+          await bucket.put(keyFor(key),bytes,{sha256:key,onlyIf:{etagDoesNotMatch:"*"}});
       }
       await inspectStored(bucket,s,trustPem,registry,repeated && !archiveCurrent);
     }
