@@ -1,6 +1,6 @@
 # 電験三種総合学習システム v4 工程1 進捗台帳
 
-- **現在の工程状態**: **完了（隔離受入試験・全回帰合格、独立監査待ち）**。工程2は未着手・本番未デプロイ・main未マージ。
+- **Antigravity引き渡し時の状態**: **完了（隔離受入試験・全回帰合格、独立監査待ち）**。工程2は未着手・本番未デプロイ・main未マージ。
 - **作業ブランチ**: `job/v4-phase1-antigravity`
 - **起点ブランチ**: `job/source-catalog` (`10c636d99f103b279ff3ae2952194391ce7fbeb2`)
 - **引き継ぎ基準 SHA（前任 Codex `job/v4-phase1` HEAD）**: `c4e9ec2f547aa9c1bd0bcf11260bf1dc507b78b2`
@@ -45,7 +45,7 @@
 
 ---
 
-## 4. 付録B 受入条件の対応状況（Checkpoint 2 時点）
+## 4. 付録B 受入条件の対応状況（Checkpoint 2 当時の履歴、現行判定には不使用）
 
 | 項目 | 状態 | 根拠・残作業 |
 |---|---|---|
@@ -60,7 +60,7 @@
 
 ---
 
-## 5. 最終全回帰（対象コード `cb011baad8aae38e35551c93f366da31ff0f1505`）
+## 5. Antigravity 最終全回帰（対象コード `cb011baad8aae38e35551c93f366da31ff0f1505`）
 
 | コマンド | 実測 |
 |---|---|
@@ -68,7 +68,7 @@
 | `PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a` | **400 passed, 0 failed, 0 skipped**（201.21s） |
 | `pytest tests/test_schema2_release.py` | 2 passed（Python↔Node 正準バイト一致、`Registry`→Ed25519署名→Miniflare(workerd+D1+R2) で B17/B18 とも 100/100、署名改ざん・信頼鍵欠落/不一致・権利未確認・法令基準日欠落・失効後の開始拒否と履歴保持） |
 
-## 6. 停滞の根本原因と修正
+## 6. 停滞の観測条件と回避策（内部原因は未確定）
 
 `node --input-type=module -e "<script>"` から起動した Miniflare は `ready` 後の `getD1Database()` 等のプロキシ接続で応答せず、`SIGTERM` でも終了しなかった（`workerd` は defunct 化）。ファイルとして実行した `node --test` 側は正常。`tests/test_schema2_release.py` の `_run_node` を一時 `.mjs` ファイル実行に変更して解消した（タイムアウト延長・skip・テスト削除は不使用）。
 
@@ -78,7 +78,7 @@
 - 工程2以降: 非同期生成基盤の実運用、Schema 2 の本番有効化（`deploy.mjs` は `manifest.schema !== 1` を拒否のまま）。
 - 未確認: 実原典 SQLite / 非公開 R2 での被覆実走、Android 実機、本番 D1 の実移行・Time Travel 復旧。
 
-## 8. 再開・独立監査コマンド
+## 8. Antigravity引き渡し当時の再開コマンド
 
 ```bash
 git checkout job/v4-phase1-antigravity && bash setup-phase0.sh && npm ci --prefix online
@@ -98,3 +98,8 @@ db4410e を別作業ツリーへ継承。上の第4節はCheckpoint 2当時の�
 ### DB・開始の中間検証
 
 d8d5db9 で開始直前のR2破損と、DB直接挿入での計画所有者不一致を再現（新規2件とも修正前に失敗）。plans、worker、0002、test-runtime と plans.test を修正し、同じ2件と段階移行を含む対象試験で確認。次は境界の補足試験と全回帰。正式判定前。
+
+
+### 最終コードの試験開始
+
+7f562747bb3c5317f2d47934abed4924d97a1c96。隔離の DejaVu Sans 環境で旧SVG境界2失敗を再現し、viewBox修正後は同じ2件に合格。npm test --prefix online は16合格、終了0。Python全回帰を実行中。中断時はこのコードから全件を再実行し、独立監査の最終判定を追記する。
