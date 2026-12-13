@@ -2,9 +2,11 @@ import {readFile} from "node:fs/promises";
 import {put} from "./synthetic.mjs";
 import {components,fingerprint,summary,versions} from "./contracts.mjs";
 
-export async function paper(path,revision=1,mode="D") {
-  const rules = JSON.parse(await readFile(new URL("./theory-shape.json",import.meta.url)));
+export async function paper(path,revision=1,mode="D", profile = null) {
+  const rules = profile ?? JSON.parse(await readFile(new URL("./theory-shape.json",import.meta.url)));
   const members = {}, keys = [], choices = [];
+  const subject = rules.profile.subject, day = rules.profile.legal_reference_day;
+  const keyPrefix = profile ? subject+"-" : "";
   const ruleHash = await fingerprint(rules);
   for (const [i,slot] of rules.slots.entries()) {
     if (slot.group) choices.push(i);
@@ -18,8 +20,8 @@ export async function paper(path,revision=1,mode="D") {
       kind:mode==="C"?"modified":"source",sitting:rules.sitting,position:slot.section+slot.number,
       item:"mock-"+i,status:"synthetic-match",
       ...(mode==="C"?{sourceVersion:"mock-1",recipeVersion:"test-2"}:{})};
-    const meta = {id:mode+"-test-"+i,family:"test-"+i,revision,origin,topic:"test"+i%3,
-      secondary:[],legal:false,day:null};
+    const meta = {id:keyPrefix+mode+"-test-"+i,family:keyPrefix+"test-"+i,revision,origin,topic:"test"+i%3,
+      secondary:[],legal:day!==null,day};
     const binding = {object:await put(path,q),meta,rules:ruleHash,slot:slot.number};
     const key = await fingerprint(binding);
     keys.push(key);
@@ -28,7 +30,7 @@ export async function paper(path,revision=1,mode="D") {
       m[gate] = Object.fromEntries(components.map(component=>[component,{component,gate,
         decision:"synthetic-pass",target:key,version:m.versions[component],evidence:"test-only-"+gate}]));
   }
-  const course = {label:"理論 合成模試",note:"隔離試験用",rules,mode,keys,choices,shuffled:false};
+  const course = {label:({theory:"理論",power:"電力",law:"法規"})[subject]+" "+(profile ? mode+" " : "")+"合成模試",note:"隔離試験用",rules,mode,keys,choices,shuffled:false};
   Object.assign(course,summary(course));
   return {schema:2,members,courses:[course],retained:[],drills:{},enemies:[]};
 }
