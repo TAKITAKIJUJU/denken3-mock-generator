@@ -4,8 +4,9 @@ import {join} from "node:path";
 import {runtime} from "./test-runtime.mjs";
 
 const path = process.argv[2];
-const r = await runtime(await readFile(join(path,"index.html"),"utf8"),await readFile(join(path,"csp.txt"),"utf8"),["phase1","phase2"].includes(process.argv[3]));
+const r = await runtime(await readFile(join(path,"index.html"),"utf8"),await readFile(join(path,"csp.txt"),"utf8"),["phase1","phase2","completion"].includes(process.argv[3]),{completion:process.argv[3]==="completion"});
 if (process.argv[3]==="phase2") await r.replace(await r.phase2());
+if (process.argv[3]==="completion") await r.replace(await r.completion());
 if (process.argv[3]==="empty") await r.clearCatalog();
 const server = createServer(async (req,res) => {
   try {
@@ -13,7 +14,8 @@ const server = createServer(async (req,res) => {
     for await (const chunk of req) chunks.push(chunk);
     const doc = req.method === "POST" ? JSON.parse(Buffer.concat(chunks)) : undefined;
     const response = await r.request(req.url,doc,{origin:req.headers.origin,
-      cookie:req.headers.cookie});
+      cookie:req.headers.cookie,...(process.argv[3]==="completion" && ["320","390","412"].includes(req.headers["x-completion-fixture-width"])
+        ? {ip:"192.0.2."+({320:30,390:39,412:41})[req.headers["x-completion-fixture-width"]]} : {})});
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500).end(); }

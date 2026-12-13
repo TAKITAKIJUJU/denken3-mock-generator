@@ -3,13 +3,13 @@
 // routes only for an isolated, versioned catalog, never the legacy bank.
 const studyModes = new Map([
   ["A","年度別過去問"], ["B","過去問ランダム"], ["C","年度別改変"],
-  ["D","オリジナル"], ["E","分野別演習"],
+  ["D","オリジナル"], ["E","分野別演習"], ["F","弱点補強"],
 ]);
 const studySubjects = new Map([["theory","理論"], ["power","電力"], ["law","法規"]]);
 
 function studyFormat(item) {
   if (!studyModes.has(item.mode)) return "旧履歴・形式不明";
-  const kind = item.mode === "E" ? "部分演習" : item.format === "variable_mock" ? "可変模試" : "固定模試";
+  const kind = ["E","F"].includes(item.mode) ? "部分演習" : item.format === "variable_mock" ? "可変模試" : "固定模試";
   return item.mode + " " + studyModes.get(item.mode) + " · " + kind;
 }
 
@@ -72,11 +72,12 @@ function renderStudy(data) {
     } else {
       const guide = studyPanel("模試の選び方");
       studyNote(guide, "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
-      const absent = [...studyModes].filter(([key]) => key !== "E" &&
+      const absent = [...studyModes].filter(([key]) => !["E","F"].includes(key) &&
         !courseList.some(c => c.mode === key) && !data.variableMocks.some(c => c.mode === key));
       if (absent.length) studyNote(guide, "提供なし：" + absent.map(([code,label]) => code + " " + label).join("、"));
     }
     if (!data.hold) fixedCourses();
+    if (data.jobs && path === "/mock") studyJobs(true);
     if (path === "/mock") {
       for (const pool of data.variableMocks) studyPool(pool);
       if (!data.variableMocks.length && !data.hold)
@@ -84,19 +85,22 @@ function renderStudy(data) {
     }
   }
   if (path === "/practice") {
-    const topic = new URLSearchParams(location.search).get("topic");
-    const target = data.topicDrills.find(p => p.topics.some(t => t.id === topic));
+    const query = new URLSearchParams(location.search);
+    const topic = query.get("topic"), subject = query.get("subject");
+    const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));
     if (topic && !target && !data.hold)
       showMessage("指定分野の演習は未登録です。別の分野を選んでください。");
     if (!data.topicDrills.length && !data.hold)
       element("p", "分野別演習の教材は未登録です。", app);
     if (target) studyPool(target, topic);
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
-    studyNote(app, "分野を自分で選ぶ演習です。弱点からの自動編成（F）は未実装です。");
+    if (data.completionStudy) studyReinforce(data);
+    else studyNote(app, "分野を自分で選ぶ演習です。弱点からの自動編成（F）は利用できません。");
   }
   if (path === "/history" || path === "/") {
     historyPanel(data.history, data.before);
-    if (path === "/history") studyNote(app, "復習は採点済みの結果を開いて行います。複数の受験にまたがる誤答復習は未実装です。");
+    if (path === "/history" && data.jobs) studyJobs(false);
+    if (path === "/history" && data.completionStudy) studyMistakes(data);
   }
 }
 
@@ -313,6 +317,11 @@ async function studyAnalysis(catalog) {
   const topicName = key => labels.get(key) || key;
   const filters = studyPanel("集計条件",holder);
   studyFilters(filters,options,query,topicName);
+  if (Number.isInteger(data.activityAllSeconds)) {
+    element("p","全科目の学習活動時間 " + formatDuration(data.activityAllSeconds) + "（測定区間の推定・重複除外）",filters);
+    if (data.activityAllTruncated || data.activityAllMissing)
+      studyNote(filters,"科目ごとに直近250受験まで。未計測の履歴や集計範囲外の時間は含みません。");
+  }
   if (data.truncated)
     element("p", "件数上限のため、この科目と旧履歴はそれぞれ直近" + data.limit + "件までの部分集計です。", filters).className = "message";
   if (trend.length) {
@@ -323,13 +332,15 @@ async function studyAnalysis(catalog) {
       : "目安との比較対象なし";
     element("p", reference, summary);
     studyNote(summary, "試験回と規則版のあるフル模試だけを比較します。公式の合否判定ではありません。");
-    element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 未計測",summary);
-    studyTrend(summary,"フル模試",trend.filter(r => r.mode !== "E"));
-    studyTrend(summary,"分野別演習",trend.filter(r => r.mode === "E"));
+    const activity = Number.isInteger(data.activitySeconds) ? formatDuration(data.activitySeconds) + "（測定できた区間の推定）" : "未計測";
+    element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 " + activity,summary);
+    if (data.activityCoverageIncomplete) studyNote(summary,"未計測・部分集計の履歴があります。表示値は全学習時間ではありません。");
+    studyTrend(summary,"フル模試",trend.filter(r => !["E","F"].includes(r.mode)));
+    studyTrend(summary,"分野別演習",trend.filter(r => ["E","F"].includes(r.mode)));
     const metrics = studyPanel("採点欄の集計",holder);
     studyNote(metrics, "正答率は採点欄数、得点率は対象配点が分母です。未回答は失点、除外・選択未確定の候補は集計外。選択未確定でも模試全体の満点は変わりません。");
     studyMetric(metrics,"対象欄の合計（模試と演習を含む）",totals);
-    const names = new Map([["fixed","固定模試"],["variable_mock","可変模試"],["topic_drill","分野別演習"]]);
+    const names = new Map([["fixed","固定模試"],["variable_mock","可変模試"],["topic_drill","分野別演習"],["weakness_drill","弱点補強"]]);
     for (const item of formats || []) studyMetric(metrics,names.get(item.format),item);
     const fields = studyPanel("主分野別",holder);
     studyNote(fields,"各欄は主分野に一度だけ計上。副分野は絞り込み専用です。");
@@ -343,14 +354,16 @@ async function studyAnalysis(catalog) {
   const weak = studyPanel("弱点候補",holder);
   weak.id = "weakness";
   studyNote(weak, "選んだ科目の直近90日間を、他の絞り込み条件にかかわらず集計。主分野ごとに採点10欄以上かつ2受験以上で判定します。");
-  studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。自動編成（F）は未実装です。");
+  studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。");
+  if (catalog.completionStudy && data.weaknessComplete && weaknesses.some(row => row.state === "weak"))
+    studyLink(weak,"F 弱点補強を自動編成","/practice?subject="+encodeURIComponent(data.subject)+"#reinforce");
   if (!data.weaknessComplete) element("p","件数上限を超えたため判定を保留しています。",weak);
   else if (!weaknesses.length) element("p","判定に必要なデータが不足しています。",weak);
   for (const row of weaknesses) {
     const title = row.state === "weak" ? "弱点候補" : row.state === "ok" ? "候補外" : "データ不足";
     studyMetric(weak,topicName(row.topic) + " · " + title,row);
     if (row.state === "weak") {
-      if (labels.has(row.topic)) studyLink(weak,topicName(row.topic)+"を演習","/practice?topic="+encodeURIComponent(row.topic));
+      if (labels.has(row.topic)) studyLink(weak,topicName(row.topic)+"を演習","/practice?"+new URLSearchParams({topic:row.topic,subject:data.subject}));
       else studyNote(weak,"この主分野の演習は未登録です。");
     }
   }
@@ -361,3 +374,240 @@ async function studyAnalysis(catalog) {
   }
   if (location.hash === "#weakness") weak.scrollIntoView();
 }
+
+const jobStages = new Map([
+  ["accepted","依頼受付"],["running","処理中"],["verifying","検証中"],
+  ["awaiting_approval","承認待ち"],["ready","準備完了"],["hold","保留（HOLD）"],
+  ["failed","失敗"],["insufficient","供給不足"],
+]);
+const stageReasons = new Map([
+  ["approval_insufficient","承認済みの教材が不足しています。"],
+  ["supply_insufficient","条件に合う教材が不足しています。"],
+  ["constraint_unsatisfiable","必要な出題条件を満たせませんでした。"],
+  ["search_exhausted","探索上限に達しました。"],
+  ["incomplete_window","直近90日全体の採点履歴が集計上限を超えたため判定を保留しています。"],
+  ["authoring_unavailable","完全新規作問の実行基盤は未接続です。"],
+  ["input_changed","依頼後に教材の版が変わったため実行できません。"],
+  ["review_pending","独立専門承認と配信権利を別々に確認するまで利用できません。"],
+  ["fixed_profiles","この科目には現在、新変種を作るための適格なレシピがありません。"],
+  ["insufficient_data","弱点の判定に必要な採点済みデータが不足しています。"],
+  ["no_weakness","編成対象となる弱点がありません。"],
+  ["runner_unavailable","オンラインの自動実行基盤は未接続です。"],
+]);
+
+function studyJobs(allowRequest) {
+  const panel = studyPanel("生成依頼と準備済み教材");
+  studyNote(panel,"この画面の生成処理は隔離用の管理ランナーで行います。常時自動実行ではありません。新規作問は承認前に提供されません。");
+  const message = element("p","依頼状態を取得しています。",panel);
+  message.setAttribute("role","status");
+  let lock = false;
+  // If the reply is lost, retry the identical logical request.
+  const requests = new Map();
+  const listed = element("div",undefined,panel);
+  const refresh = async (before = null) => {
+    if (lock) return;
+    lock = true;
+    try {
+      const packet = await api("jobs" + (before ? "?" + new URLSearchParams({before}) : ""));
+      if (!panel.isConnected) return;
+      listed.replaceChildren();
+      message.textContent = packet.jobs.length ? "" : "表示できる依頼はありません。";
+      for (const j of packet.jobs) {
+        const row = element("section",undefined,listed);
+        const mode = studyModes.get(j.mode);
+        element("h3", j.label || [studySubjects.get(j.subject), mode].filter(Boolean).join(" ") || "教材の準備", row);
+        studyNote(row, (jobStages.get(j.stage) || "状態不明") + " · " + localStamp(j.updated));
+        if (j.stage === "accepted") studyNote(row,"管理ランナーの処理待ち。受験は始まっていません。");
+        if (j.reasonCode) studyNote(row,stageReasons.get(j.reasonCode) || "この状態では自動で受験を開始しません。");
+        if (j.stage === "ready" && j.startable && j.planId) button(row,"準備済み教材を開始",()=>open({planId:j.planId},true),true);
+        if (j.attemptId && j.stage === "ready") button(row,"受験を開く",()=>open(j.attemptId,false));
+        if (j.retryable && ["variant","authoring"].includes(j.kind))
+          button(row,"この依頼を再試行",()=>send({subject:j.subject,kind:j.kind,retryOf:j.jobId}));
+      }
+      if (packet.before) button(listed,"前の依頼",()=>refresh(packet.before));
+    } catch {
+      message.textContent = "依頼状態を取得できません。通信を確認して再試行してください。";
+    } finally {lock = false;}
+  };
+  const send = async intent => {
+    if (lock) return;
+    lock = true;
+    const key = JSON.stringify(intent);
+    if (!requests.has(key)) requests.set(key,crypto.randomUUID());
+    try {
+      await api("jobs",{...intent,request:requests.get(key)});
+      requests.delete(key);
+    } catch {
+      message.textContent = "依頼結果を確認できません。同じ条件で再送できます。";
+      return;
+    } finally {lock = false;}
+    await refresh();
+  };
+  button(panel,"依頼状態を更新",()=>refresh());
+  if (allowRequest) {
+    const box = element("div",undefined,panel);
+    box.className = "study-fields";
+    const subject = studySelect(box,"生成する科目",[...studySubjects],"theory");
+    const kind = studySelect(box,"依頼の種類",[["variant","C 原典改変の新変種"],["authoring","D 完全新規作問"]],"variant");
+    button(box,"生成を依頼",()=>send({subject:subject.value,kind:kind.value}));
+  }
+  refresh();
+}
+
+function studyReinforce(catalog) {
+  const box = studyPanel("F 弱点補強");
+  box.id = "reinforce";
+  studyNote(box,"現在も有効な教材の確定採点履歴から弱点を選び、利用可能な分野別問題で部分演習を編成します。データが足りなければ開始しません。");
+  const pools = catalog.topicDrills;
+  if (!pools.length) return studyNote(box,"弱点補強に使える問題は未登録です。");
+  const fields = element("div",undefined,box);
+  fields.className = "study-fields";
+  const requested = new URLSearchParams(location.search).get("subject");
+  const preferred = pools.find(p => p.subject === requested) || pools[0];
+  const pool = studySelect(fields,"弱点を調べる科目",pools.map(p=>[p.poolId,p.label]),preferred.poolId);
+  const count = studySelect(fields,"弱点補強の希望大問数",[],null);
+  const range = () => {
+    count.replaceChildren();
+    const selected = pools.find(p => p.poolId === pool.value);
+    for (let i=1;i<=selected.maxQuestions;i++) element("option",i+"大問",count).value = i;
+    count.value = Math.min(4,selected.maxQuestions);
+  };
+  pool.addEventListener("change",range);
+  range();
+  const policy = studySelect(fields,"弱点補強の出題方式",[["unseen","初見優先"],["random","ランダム（既見を含む）"]],"unseen");
+  const status = element("p",undefined,box);
+  status.setAttribute("role","status");
+  let prior;
+  button(box,"弱点から編成を確認",async()=>{
+    if (busy || modal) return;
+    const intent = {poolId:pool.value,size:Number(count.value),policy:policy.value};
+    const key = JSON.stringify(intent);
+    if (prior?.key !== key) prior = {key,request:crypto.randomUUID()};
+    busy = true;
+    status.textContent = "採点履歴と教材を確認しています。";
+    try {
+      const plan = await api("reinforce",{...intent,request:prior.request});
+      if (!box.isConnected) return;
+      prior = null;
+      if (plan.stage !== "ready") {
+        status.textContent = (jobStages.get(plan.stage) || "編成できません") + "：" +
+          (stageReasons.get(plan.reasonCode) || "対象となる弱点や利用可能な問題を確認できませんでした。");
+        return;
+      }
+      status.textContent = "";
+      createDialog("弱点補強を確認","sheet",(inner,dialog)=>{
+        element("p",plan.label,inner);
+        element("p",courseFacts(plan),inner);
+        if (plan.shortage) studyNote(inner,"希望数より "+plan.shortage+" 大問不足しています。");
+        studyNote(inner,"部分演習です。開始ボタンを押すまで計時しません。");
+        button(inner,"開始する",()=>{
+          if (!dialog.open) return;
+          dialog.close();
+          open({planId:plan.planId},true);
+        },true);
+      });
+    } catch {status.textContent = "編成結果を確認できません。同じ条件で再試行してください。";}
+    finally {busy = false;}
+  },true);
+  if (location.hash === "#reinforce") box.scrollIntoView();
+}
+
+function studyMistakes(catalog) {
+  const box = studyPanel("横断誤答復習");
+  studyNote(box,"採点済みの履歴から誤答・未回答を探せます。教材の利用停止後は成績が残り、当時の問題は開けません。");
+  const fields = element("div",undefined,box);
+  fields.className = "study-fields";
+  const subject = studySelect(fields,"誤答の科目",[...studySubjects],"theory");
+  const mode = studySelect(fields,"誤答の形式",[["all","すべて"],...studyModes],"all");
+  const days = studySelect(fields,"誤答の期間",[["all","全期間"],["30","30日"],["90","90日"]],"90");
+  const kind = studySelect(fields,"対象",[["all","誤答と未回答"],["wrong","誤答"],["unanswered","未回答"]],"all");
+  const topic = studySelect(fields,"誤答の主分野",[],"");
+  const populate = () => {
+    topic.replaceChildren();
+    const topics = new Map(catalog.topicDrills.filter(p=>p.subject===subject.value).flatMap(p=>p.topics.map(t=>[t.id,t.label])));
+    for (const [key,name] of [["","すべて"],...topics]) element("option",name,topic).value=key;
+  };
+  subject.addEventListener("change",populate);
+  populate();
+  const result = element("div",undefined,box);
+  let sequence = 0;
+  const refresh = async () => {
+    const at = ++sequence;
+    result.replaceChildren();
+    const status = element("p","誤答を取得しています。",result);
+    status.setAttribute("role","status");
+    const terms = {subject:subject.value,mode:mode.value,days:days.value,status:kind.value,topic:topic.value};
+    try {
+      const data = await api("mistakes?" + new URLSearchParams(terms));
+      if (at !== sequence || !box.isConnected) return;
+      status.textContent = data.truncated ? [data.attemptTruncated ? "直近 "+data.limit+"受験を対象にしています。" : "", data.partTruncated ? "最新 "+data.limit+"欄まで表示しています。" : ""].filter(Boolean).join(" ") :
+        data.rows.length ? "" : "条件に合う誤答・未回答はありません。";
+      for (const r of data.rows) {
+        const row = element("section",undefined,result);
+        const label = Array.from(topic.options).find(o=>o.value===r.topic)?.textContent || r.topic;
+        const exposure = r.first === true ? "初見" : r.first === false ? "既見" : "初見か不明";
+        element("p",localStamp(r.finished)+" · "+r.mode+" · "+label+" · "+(r.status==="wrong"?"誤答":"未回答")+" · "+exposure,row);
+        if (r.available) button(row,"該当問題を復習",async()=>{
+          await open(r.id,false);
+          if (current?.id !== r.id || !current.result) return;
+          questionIndex = r.position - 1;
+          rememberPosition();
+          renderFrame("review");
+        });
+        else studyNote(row,"該当問題は配信停止中です。");
+        if (Array.from(topic.options).some(o=>o.value===r.topic))
+          studyLink(row,"この分野を演習","/practice?"+new URLSearchParams({subject:terms.subject,topic:r.topic}));
+      }
+    } catch {
+      if (at === sequence) status.textContent = "誤答を取得できません。通信を確認して再試行してください。";
+    }
+  };
+  button(box,"誤答を絞り込む",refresh);
+  refresh();
+}
+
+// The browser reports observed foreground intervals, not exclusive time or attendance.
+// Monotonic observation mapped to the last server reading; gaps and idle periods are excluded.
+let activity = null;
+function startActivity(state) {
+  if (!Number.isSafeInteger(state.activityClock)) return;
+  if (activity?.id === state.id) return;
+  const stamp = performance.now();
+  activity = {id:state.id,anchor:stamp,epoch:state.activityClock,last:stamp,lastInput:stamp,
+    length:0,jobs:[],inFlight:false};
+}
+function activitySample(force = false, pause = false) {
+  const clock = activity;
+  if (!clock || current?.id !== clock.id || current.result) return Promise.resolve();
+  const stamp = performance.now(), gap = stamp - clock.last;
+  const end = Math.floor(clock.epoch + (stamp-clock.anchor)/1000);
+  const active = !pause && !document.hidden && document.hasFocus() && viewMode === "exam"
+    && stamp - clock.lastInput <= 60000 && gap >= 0 && gap <= 2500;
+  if (active) {
+    clock.length += gap / 1000;
+    clock.lastEnd = end;
+  }
+  clock.last = stamp;
+  if (!active || force || clock.length >= 15) {
+    const seconds = Math.min(30,Math.floor(clock.length));
+    if (seconds > 0 && clock.jobs.length < 6)
+      clock.jobs.push({id:clock.id,token:crypto.randomUUID(),seconds,end:clock.lastEnd});
+    clock.length = 0;
+  }
+  clock.jobs = clock.jobs.filter(job => end-job.end <= 80);
+  if (clock.inFlight || !clock.jobs.length) return Promise.resolve();
+  clock.inFlight = true;
+  const next = clock.jobs[0];
+  return api("activity",next).then(()=>{
+    clock.jobs = clock.jobs.filter(job => job.token !== next.token);
+  }).catch(()=>{}).finally(()=>{clock.inFlight=false;});
+}
+for (const event of ["pointerdown","keydown","touchstart","scroll"]) {
+  document.addEventListener(event,()=>{
+    if (activity && document.hasFocus() && !document.hidden)
+      activity.lastInput = performance.now();
+  },{passive:true,capture:true});
+}
+document.addEventListener("visibilitychange",()=>activitySample(true,true));
+window.addEventListener("blur",()=>activitySample(true,true));
+setInterval(()=>activitySample(),1000);

@@ -560,6 +560,7 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       state.deadline = receivedAt + state.remaining * 1000;
     }
     current = state;
+    if (!state.result && !offline && typeof startActivity === "function") startActivity(state);
     if (!state.result && offline && !storageReadable) saveError = true;
     if (!restoreRoute) setRoute(state.id);
     const remembered = rememberedIndex(state.id);
@@ -698,6 +699,8 @@ async function finish(expired) {
   try {
     await pending;
     const s = current;
+    if (!expired && !offline && typeof activitySample === "function")
+      await Promise.race([activitySample(true),new Promise(resolve=>setTimeout(resolve,750))]);
     expired ||= Date.now() >= s.deadline;
     if (offline) {
       sessions[s.id] = {...sessions[s.id], final: true, finished: expired ? s.deadline : Date.now()};

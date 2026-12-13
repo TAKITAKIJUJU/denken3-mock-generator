@@ -18,10 +18,10 @@ const shuffle = a => {
   return a;
 };
 
-async function object(env, key) {
+async function object(env, key, limit = 524288) {
   if (!hash.test(key)) throw new Error("invalid object key");
   const blob = await env.BANK.get("cbt/v1/" + key);
-  if (!blob || blob.size > 524288) throw new Error("missing or oversized bank object");
+  if (!blob || blob.size > limit) throw new Error("missing or oversized bank object");
   const bytes = await blob.arrayBuffer();
   if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== key) throw new Error("bank hash differs");
   return JSON.parse(new TextDecoder().decode(bytes));
@@ -168,16 +168,18 @@ async function start(db, catalog, input, owner) {
 const reads = ["/api/courses","/api/history","/api/analysis"];
 const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
-async function api(request, env, path) {
-  const read = request.method === "GET" && reads.includes(path);
-  const write = request.method === "POST" && writes.includes(path);
+async function api(request, env, path, extension) {
+  const jobs = env.ISOLATED === "yes" ? extension?.jobs : null;
+  const study = env.ISOLATED === "yes" ? extension?.study : null;
+  const read = request.method === "GET" && (reads.includes(path) || (jobs && path === "/api/jobs") || (study && path === "/api/mistakes"));
+  const write = request.method === "POST" && (writes.includes(path) || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
     return reply(403,{error:"この接続元からの操作はできません。"});
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const {success} = await env.API_LIMIT.limit({key:ip});
-  if (!success || (["/api/plans","/api/start","/api/recover"].includes(path) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
+  if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
   const doc = write ? await body(request) : null;
   const existing = browserCode(request);
   const code = existing || (read ? newCode() : null);
@@ -189,7 +191,8 @@ async function api(request, env, path) {
     const hasAttempt = await db.prepare("SELECT 1 FROM attempts WHERE owner=? LIMIT 1").bind(hash).first();
     const hasPlansTable = !hasAttempt && await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='plans'").first();
     const hasPlan = hasPlansTable && await db.prepare("SELECT 1 FROM plans WHERE owner=? LIMIT 1").bind(hash).first();
-    if (!hasAttempt && !hasPlan)
+    const hasJob = jobs && !hasAttempt && !hasPlan && await db.prepare("SELECT 1 FROM generation_jobs WHERE owner=? LIMIT 1").bind(hash).first();
+    if (!hasAttempt && !hasPlan && !hasJob)
       return reply(404,{error:"復旧コードに対応する履歴が見つかりません。"});
     const response = reply(200,{restored:true});
     response.headers.set("Set-Cookie",cookie(doc.code));
@@ -203,17 +206,38 @@ async function api(request, env, path) {
   const owner = await ownerHash(code);
   if (path === "/api/analysis") {
     if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
-    const response = reply(200,await analysis(db,owner,new URL(request.url).searchParams,nowSeconds()));
+    const response = reply(200,await analysis(db,owner,new URL(request.url).searchParams,nowSeconds(),{activity:Boolean(study)}));
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
-  const catalog = await object(env,env.CATALOG);
+  // Three-subject isolated manifests include gate records for every member.
+  // Keep the legacy and per-question object ceilings unchanged.
+  const catalog = await object(env,env.CATALOG,jobs || study ? 2*1024*1024 : undefined);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
   if (!versioned && (catalog.release !== undefined || env.RELEASE_TRUST !== undefined ||
       Object.values(catalog.members).some(m=>m.binding || m.audit)))
     throw new Error("incompatible legacy catalog");
   const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
+  const params = new URL(request.url).searchParams;
+  if (jobs && path === "/api/jobs") {
+    if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
+    if (write) return reply(200,await jobs.requestJob(db,catalog,env.CATALOG,owner,doc,auth));
+    if ([...params.keys()].some(k => k !== "before") || params.getAll("before").length > 1) throw new RangeError();
+    const response = reply(200,await jobs.listJobs(db,catalog,owner,auth,params.get("before")));
+    if (!existing) response.headers.set("Set-Cookie",cookie(code));
+    return response;
+  }
+  if (study && ["/api/reinforce","/api/mistakes","/api/activity"].includes(path)) {
+    if (!versioned) return reply(404,{error:"隔離の学習機能は利用できません。"});
+    if (path === "/api/reinforce")
+      return reply(200,await study.reinforce(db,catalog,env.CATALOG,owner,doc,k=>object(env,k),auth));
+    if (path === "/api/activity")
+      return reply(200,await study.recordActivity(db,owner,doc,nowSeconds(),catalog,auth));
+    const response = reply(200,await study.mistakes(db,catalog,owner,params,nowSeconds(),auth));
+    if (!existing) response.headers.set("Set-Cookie",cookie(code));
+    return response;
+  }
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
@@ -231,7 +255,7 @@ async function api(request, env, path) {
     const page = rows.slice(0,100);
     const history = page.map(r => {
       const plan = JSON.parse(r.plan);
-      const mode = plan.edition?.mode ?? null;
+      const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
         ...(versioned ? {mode,format:plan.assembly?.kind ?? (mode?"fixed":null),
@@ -240,12 +264,12 @@ async function api(request, env, path) {
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned,...(versioned ? {mode:c.mode,format:"fixed",
+    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned,...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
     const response = reply(200,{...packet,courses,
-      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok} : {}),
+      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(jobs ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
@@ -299,12 +323,13 @@ async function api(request, env, path) {
   }
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
+  if (study && row.plan_id) response.activityClock = now;
   if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
     [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));
   return reply(200,response);
 }
 
-export function handler(page, csp) {
+export function handler(page, csp, extension = null) {
   return {async fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== "https://" + env.HOST) return reply(404,{error:"対象外の接続先です。"});
@@ -318,7 +343,7 @@ export function handler(page, csp) {
         "Content-Security-Policy":csp + "; frame-ancestors 'none'"}});
     }
     try {
-      return await api(request,env,url.pathname);
+      return await api(request,env,url.pathname,extension);
     } catch (e) {
       return e instanceof RangeError ? reply(409,{error:"操作を保存できません。状態を再読み込みしてください。"})
         : reply(503,{error:"教材または履歴を読み込めません。"});

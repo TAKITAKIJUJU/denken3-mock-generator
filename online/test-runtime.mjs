@@ -1,3 +1,4 @@
+import {completionFixture} from "./completion-fixture.mjs";
 import {poolFixture} from "./phase2-fixture.mjs";
 import {writeCatalog} from "./synthetic.mjs";
 import {paper} from "./phase1-fixture.mjs";
@@ -23,12 +24,13 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   const empty = await emptyCatalog(emptyPath);
   let isolated = config.isolated ?? "yes";
   let trust = config.releaseTrust;
+  const completion = config.completion === true;
   const options = catalog => ({
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
-      {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {handler} from "./worker.mjs";
+      {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,
@@ -83,9 +85,11 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
     },
     paper:(revision,mode)=>paper(path,revision,mode),
     phase2:(options)=>poolFixture(path,options),
-    async request(path, payload, {cookie, hostname = host, origin = "https://"+host} = {}) {
+    completion:()=>completionFixture(path),
+    async request(path, payload, {cookie, hostname = host, origin = "https://"+host, ip} = {}) {
       const headers = cookie ? {Cookie:cookie} : {};
-      if (payload !== undefined) Object.assign(headers,{"Content-Type":"application/json",origin});
+      if (ip) headers["CF-Connecting-IP"] = ip;
+    if (payload !== undefined) Object.assign(headers,{"Content-Type":"application/json",origin});
       return mf.dispatchFetch("https://"+hostname+path,{method:payload === undefined?"GET":"POST",
         headers,body:payload === undefined?undefined:JSON.stringify(payload)});
     },
