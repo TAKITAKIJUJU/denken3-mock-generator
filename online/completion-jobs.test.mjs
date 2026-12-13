@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {paper} from "./phase1-fixture.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {canonicalBytes,components,fingerprint,releaseStatement} from "./contracts.mjs";
-import {claim,transition,runLocal,inspectSignedEdition} from "./completion-admin.mjs";
+import {claim,transition,runLocal,inspectSignedEdition,reviewStep,runnerCode} from "./completion-admin.mjs";
 
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const id=()=>crypto.randomUUID();
@@ -93,7 +93,8 @@ test("reservations are atomic, owner-bound, expiring, version-pinned, bounded an
   const {api,db,work,second}=await setup(t);
   const {jobId:job}=await api("jobs",submit("power"));
   const {owner,catalog}=await work(job);
-  const reserve=()=>claim(db,owner,job,catalog,version);
+  const code=await runnerCode();
+  const reserve=()=>claim(db,owner,job,catalog,code);
   const race=await Promise.all([reserve(),reserve(),reserve()]);
   assert.equal(race.filter(Boolean).length,1);
   const ticket=race.find(Boolean);
@@ -103,8 +104,14 @@ test("reservations are atomic, owner-bound, expiring, version-pinned, bounded an
   await assert.rejects(transition(db,{...ticket,work:{...ticket.work,seed:ticket.work.seed+1}},"verifying",null,output));
   await assert.rejects(transition(db,ticket,"ready",null,output));
   await assert.rejects(transition(db,ticket,"awaiting_approval","review_pending",output));
-  const review=token=>transition(db,token,"verifying",null,output);
-  await review(ticket);
+  const review=async token=>{
+    const real=await reviewStep(db,token,"prepare");
+    await assert.rejects(transition(db,token,"verifying",null,real.output));
+    await assert.rejects(transition(db,token,"verifying",null,{...real}));
+    await transition(db,token,"verifying",null,real);
+    return real;
+  };
+  const prepared=await review(ticket);
   assert.equal((await api("jobs")).jobs[0].stage,"verifying");
   await assert.rejects(transition(db,ticket,"awaiting_approval","review_pending",version));
   const expire=lease=>db.prepare(`UPDATE generation_leases SET claimed=claimed-180,
@@ -117,19 +124,24 @@ test("reservations are atomic, owner-bound, expiring, version-pinned, bounded an
   await assert.rejects(transition(db,ticket,"failed","inspection_failed"));
   assert.equal((await api("jobs")).jobs[0].leaseExpired,false);
   await assert.rejects(transition(db,restarted,"verifying",null,version));
-  await review(restarted);
+  await assert.rejects(transition(db,restarted,"verifying",null,prepared));
+  assert.deepEqual(await review(restarted),prepared);
+  const inspected=await reviewStep(db,restarted,"inspect");
+  await assert.rejects(transition(db,restarted,"awaiting_approval","review_pending",inspected.output));
   const completed=await Promise.allSettled([
-    transition(db,restarted,"awaiting_approval","review_pending",output),
+    transition(db,restarted,inspected.reason==="review_pending"?"awaiting_approval":"hold",inspected.reason,inspected),
     transition(db,restarted,"failed","inspection_failed"),
   ]);
   assert.equal(completed.filter(x=>x.status==="fulfilled").length,1);
   assert.equal(await reserve(),null);
 
   const {jobId:d}=await api("jobs",submit("law","authoring"));
-  const dClaim=await claim(db,owner,d,catalog,version);
+  const dClaim=await claim(db,owner,d,catalog,code);
   await review(dClaim);
   await assert.rejects(transition(db,dClaim,"awaiting_approval","review_pending",output));
-  await transition(db,dClaim,"hold","authoring_unavailable",output);
+  const baseline=await reviewStep(db,dClaim,"inspect");
+  await assert.rejects(transition(db,dClaim,"awaiting_approval","review_pending",baseline));
+  await transition(db,dClaim,"hold","authoring_unavailable",baseline);
   assert.equal((await api("jobs")).jobs[0].retryable,true);
   const retry={...submit("law","authoring"),retryOf:d};
   await api("jobs",retry,409,second);
@@ -204,4 +216,118 @@ test("isolated fixed edition preflight demands a pinned signed version and both 
     invalid.members[bank.courses[0].keys[0]][gate].scoring.decision="pending";
     await assert.rejects(check(invalid));
   }
+});
+
+test("two operator processes race against one persisted lease and a killed claimant cannot finish",async t=>{
+  // Reach the same SQLite writer through independent processes. Miniflare
+  // CAS is covered separately above; neither test calls a live D1 binding.
+  const {DatabaseSync}=await import("node:sqlite");
+  const {spawn}=await import("node:child_process");
+  const {once}=await import("node:events");
+  const dir=await mkdtemp(join(tmpdir(),"completion-claims-")), file=join(dir,"fixture.db");
+  const sql=new DatabaseSync(file);
+  const children=[];
+  t.after(async()=>{
+    for (const child of children) if (child.exitCode===null && child.signalCode===null) child.kill();
+    sql.close();
+    await rm(dir,{recursive:true,force:true});
+  });
+  for (const name of ["0001_attempts","0002_plans","0004_generation"])
+    sql.exec(await readFile(new URL("./migrations/"+name+".sql",import.meta.url),"utf8"));
+  const owner="a".repeat(64),job=id(),catalog="3".repeat(64);
+  sql.prepare("INSERT INTO generation_jobs VALUES(?,?,?,'variant','accepted',NULL,NULL,NULL,unixepoch())")
+    .run(job,owner,id());
+  sql.prepare("INSERT INTO generation_work VALUES(?,?,'theory',?,10,unixepoch())").run(job,owner,catalog);
+  const source=`
+    import {DatabaseSync} from "node:sqlite";
+    import {claim} from "./completion-admin.mjs";
+    const sql=new DatabaseSync(process.argv[1]);
+    sql.exec("PRAGMA busy_timeout=5000");
+    const db={
+      prepare(query) {
+        const stmt=sql.prepare(query);
+        return {bind(...params){return {first:()=>stmt.get(...params),run:()=>({meta:stmt.run(...params)})}}};
+      },
+      batch(ops) {
+        sql.exec("BEGIN IMMEDIATE");
+        try {const rows=ops.map(o=>o.run());sql.exec("COMMIT");return rows;}
+        catch(e) {sql.exec("ROLLBACK");throw e;}
+      },
+    };
+    process.send("ready");
+    process.once("message",async args=>{
+      const won=!!await claim(db,...args);
+      process.send(won);
+      if (won) setInterval(()=>{},1000);
+      else process.disconnect();
+    });
+  `;
+  const ready=Array.from({length:2},()=>{
+    const child=spawn(process.execPath,["--input-type=module","-e",source,file],
+      {cwd:new URL("./",import.meta.url),stdio:["ignore","ignore","ignore","ipc"]});
+    children.push(child);
+    return once(child,"message");
+  });
+  await Promise.all(ready);
+  const wins=await Promise.all(children.map(async c=>{
+    const result=once(c,"message"); c.send([owner,job,catalog,version]); return (await result)[0];
+  }));
+  assert.equal(wins.filter(Boolean).length,1);
+  const winner=children[wins.indexOf(true)];
+  const ended=once(winner,"exit");
+  winner.kill("SIGKILL");
+  assert.equal((await ended)[1],"SIGKILL");
+  assert.equal(sql.prepare("SELECT count(*) n FROM generation_leases WHERE finished IS NULL").get().n,1);
+  assert.equal(sql.prepare("SELECT stage FROM generation_jobs").get().stage,"running");
+  assert.equal(sql.prepare("SELECT count(*) n FROM plans").get().n,0);
+});
+
+test("operator deadline, changed code after interruption and an incomplete packet cannot publish",async t=>{
+  const {api,db,work}=await setup(t);
+  const {jobId:a}=await api("jobs",submit("theory"));
+  const {owner,catalog}=await work(a);
+  await assert.rejects(runLocal(db,owner,a,catalog,50001));
+  const failed={claimed:true,stage:"failed",reason:"generation_failed"};
+  assert.deepEqual(await runLocal(db,owner,a,catalog,1),failed);
+  const {jobId:b}=await api("jobs",submit("power"));
+  const ticket=await claim(db,owner,b,catalog,version);
+  await db.prepare("UPDATE generation_leases SET claimed=claimed-180,expires=expires-180 WHERE lease=?").bind(ticket.lease).run();
+  assert.equal(await claim(db,owner,b,catalog,output),null);
+  const {jobId:c}=await api("jobs",submit("law"));
+  const {subject,seed}=await work(c);
+  const pin=await fingerprint({job:c,catalog,subject,seed,code:await runnerCode(),kind:"variant"});
+  const {mkdir,writeFile}=await import("node:fs/promises");
+  const root=new URL("../.catalog-data/completion-review/",import.meta.url);
+  await mkdir(root,{recursive:true,mode:0o700});
+  const partial=new URL(pin+"/",root);
+  await mkdir(partial,{mode:0o700});
+  t.after(()=>rm(partial,{force:true,recursive:true}));
+  await writeFile(new URL("manifest.json",partial),"{",{mode:0o600});
+  assert.deepEqual(await runLocal(db,owner,c,catalog),failed);
+  const list=await api("jobs");
+  assert.deepEqual(list.jobs.map(j=>j.reasonCode),["generation_failed","input_changed","generation_failed"]);
+  assert(list.jobs.every(j=>!j.startable && !j.planId));
+  assert.equal((await db.prepare("SELECT count(*) n FROM generation_leases WHERE checked IS NOT NULL").first()).n,0);
+});
+
+test("the last plan slot and the global operator budget are independent and atomic", async t=>{
+  const {r,db,api,first,work}=await setup(t);
+  const doc={index:0,request:id()};
+  const initial=await api("plans",doc);
+  await db.batch(Array.from({length:22},()=>db.prepare(`INSERT INTO plans
+    SELECT ?,owner,?,course_index,created,frozen FROM plans WHERE id=?`).bind(id(),id(),initial.planId)));
+  const contested=await Promise.all([1,2,3].map(()=>r.request("/api/plans",{index:0,request:id()},{cookie:first})));
+  assert.deepEqual(contested.map(r=>r.status).sort(),[200,409,409]);
+  assert.deepEqual(await api("plans",doc),initial);
+  assert.equal((await db.prepare("SELECT count(*) n FROM plans").first()).n,24);
+  assert.equal((await db.prepare("SELECT count(*) n FROM generation_jobs WHERE stage='ready'").first()).n,2);
+  for (let i=0; i<13; i++) {
+    const cookie=(await r.request("/api/jobs")).headers.get("set-cookie").split(";")[0];
+    const {jobId}=await api("jobs",submit("law"),200,cookie);
+    const {owner,catalog}=await work(jobId);
+    const reservation=await claim(db,owner,jobId,catalog,version);
+    if (i<12) await transition(db,reservation,"failed","generation_failed");
+    else assert.equal(reservation,null);
+  }
+  assert.equal((await db.prepare("SELECT count(*) n FROM generation_leases").first()).n,12);
 });

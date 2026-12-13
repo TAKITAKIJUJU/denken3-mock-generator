@@ -12,12 +12,13 @@ const cwd = fileURLToPath(new URL("../",import.meta.url));
 
 // Only the operator process has this adapter. All values arrive as data over
 // stdin. No lease, owner, authentication key or configurable command is sent.
-async function python(action, input) {
+async function python(action, input, deadline=50000) {
+  check(Number.isSafeInteger(deadline) && deadline>0 && deadline<=50000);
   const py = existsSync(cwd+".venv/bin/python") ? cwd+".venv/bin/python" : "python3";
   return new Promise((resolve,reject)=>{
     const fail = ()=>reject(new Error("local inspection failed"));
     const proc = execFile(py,["-B","-m","denken3.completion_runner",action],{
-      cwd,timeout:action==="version"?6000:50000,maxBuffer:8192,killSignal:"SIGKILL",
+      cwd,timeout:action==="version"?6000:deadline,maxBuffer:8192,killSignal:"SIGKILL",
       env:{PATH:process.env.PATH,LANG:"C.UTF-8",PYTHONDONTWRITEBYTECODE:"1"},
     },(error,stdout)=>{
       if (error) return fail();
@@ -53,10 +54,14 @@ export async function claim(db,owner,job,catalog,code) {
     db.prepare(`INSERT INTO generation_leases(lease,owner,job,claimed,expires,input_sha,code_sha)
       SELECT ?,owner,id,unixepoch(),unixepoch()+120,?,? FROM generation_jobs
       WHERE owner=? AND id=? AND ${waiting}
+      AND EXISTS(SELECT 1 FROM generation_work WHERE job=generation_jobs.id
+        AND owner=generation_jobs.owner AND catalog=? AND subject=? AND seed=?)
+      AND kind=? AND (SELECT count(*) FROM generation_leases WHERE job=?)<2
+      AND NOT EXISTS(SELECT 1 FROM generation_leases WHERE job=? AND input_sha<>?)
       AND NOT EXISTS(SELECT 1 FROM generation_leases WHERE expires>unixepoch() AND finished IS NULL)
       AND (SELECT count(*) FROM generation_leases WHERE claimed>unixepoch()-3600)<12
       AND (SELECT count(*) FROM generation_leases WHERE owner=? AND claimed>unixepoch()-3600)<4`)
-      .bind(lease,pin,code,owner,job,owner),
+      .bind(lease,pin,code,owner,job,catalog,work.subject,work.seed,work.kind,job,job,pin,owner),
     db.prepare(`UPDATE generation_jobs SET stage='running',reason=NULL,updated=unixepoch()
       WHERE owner=? AND id=? AND ${waiting} AND EXISTS(SELECT 1 FROM generation_leases WHERE lease=?)`)
       .bind(owner,job,lease),
@@ -64,18 +69,53 @@ export async function claim(db,owner,job,catalog,code) {
   return started.meta.changes===1 ? Object.freeze({owner,job,lease,work,pin}) : null;
 }
 
+// A digest string alone is not evidence of either the subprocess or readback.
+// Receipts cannot be serialized, replayed from a previous claim or fabricated
+// by the adapter caller. Crashed operators must reclaim and re-read both phases.
+const evidence = new WeakMap();
+export async function runnerCode() {
+  const {code} = await python("version");
+  check(sha(code));
+  return code;
+}
+
+export async function reviewStep(db,ticket,action,deadline) {
+  const {owner,job,lease,work,pin}=ticket;
+  const inspect=action==="inspect";
+  check((inspect || action==="prepare") && work.job===job && await fingerprint(work)===pin);
+  const prior=await db.prepare(`SELECT l.output_sha FROM generation_leases l JOIN generation_jobs j
+      ON j.id=l.job AND j.owner=l.owner WHERE l.lease=? AND l.owner=? AND l.job=?
+      AND l.input_sha=? AND l.code_sha=? AND l.finished IS NULL AND l.claimed<=unixepoch()
+      AND l.expires>unixepoch() AND j.stage=? AND (l.checked IS NOT NULL)=?`)
+      .bind(lease,owner,job,pin,work.code,inspect?"verifying":"running",+inspect).first();
+  check(prior);
+  const result=await python(action,work,deadline);
+  check(result.input===pin && sha(result.output) && result.approval==="pending" &&
+    result.delivery==="HOLD" && result.compared===2 && (!inspect || prior.output_sha===result.output));
+  const receipt=Object.freeze(result);
+  evidence.set(receipt,{ticket,action});
+  return receipt;
+}
+
 // Compare-and-swap both sidecar evidence and public stage in a D1 batch.
 // The one-use event ensures a racing loser cannot publish its outcome.
-export async function transition(db,ticket,stage,reason,output=null) {
+export async function transition(db,ticket,stage,reason,receipt=null) {
   const {owner,job,lease,work,pin} = ticket;
   check(work.job===job && await fingerprint(work)===pin);
   const verifying=stage==="verifying", failed=stage==="failed";
   const previous = verifying || reason==="generation_failed" ? "running" : "verifying";
+  const output=receipt?.output??null;
+  if (!failed) {
+    const issued=evidence.get(receipt);
+    check(issued?.ticket===ticket && issued.action===(verifying?"prepare":"inspect")
+      && (verifying || reason===receipt.reason));
+  }
   if (verifying) check(reason===null && sha(output));
-  else if (failed) check(["generation_failed","inspection_failed"].includes(reason) && output===null);
+  else if (failed) check(["generation_failed","inspection_failed"].includes(reason) && receipt===null);
   else if (stage==="awaiting_approval") check(work.kind==="variant" && reason==="review_pending" && sha(output));
   else check(stage==="hold" && sha(output) &&
       (work.kind==="authoring" ? reason==="authoring_unavailable" : reason==="editor_review"));
+  if (!failed) evidence.delete(receipt);
   const event = crypto.randomUUID();
   const [reservation,stageWrite] = await db.batch([
     db.prepare(`UPDATE generation_leases SET event=?,${verifying
@@ -97,21 +137,20 @@ export async function transition(db,ticket,stage,reason,output=null) {
   check(reservation.meta.changes===1 && stageWrite.meta.changes===1);
 }
 
-export async function runLocal(db,owner,job,catalog) {
-  const {code} = await python("version");
+export async function runLocal(db,owner,job,catalog,deadline=50000) {
+  check(Number.isSafeInteger(deadline) && deadline>0 && deadline<=50000);
+  const code = await runnerCode();
   const ticket = await claim(db,owner,job,catalog,code);
   if (!ticket) return {claimed:false};
   let verifying=false;
   try {
-    const candidate = await python("prepare",ticket.work);
-    check(candidate.input===ticket.pin && sha(candidate.output) && candidate.approval==="pending"
-      && candidate.delivery==="HOLD" && candidate.compared===2);
-    await transition(db,ticket,"verifying",null,candidate.output);
+    const candidate = await reviewStep(db,ticket,"prepare",deadline);
+    await transition(db,ticket,"verifying",null,candidate);
     verifying=true;
-    const proof = await python("inspect",ticket.work);
+    const proof = await reviewStep(db,ticket,"inspect",deadline);
     check(await fingerprint(proof)===await fingerprint(candidate));
     const stage = proof.reason==="review_pending"?"awaiting_approval":"hold";
-    await transition(db,ticket,stage,proof.reason,proof.output);
+    await transition(db,ticket,stage,proof.reason,proof);
     return {claimed:true,stage,reason:proof.reason,compared:proof.compared};
   } catch {
     const reason = verifying?"inspection_failed":"generation_failed";
