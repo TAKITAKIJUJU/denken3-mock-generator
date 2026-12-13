@@ -20,23 +20,34 @@ REG = {
          "一般契約では3時間平均の1.5倍以上を整数Wで契約する。仮契約は適用外。"
          "他の例外・経過措置なし。今回は一般契約である。",
     "D": "【架空規定・実法令ではない】余力計算表乙：基準日2099年4月1日。"
-         "連系運転だけを対象とし、最大の1台を除いた出力合計の80 %までを一般負荷とする。"
+         "連系運転だけを対象とし、どの1台が停止しても供給できる電力の80 %以下を一般負荷とする。"
          "その範囲内で固定負荷分を先に差し引く。非常用は適用外。"
          "他の例外・経過措置なし。今回は非常用でない連系運転である。",
 }
 HEAD = {
     ("C", 12): "【合成】直流配線の二つの独立した試験で、他の分岐はない。"
               "試験Ⅰは負荷端{} V、負荷電力{} W。試験Ⅱは電源端{} V、負荷端{} V、電流{} A。",
-    ("D", 12): "【合成】交流変換器を二つの独立条件で測定した。"
-              "試験Ⅰは入力{} W、変換効率{} %。試験Ⅱは有効出力{} W、変換損失{} W。",
+    ("D", 12): "【合成】変換器と他負荷の有効電力を二つの独立した試験で調べた。"
+               "運転時の変換効率は出力÷入力。待機時は出力ゼロ。切替時間と配線損失は無視する。"
+               "試験Ⅰは40分間、出力{} W、効率{} %で運転し、残る20分間は入力{} Wで待機する。"
+               "試験Ⅱは他負荷{} Wが常時あり、変換器は20分間、効率{} %で一定出力運転し、"
+               "残る10分間は入力{} Wで待機する。合計の30分平均受電電力は{} W以下とする。",
     ("C", 13): "受電電力は連続する最初の2 hが{} W、次の1 hが{} Wで、それぞれ一定である。",
-    ("D", 13): "運転可能な独立3台の定格出力は{} W、{} W、{} W。固定負荷は{} Wである。",
+    ("D", 13): "独立3台の定格出力は順に{} W、{} W、{} W。1台目だけ定格の{} %までに出力を制限する。"
+               "残り2台は定格まで出せる。全機とも運転可能範囲で連続調整でき、損失は無視する。"
+               "固定負荷{} Wのほか、1台{} Wの同じ負荷を整数台追加する。台数の制約は電力の上限だけである。",
 }
 READ = {
     ("C", 12): r"【合成】直流配線の二つの独立した試験で、他の分岐はない。試験Ⅰは負荷端(\d+) V、負荷電力(\d+) W。試験Ⅱは電源端(\d+) V、負荷端(\d+) V、電流(\d+) A。",
-    ("D", 12): r"【合成】交流変換器を二つの独立条件で測定した。試験Ⅰは入力(\d+) W、変換効率(\d+) %。試験Ⅱは有効出力(\d+) W、変換損失(\d+) W。",
+    ("D", 12): (r"【合成】変換器と他負荷の有効電力を二つの独立した試験で調べた。"
+                r"運転時の変換効率は出力÷入力。待機時は出力ゼロ。切替時間と配線損失は無視する。"
+                r"試験Ⅰは40分間、出力(\d+) W、効率(\d+) %で運転し、残る20分間は入力(\d+) Wで待機する。"
+                r"試験Ⅱは他負荷(\d+) Wが常時あり、変換器は20分間、効率(\d+) %で一定出力運転し、"
+                r"残る10分間は入力(\d+) Wで待機する。合計の30分平均受電電力は(\d+) W以下とする。"),
     ("C", 13): r"受電電力は連続する最初の2 hが(\d+) W、次の1 hが(\d+) Wで、それぞれ一定である。",
-    ("D", 13): r"運転可能な独立3台の定格出力は(\d+) W、(\d+) W、(\d+) W。固定負荷は(\d+) Wである。",
+    ("D", 13): (r"独立3台の定格出力は順に(\d+) W、(\d+) W、(\d+) W。1台目だけ定格の(\d+) %までに出力を制限する。"
+                r"残り2台は定格まで出せる。全機とも運転可能範囲で連続調整でき、損失は無視する。"
+                r"固定負荷(\d+) Wのほか、1台(\d+) Wの同じ負荷を整数台追加する。台数の制約は電力の上限だけである。"),
 }
 
 
@@ -61,22 +72,34 @@ def _feeder(i):
 
 
 def _converter(i):
-    p, eff = 1000 + i*100, 85
-    out, loss = 640 + 20*i, 80
-    q = p*eff//100
-    return (p, eff, out, loss), [
-        ("試験Ⅰの有効出力", "W",
-         ["効率は出力を入力で割った割合。百分率は100で割ってから入力に掛ける。",
-          f"{p}×({eff}÷100)＝{q} W。残りの{p-q} Wは損失。"],
-         [(q, "入力のうち出力になった分。"), (p-q, "出力と損失が逆。"),
-          (p, "効率を100 %とした。"), (p+loss, "別試験の損失を加算。"),
-          (q*10, "百分率を10で割った。")]),
-        ("試験Ⅱだけで求める必要入力電力", "W",
-         ["出力を得る前に熱などになる損失も入力から供給する。入力＝出力＋損失。",
-          f"{out}＋{loss}＝{out+loss} W。試験Ⅰの効率を仮定しない。"],
-         [(out+loss, "出力と内部損失を合わせる。"), (out-loss, "損失の向きが逆。"),
-          (out, "損失を無視した。"), (out+loss*2, "損失を二重に加えた。"),
-          (loss, "損失だけを入力にした。")])]
+    # Trial I: invert efficiency. Trial II: integrate the energy allowance.
+    output, eta, standby = 810 + 108*i, 90, 90
+    other, rate, idle, limit = 420, 80, 60, 1440 + 100*i
+    active = output*100//eta
+    avg = (2*active+standby)//3
+    spare = limit-other
+    available = (3*spare-idle)//2
+    useful = available*rate//100
+    return (output, eta, standby, other, rate, idle, limit), [
+        ("試験Ⅰの変換器だけの1時間平均入力電力", "W",
+         ["効率は出力÷入力。入力を逆算するので、出力に効率を掛けずに割る。",
+          f"運転中の入力は {output}÷({eta}/100)＝{active} W。待機分はそのまま入力。",
+          f"1時間のうち運転は2/3、待機は1/3。平均は (2×{active}＋{standby})÷3＝{avg} W。"],
+         [(avg, "各入力を継続時間で重み付けしている。"),
+          (active, "60分間すべて運転とした。"),
+          (2*active//3, "待機入力をゼロとした。"),
+          ((active+standby)//2, "二つの時間帯を同じ長さとした。"),
+          ((2*output+standby)//3, "運転時の出力をそのまま入力とした。")]),
+        ("試験Ⅱの条件だけで求める、運転中の変換器の最大出力電力", "W",
+         [f"平均の枠から他負荷を引くと {limit}−{other}＝{spare} W。これは30分間の平均である。",
+          f"30分の枠をW・分で計算し、待機10分の分を引く。運転20分に回せる入力は "
+          f"({spare}×30−{idle}×10)÷20＝{available} W。",
+          f"今度は入力から出力を求めるので {available}×({rate}/100)＝{useful} W。"],
+         [(useful, "待機・他負荷・運転時間を考えた上で変換損失を引いている。"),
+          (available, "入力の上限を出力としている。"),
+          (spare*rate//100, "変換器の30分平均入力が運転中も続くとした。"),
+          (spare*3*rate//200, "待機中の入力を数えなかった。"),
+          ((3*limit-idle)*rate//200, "他負荷を差し引かなかった。")])]
 
 
 def _contract(i):
@@ -101,27 +124,36 @@ def _contract(i):
 
 
 def _reserve(i):
-    x, y, z, fixed = 800, 500 + 20*i, 400, 180
-    firm = y+z
-    usable = firm*4//5 - fixed
-    return (x, y, z, fixed), [
-        ("最大の1台を除いた2台の出力合計", "W",
-         ["大きい1台が使えないとき、残すのは小さい方の2台。",
-          f"{x} Wを除くので、{y}＋{z}＝{firm} W。"],
-         [(firm, "小さい2台の合計。"), (x+y, "最小の1台を除いた。"),
-          (x+z, "中間の1台を除いた。"), (x, "除く機器だけを残した。"),
-          (x+y+z, "停止する分を引かなかった。")]),
-        ("(a)と表乙から、固定負荷に追加できる一般負荷の最大電力", "W",
-         ["固定負荷も上限枠を使う。先に運転できる出力の80 %を計算し、後で固定分を引く。",
-          f"80 %＝4/5。{firm}×4÷5−{fixed}＝{usable} W。"],
-         [(usable, "上限から先取り分を引いた値。"), (firm*4//5, "固定負荷を引かなかった。"),
-          (firm-fixed, "上限を100 %とした。"), ((firm-fixed)*4//5, "先に固定負荷を差し引いた。"),
-          (firm*4//5+fixed, "固定分の効果を逆にした。")])]
+    x, y, z, percent, fixed, step = 1000, 850, 500, 55+5*i, 200, 60
+    cap = x*percent//100
+    firm = cap+z
+    room = firm*4//5 - fixed
+    extra = room//step*step
+    edge = ((room, "余力の端数まで負荷に使っており整数台にならない。") if room%step else
+            (extra-step, "上限ぴったりは不可とした。「以下」なので等号も許される。"))
+    return (x, y, z, percent, fixed, step), [
+        ("出力制限を考慮し、どの1台が停止しても残り2台で供給できる最大電力（表乙の80 %を掛ける前）", "W",
+         [f"1台目は {x}×({percent}/100)＝{cap} W。銘板でなく、出せる電力で比べる。",
+          f"供給可能な組合せの最小値が保証できる上限。使える電力の合計が最小になるのは {y} W の停止で、"
+          f"残りは {cap}＋{z}＝{firm} W。"],
+         [(firm, "制限後の大きい1台を差し引いている。"),
+          (cap+y, "最小の1台を止めた場合だけを見た。"),
+          (y+z, "定格だけで最大の1台を判定した。"),
+          (cap+y+z, "停止する機器を除かなかった。"),
+          (firm*4//5, "表の負荷制限を先に掛けた。")]),
+        ("(a)と表乙から、固定負荷に追加して同時に使用できる負荷の合計電力の最大値", "W",
+         [f"固定分も一般負荷。80 %＝4/5 なので、追加分は {firm}×4÷5−{fixed}＝{room} W 以下。",
+          f"負荷を分割できないため {room}÷{step} の整数部分 {extra//step} 台、計 {extra} W。"
+          f"あと1台では {extra+step} W になり、余力を超える。"],
+         [(extra, "規定上限と整数台の条件を両方満たす最大の追加分。"), edge,
+          (extra+step, "最大台数からさらに1台を加えると余力を超える。"),
+          ((firm-fixed)//step*step, "表の80 %を適用していない。"),
+          (((firm+y)*4//5-fixed)//step*step, "停止を考慮せず3台分で判定した。")])]
 
 
 AUTHORS = {("C", 12): _feeder, ("D", 12): _converter, ("C", 13): _contract, ("D", 13): _reserve}
-OBJECTIVES = {("C", 12): "直流の二つの試験の電力収支", ("D", 12): "変換器の効率と内部損失",
-              ("C", 13): "平均需要・丸め前の契約境界", ("D", 13): "単一停止と供給余力の条件付き上限"}
+OBJECTIVES = {("C", 12): "直流の二つの試験の電力収支", ("D", 12): "変換器の待機損失と時間別の最大需要",
+              ("C", 13): "平均需要・丸め前の契約境界", ("D", 13): "出力制限下の単一停止・整数台数と負荷限度"}
 
 
 def numeric(mode, n, seed, source=False):
@@ -147,7 +179,7 @@ def numeric(mode, n, seed, source=False):
                 stem=(REG[mode] if n == 13 else "") + HEAD[mode, n].format(*params),
                 law_refs=[family] if n == 13 else [], source_refs=["isolated-synthetic"],
                 family=family, objective=OBJECTIVES[mode, n], recipe=family,
-                recipe_version="law-numeric-2", seed=seed)
+                recipe_version="law-numeric-3" if mode == "D" else "law-numeric-2", seed=seed)
 
 
 def read_parameters(mode, n, item):
@@ -172,10 +204,18 @@ def _independent(mode, n, values):
         _require(i*i*r == power, "energy balance")
         return i, supply*current - load*current
     if n == 12:
-        pin, eta, pout, loss = values
-        _require(eta < 100, "non-physical efficiency")
-        efficiency = F(pout, pout+loss)
-        return pin-F(pin*(100-eta), 100), F(pout, efficiency)
+        out, eta, standby, other, rate, idle, limit = values
+        _require(eta < 100 and rate < 100 and limit > other+idle, "converter domain")
+        # (a) Overall average = duty-weighted output + both sources of loss.
+        losses = F(out*(100-eta), eta)
+        mean = F(2,3)*(out+losses)+F(standby,3)
+        # (b) Headroom relative to *constant* input at the limit; credit
+        # the unused standby margin during the shorter off-window.
+        baseline = limit-other
+        active = baseline+F(baseline-idle,2)
+        max_out = active - active*F(100-rate,100)
+        _require((3*other+idle+2*max_out*100/rate) == 3*limit, "demand cap")
+        return mean, max_out
     if mode == "C":
         p, q = values
         avg = p - F(p-q, 3)
@@ -184,12 +224,24 @@ def _independent(mode, n, values):
         lower = ceil(F(3, 2)*avg)
         _require(2*(lower-1) < 2*p+q <= 2*lower, "integer threshold")
         return avg, lower
-    x, y, z, base = values
-    _require(len({x,y,z}) == 3 and min(x,y,z) > 0, "non-unique largest")
-    worst = min(x+y, x+z, y+z)
-    extra = worst - F(worst, 5) - base
-    _require(extra > 0 and 5*(extra+base) == 4*worst, "wrong allowance")
-    return worst, extra
+    x, y, z, pct, base, step = values
+    cap = F(x*pct,100)
+    _require(0 < pct < 100 and len({cap,y,z}) == 3, "derating")
+    scenarios = (cap+y, cap+z, y+z)
+    worst = min(scenarios)
+    # Feasible for every outage, and maximal: try the next whole load too.
+    def fits(count):
+        return all(5*(base+count*step) <= 4*available for available in scenarios)
+    _require(fits(0), "mandatory load exceeds supply")
+    lo, hi = 0, int(worst//step)+1
+    while lo+1 < hi:
+        mid = (lo+hi)//2
+        if fits(mid):
+            lo = mid
+        else:
+            hi = mid
+    _require(lo > 0 and fits(lo) and not fits(lo+1), "not maximal")
+    return worst, lo*step
 
 
 def diagram(mode, values):
@@ -200,10 +252,10 @@ def diagram(mode, values):
         second = ("電源端", f"{sending} V", "負荷端", f"{load} V")
         label = f"電流 {current} A"
     else:
-        pin, eff, out, lost = values
-        first = ("入力", f"{pin} W", "変換効率", f"{eff} %")
-        second = ("内部損失", f"{lost} W", "出力", f"{out} W")
-        label = "別条件"
+        out, eta, standby, other, rate, idle, limit = values
+        first = (f"運転40分・{eta}%", f"出力 {out} W", "待機20分", f"入力 {standby} W")
+        second = (f"運転20分・{rate}%", "出力を求める", "待機10分", f"入力 {idle} W")
+        label = f"他{other} W・平均≦{limit} W"
     # A bracket joins the readings of one trial; it does not depict a wire.
     parts = [f'<svg xmlns="{SVG}" viewBox="0 0 300 198" width="300" height="198">']
     for i, fields in enumerate((first, second)):

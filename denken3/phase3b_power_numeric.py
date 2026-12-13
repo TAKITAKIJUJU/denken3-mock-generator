@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from fractions import Fraction as F
 from random import Random
+from math import isqrt
 import re
 from typing import Callable
 from xml.etree import ElementTree as ET
@@ -18,7 +19,7 @@ from .models import Choice, Item, Part
 from .subject_candidates import generate, _number
 from .theory.figures import Canvas, Branch, network
 
-VERSION = "p3b-power-1"
+VERSION = "p3b-power-2"
 # Re-use these checked recipes as synthetic C sources. In particular the revised
 # storage family distinguishes durations, not just the two efficiencies.
 REUSE = {
@@ -82,11 +83,15 @@ def _radial(r, s, a, b):
             (watts, a*a*r+b*b*s, (a+b)**2*(r+s), (a+b)**2*r, 2*watts))
 
 
-def _thermal(m, h, eff, aux):
-    gross = m*h*eff*10
-    net = F(gross*(100-aux), 100)
-    return ((gross, m*h*1000, F(gross,2), F(gross, 1000), m*h*(100-eff)*10),
-            (net, gross, gross-net, 2*gross-net, m*h*(eff-aux)*10))
+def _thermal(m, h, fuel, eff, aux, fixed):
+    # Use a mass-weighted heating value (kJ/kg), then net energy in Wh.
+    heat = F(m*(h+2*fuel*1000)*1000, 3)
+    gross = heat*eff/100
+    x = gross*(100-aux)/100
+    net = (3*x + x/2)/4 - fixed
+    return ((gross, m*(h+fuel*1000)*5*eff, m*h*10*eff, m*fuel*10000*eff,
+             F(m*(h+fuel*500)*20*eff,3)),
+            (net, x-fixed, 7*x/8, 3*x/4-fixed, 7*x/8-4*fixed))
 
 
 def _reactor(v,f,c,x):
@@ -110,10 +115,15 @@ def _reactor_figure(p):
 
 
 def _loss_search(core, copper, current):
-    # Independent subquestions: the first is not the load in the second.
-    return ((core + F(copper, 4), core + F(copper, 2), core + copper,
-             F(core+copper, 4), F(copper, 4)),
-            (F(current,4), F(current,16), current, F(current*3,4), F(current,2)))
+    # One transformer with time-varying current; independently, choose
+    # between one and two equally loaded transformers at constant current.
+    square = F(2*core, copper)
+    ratio = F(isqrt(square.numerator), isqrt(square.denominator))
+    if not 0 < ratio < 1 or ratio**2 != square:
+        raise ValueError("inexact changeover")
+    return ((core + F(13*copper, 16), core + F(7*copper, 8), core + F(49*copper, 64),
+             core + F(7*copper, 16), F(13*(copper+core), 16)),
+            (current*ratio, current*square, current, current*ratio/2, current*square/2))
 
 
 NEW = {
@@ -182,15 +192,20 @@ NEW = {
         (Ask("W", "発電端の合計最大出力", ("流量制限を無視して2機とも最大にした。",
               "単位流量当たり出力の低いYを優先した。", "全量をXに入れた。", "Xのみを最大で運転した。")),),
         lambda q,x,y,p,s: ((x*p+(q-x)*s, x*p+y*s, y*s+(q-y)*p, q*p, x*p),)),
-    "steam-net": Recipe("steam", "熱流率から送電端出力までの段階収支",
-        "汽力での定常発電を考える。燃料流量 {m} kg/s、低位発熱量 {h} kJ/kg、"
-        "低位発熱量基準の発電端熱効率 {eff} %、所内率は発電端電力の {aux} %である。"
-        "所内電力以外に発電端から送電端まで損失はない。",
-        ((3, 20000, 38, 5), (2, 24000, 40, 6), (3, 22000, 36, 4)),
-        (Ask("W", "発電端電力", ("燃料の熱流率そのもの。", "発電端熱効率を誤って半分にした。",
-            "kWをWに換算しなかった。", "電気にならない分だけを求めた。")),
-         Ask("W", "発電端電力を用いた送電端電力", ("所内電力を引かなかった。", "所内電力だけを求めた。",
-             "所内電力を足した。", "熱入力の割合どうしとして百分率を直接引いた。"))), _thermal, True),
+    # https://www.occto.or.jp/assets/kyoukei/teishutsu/files/2019_sankoushiryou.pdf#page=70
+    "steam-net": Recipe("steam", "混焼熱流率と時間帯別の送電端収支",
+        "汽力発電所が4時間連続運転する。初めの3時間は燃料を合計 {m} kg/s 使用し、"
+        "甲が質量の1/3、乙が2/3。低位発熱量は甲 {h} kJ/kg、乙 {fuel} MJ/kg。"
+        "最後の1時間は混合比を保ったまま燃料流量を半減する。低位発熱量基準の発電端熱効率は"
+        "常に {eff} %。所内電力は各時点の発電端電力の {aux} %に固定分 {fixed} Wを加えた値。"
+        "各時間帯で定常とし、切替過程と所内電力以外の発電端から送電端までの損失を無視する。",
+        ((3, 20000, 26, 38, 5, 240000), (3, 24000, 21, 40, 6, 320000),
+         (3, 22000, 25, 36, 4, 360000)),
+        (Ask("W", "初めの3時間の発電端電力", ("質量比を無視し、発熱量を単純平均した。", "すべて甲とした。",
+            "すべて乙とした。", "混合比を甲と乙で逆にした。")),
+         Ask("W", "この4時間を通じた平均送電端電力", ("前半の出力で4時間運転した。",
+            "所内の固定分を引かなかった。", "二つの時間帯を同じ長さとして単純平均した。", "4時間分の固定電力量を時間で割らずに差し引いた。"))),
+        _thermal, True),
     "cable-reactor": Recipe("underground","一相等価回路での並列補償",
         "図は無負荷の交流地中線の一相分。対地電圧の実効値 {v} V、周波数 {f} Hz。"
         "対地静電容量は全長で {c} nF、この周波数でリアクタンス {x} Ω の分路リアクトルを"
@@ -201,14 +216,20 @@ NEW = {
          Ask("mA","リアクトル接続後に電源から流れ込む電流の実効値",
              ("進みと遅れを加算した。","リアクトルを無視した。","容量を無視した。","静電容量を半減した。"))),
         _reactor,True,True),
-    "loss-budget": Recipe("substation", "変圧器損失の負荷率依存と損失枠の逆算",
-        "単相変圧器の鉄損は {core} W 一定、定格二次電流 {current} Aでの銅損は {copper} W。"
-        "銅損は二次電流の二乗に比例。他の損失は無視する。",
-        ((200, 200, 800), (300, 240, 1200), (150, 100, 600)),
-        (Ask("W", "電流が定格の半分のときの全損失", ("銅損も半分とした。", "定格のままの銅損を加えた。",
-                 "鉄損も4分の1にした。", "鉄損を除いた。")),
-         Ask("A", "別の運転点で銅損を定格時の6.25 %とする二次電流",
-             ("損失と電流が比例するとした。", "定格のままとした。", "減らす電流を答えた。", "6.25 %の平方根をさらにもう一度とった。"))),
+    # https://www.jema-net.or.jp/engineering/transformer/evefa20000001a7s-att/seminarhandout_20250522.pdf#page=32
+    # Equal sharing is an ideal assumption, not actual operating guidance.
+    "loss-budget": Recipe("substation", "時間帯別の平均損失と並列運転の損益分岐",
+        "同一の単相変圧器が2台ある。1台ごとに、通電中の鉄損は {core} W 一定、定格二次電流"
+        " {current} Aでの銅損は {copper} W。銅損は二次電流の二乗に比例する。"
+        "2台並列時は負荷電流を同位相で等分し、循環電流はない。停止機は両側とも切り離し、"
+        "鉄損も生じない。その他の損失は無視し、電流は実効値で示す。",
+        ((256, 200, 800), (225, 240, 800), (180, 180, 1000)),
+        (Ask("W", "1台だけで、6時間は定格電流の半分、続く18時間は定格電流を流した1日の平均損失電力",
+             ("銅損を電流に比例させた。", "電流を時間平均してから二乗した。",
+              "定格電流の時間帯と半分の時間帯を逆にした。", "鉄損も電流の二乗に比例させた。")),
+         Ask("A", "別の日に一定負荷を送る。1台運転と2台並列運転とで全損失が等しくなる負荷の合計電流",
+             ("電流比の二乗から平方根を取らなかった。", "定格電流で切り替えると仮定した。",
+              "並列時の1台あたりの電流を選んだ。", "1台分の鉄損と定格銅損の比を電流比とした。"))),
         lambda core,current,copper:_loss_search(core,copper,current)),
 }
 
@@ -342,17 +363,41 @@ def _solve(key, p):
               f"先にXへ上限 {x} m³/s、残り {q-x} m³/s はYの上限 {y} 以内。"
               f"{a}×{x}＋{b}×{q-x} W。",), None
     if key=="steam-net":
-        m,h,e,a=t
-        gross=1000*m*h-F(1000*m*h*(100-e),100)
-        return (gross,gross-F(gross*a,100)), (f"燃料の供給熱は毎秒 {m}×{h} kJ。"
-               f"1 kJ/s＝1000 W。これに発電端熱効率 {e}/100 を掛ける。",
-               f"所内率は発電端基準。発電端からその {a} %を引く、つまり {100-a}/100 を掛ける。"), lambda y:y-y*a/100
+        m,h,fuel,e,a,fixed=t
+        # Feed in kg/s split first. Carry net over the actual 4-hour window.
+        first = F(m,3)*h
+        second = (m-F(m,3))*fuel*1000
+        gross = (first+second)*10*e
+        def carried(y):
+            total = 3*y+y/2
+            consumed = total*a/100+4*fixed
+            return (total-consumed)/4
+        if carried(gross)<=0 or gross*(100-a)/200<=fixed:
+            raise ValueError("station auxiliary draw infeasible")
+        return (gross,carried(gross)), (
+            f"発熱量の単位をそろえる。乙の {fuel} MJ/kg は {fuel*1000} kJ/kg。"
+            f"甲は毎秒 {m}/3 kg、乙はその2倍。熱入力は {first}＋{second}＝{first+second} kJ/s。"
+            f"1 kJ/s＝1000 W なので1000倍し、発電端熱効率 {e}/100 を掛ける。",
+            f"発電端をPとすると、後半は同じ効率で燃料半分だからP/2。Whで足すと3P＋P/2。"
+            f"4時間で割った平均は7P/8。比例分を除くと(7/8)×{gross}×{100-a}/100 W。"
+            f"固定分は半減しない。4時間の消費は4×{fixed} Whなので、平均から {fixed} W を引く。"), carried
     if key=="loss-budget":
         core,i,w=t
-        return (core+w*F(1,4),F(i,4)), (f"鉄損は電流に依らず {core} W。銅損は半分の二乗で"
-                f" {w}/4 W。これらを足す。",
-                f"独立に電流比を x とおく。x²＝6.25/100＝1/16。実効値は正なので x＝1/4。"
-                f"定格 {i} A の4分の1を取る。"), None
+        # Invert measured rated loss to resistance and solve directly in A.
+        resistance=F(w,i*i)
+        avg=core + (6*F(i,2)**2+18*i**2)*resistance/24
+        amps_sq=2*core/resistance
+        amps=isqrt(amps_sq.numerator//amps_sq.denominator)
+        if not (0 < amps < i and amps**2 == amps_sq
+                and core+resistance*amps**2 == 2*(core+resistance*F(amps,2)**2)):
+            raise ValueError("unverified parallel-load threshold")
+        return (avg,F(amps)), (
+            f"6時間の銅損は定格時の(1/2)²、18時間は定格時と同じ。"
+            f"銅損の平均は (6×{w}/4＋18×{w})÷24 W。電流を先に平均すると二乗の効果を失う。"
+            f"通電は終日なので鉄損 {core} W を加える。",
+            f"合計電流を定格のx倍と置く。1台なら {core}＋{w}x² W。2台では1台あたりx/2倍だから"
+            f"全体は 2×{core}＋{w}x²/2 W。鉄損の増加と銅損の減少が等しいとき {w}x²/2＝{core}。"
+            f"x²＝{2*core}/{w}、正の平方根を取って x＝{F(amps,i)}。合計電流なので {i} A にxを掛ける。"), None
     raise ValueError("unsupported power calculation")
 
 
@@ -394,7 +439,7 @@ def make(key, seed, original=False):
         for choice in item.parts[0].choices:
             if choice.rationale=="一次側と二次側の和にさらに相数を掛けた値。":
                 choice.rationale="単相なのに三相分の係数3を掛けた値。"
-    item.recipe_version=VERSION
+    item.recipe_version=VERSION if key in ("steam-net", "loss-budget") else "p3b-power-1"
     independent,details,_=_solve(key,_extract(key,item.stem))
     for part,v,detail in zip(item.parts,independent,details,strict=True):
         part.explanation.append(_worked(detail,v,part.unit))

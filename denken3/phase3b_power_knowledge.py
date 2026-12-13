@@ -1,11 +1,13 @@
 """Finite, typed equipment-role associations (not real catalog approval)."""
 from dataclasses import dataclass
 from random import Random
+from fractions import Fraction as F
+import re
 
 from .knowledge.logic import Bindings, Boolean, Signature, prove
 from .models import Choice, Item, Part, digest
 
-VERSION="p3b-equipment-1"
+VERSION="p3b-equipment-2"
 
 
 @dataclass(frozen=True)
@@ -44,24 +46,24 @@ MODELS={
          ("架橋ポリエチレン絶縁体","導体側と遮へい側との間の主絶縁を担う","両側の電位差に耐える誘電体である。"),
          ("接地した金属遮へい層","絶縁体外側の電位を大地電位に近づける","接地との接続を介して外側の電位基準を与える。"),
          ("防護外被","水分や外傷などの外部環境から内側の層を保護する","外側での保護を目的とし、主絶縁とは役割が違う。"))),
-    "steam-cleaning":Equipment("steam","石炭火力で燃焼排ガス及び燃焼空気を処理する各装置","汚染物質ごとの分離原理",
-        (("電気集じん装置","帯電させたばいじんを電界の力で捕集する","微粒子を帯電させ、集じん極へ移動させる。"),
-         ("湿式石灰石こう法の脱硫装置","排ガス中の二酸化硫黄を吸収し石こうとして回収する","石灰石由来の成分と反応させ、硫黄分を固定する。"),
-         ("アンモニア接触還元式脱硝装置","窒素酸化物を還元して窒素と水にする","触媒と還元剤による化学反応であり、粒子の捕集ではない。"),
-         ("押込通風機","燃焼に使う空気を加圧して供給する","気体を動かすための圧力差を与える。"),
-         ("空気予熱器","排ガスから熱を回収し燃焼用空気に渡す","排ガスの熱を燃焼側に戻し、燃料の消費を減らす。")),True),
+    # The mechanisms below are checked separately, not inferred from names.
+    # https://power.mhi.com/jp/group/ids/business/environmental_equipment
+    # https://power.mhi.com/jp/products/aqcs/lineup/flue-gas-desulfurization/
+    # https://power.mhi.com/jp/products/aqcs/lineup/flue-gas-denitration/
+    "steam-cleaning":Equipment("steam","汽力発電所で採用し得る各排ガス処理方式の基本原理（複合方式は除く）","除去する成分と分離・反応の仕組み",
+        (("電気集じん装置","放電で生じたイオンで粒子を帯電させ、集じん極に引き寄せる","放電極はイオンを生み、捕集は主に集じん極で行う。両極を区別する。"),
+         ("湿式石灰石・石こう法脱硫装置","石灰石を吸収剤として二酸化硫黄を除き、石こうを得る","吸収剤と生成物を取り違えない。石灰石を供給し、硫黄分を含む石こうを回収する。"),
+         ("アンモニア接触還元式脱硝装置","触媒上で窒素酸化物とアンモニアを反応させ、窒素と水を得る","反応で消費される還元剤がアンモニア。反応を進める触媒と区別する。"),
+         ("マルチサイクロン","複数の筒内で排ガスを旋回させ、遠心力で粒子を分離する","重力での自然沈降ではなく、旋回による粒子と気流の動きの差を利用する。"),
+         ("バグフィルタ","排ガスをろ布に通し、ばいじんを捕集する","ろ布を通す気流と、ろ布に残る粒子を分けて考える。旋回を主に使うサイクロンとは異なる。")),True),
     "bwr-water":Equipment("nuclear","沸騰水型軽水炉で原子炉内に生じた蒸気がタービンを駆動し、復水して炉へ戻る系統","直接サイクルでの気液分離・循環",
         (("気水分離器","炉心から来た気水混合物からまず水の大部分を分ける","二相流から液体を取り除く第一段である。"),
          ("蒸気乾燥器","気水分離器の後段で同伴する細かな水滴をさらに取り除く","同伴水を減らすとタービン翼への水滴の衝突を抑えられる。"),
          ("主タービン","炉から届く蒸気のエネルギーを軸仕事に変える","蒸気を膨張させ、発電機の回転に利用する。"),
          ("復水器","タービンを出た蒸気から熱を奪って水に戻す","蒸気のまま圧縮せず液体で送り戻せる。"),
          ("原子炉給水ポンプ","炉へ戻す給水の圧力を高める","炉内の圧力に打ち勝って給水する。")),True),
-    "wire-materials":Equipment("materials","鋼心アルミより線と銅線の機械的・電気的性質を比較する場面","抵抗率・密度・強度の区別",
-        (("鋼心","より線の中心で主として機械的強度を分担する","アルミ単独の機械的な弱さを補う。"),
-         ("アルミ素線","鋼心の周りで主たる負荷電流を分担する","鋼より導電性が高く、外層の断面を電流の経路に使う。"),
-         ("アルミの低い密度","同じ体積の銅と比べて質量を軽くする","質量は密度と体積の積。抵抗率とは別の性質である。"),
-         ("銅の低い抵抗率","同じ長さ・断面積・温度のアルミより導体抵抗を小さくする","抵抗率に長さを掛け断面積で割る。形状が同じなら抵抗率で比較できる。"),
-         ("導体外径の拡大","単導体のまま相間距離に比べ十分細い範囲で表面の最大電位傾度を緩和する","同じ線間電圧と配置なら、太くするほど表面への電界集中は弱まる。"))),
+    # Quantitative propositions (not a mix of component names and properties).
+    "wire-materials":Equipment("materials","直流の一様な導体","導電率と質量密度による置換設計",()),
     "turbine-controls":Equipment("hydro","フランシス水車を用いる水力発電所","水の流れと過渡変化に対する機器の位置",
         (("サージタンク","負荷急変に伴う導水路の流量変動を水位変動で緩和する","長い水柱の流れを急停止させず、余った水を一時的に受け入れられる。"),
          ("案内羽根","ランナ入口で流れの方向と流量を調整する","羽根の開度を変えると水車への流量が変わる。"),
@@ -77,9 +79,11 @@ WRONG={
     "line-hardware":("がいし両端に取り付けてアークを離す","電線の熱膨張による弛度を一定に保つ",
                      "素導体の電界を打ち消してコロナを抑える","磁力で雷電流を限流し鉄塔を保護する",
                      "雷撃時に絶縁破壊させて放電通路を固定する"),
-    "steam-cleaning":("ガス状の硫黄成分を電気的に石こうへ変換する","燃焼空気から酸素を除去しすすの生成を抑える",
-                      "アンモニアで硫黄酸化物を酸化して酸素を得る","煙突側から排ガスを吸い出して炉圧を下げる",
-                      "給水の溶存気体を燃焼空気で追い出す"),
+    "steam-cleaning":("集じん極で生じたイオンで粒子を帯電させ、放電極で回収する",
+                      "石こうを吸収剤として二酸化硫黄を除き、石灰石を得る",
+                      "アンモニアを触媒として窒素酸化物の還元を促進する",
+                      "並列の各筒で流れを静め、重力沈降により粒子を分離する",
+                      "袋内で気流を旋回させ、主に遠心力で粒子を分離する"),
     "bwr-water":("高圧の一次冷却水から別系統の水へ熱を渡して蒸気を作る","蒸気を圧縮して炉心の圧力を調整する",
                   "軸仕事で蒸気を加圧し、原子炉に循環させる","冷却水から熱を受けて給水を蒸発させる",
                   "炉内の気水混合物から水蒸気を分離する"),
@@ -97,9 +101,74 @@ def _stem(spec, n):
     return scenario+"主な働きの対応を判定する。"
 
 
+# Relative properties are modeling assumptions close to, not exactly, the
+# data in JCMA 150, table 1. No ampacity or commercial wire size is implied.
+# https://www.jcma2.jp/files/gijutsu/Shiryo/150gaiyou.pdf#page=3
+_WIRE = ("温度一定の直流回路で、一様な銅線から一様なアルミ線に替え、全抵抗を同じにする。"
+         "銅に対するアルミの導電率を3/5、質量密度を3/10と仮定する。"
+         "配線経路の変更で長さは従来の{}倍になる。接続抵抗や被覆は考えない。")
+_FIELDS = ["断面積比", "質量比"]
+_ASK = "各量の比（新しいアルミ線÷元の銅線）の組合せとして正しいものはどれか。"
+_LENGTHS = (F(3, 4), F(4, 5), F(9, 10), F(11, 10), F(6, 5))
+
+
+def _wire(seed, index):
+    length = _LENGTHS[index]
+    by_density = F(3, 10)
+    area = length * F(5, 3)
+    mass = area * length * by_density
+    inverted = length * F(3, 5)
+    rows = (
+        (area, mass, "抵抗をそろえた断面積に、長さと密度の両方の比を掛けている。"),
+        (area, by_density * area, "断面積は合うが、質量で経路の長さの変化を落としている。"),
+        (inverted, inverted * length * by_density, "導電率と抵抗率を取り違えており、必要な断面積が足りない。"),
+        (F(5, 3), by_density * F(5, 3), "長さまで同じとした場合の組合せである。"),
+        (length, by_density * length**2, "抵抗率が同じと仮定し、長さの分しか断面積を変えていない。"))
+    opts = [Choice(id=f"claim-{j}", text=f"{a}｜{m}", rationale=why)
+            for j, (a, m, why) in enumerate(rows)]
+    Random(f"wire-materials:{seed}").shuffle(opts)
+    part = Part(id="role", prompt=_ASK, points=5, choices=opts, choice_columns=_FIELDS,
+                answer="claim-0", explanation=[
+                    "導電率は電気の通しやすさ。抵抗率はその逆数なので、比をひっくり返す。",
+                    f"抵抗＝抵抗率×長さ÷断面積。抵抗比が1なら断面積比は (5/3)×({length})＝{area}。",
+                    f"体積は断面積×長さ。質量は密度×体積なので (3/10)×({area})×({length})＝{mass}。"])
+    key = "wire-materials"
+    return Item(id=key, subject="power", section="A", topic=MODELS[key].topic, objective=MODELS[key].skill,
+                family=key, kind="knowledge", recipe=key, recipe_version=VERSION, seed=seed,
+                stem=_WIRE.format(length), parts=[part]), ""
+
+
+def _check_wire(item, svg):
+    part, = item.parts
+    lengths = [v for v in _LENGTHS if item.stem == _WIRE.format(v)]
+    if svg or len(lengths) != 1 or part.prompt != _ASK or part.choice_columns != _FIELDS:
+        raise ValueError("unknown wire premise or quantity")
+    length, = lengths
+    truths = {}
+    for option in part.choices:
+        # Work backwards from each displayed pair. Equal end-to-end
+        # conductance and reconstructed density are independent constraints.
+        if not re.fullmatch(r"[1-9]\d{0,3}(?:/[1-9]\d{0,3})?｜[1-9]\d{0,3}(?:/[1-9]\d{0,3})?", option.text or ""):
+            raise ValueError("UNKNOWN wire ratio")
+        a, m = map(F, option.text.split("｜"))
+        ok = 3*a == 5*length and 10*m == 3*a*length
+        result = prove(Signature(booleans=["consistent"]), [], Boolean(op="bool", name="consistent"),
+                       Bindings(booleans={"consistent": ok}))
+        if result.truth == "UNKNOWN":
+            raise ValueError("wire HOLD: " + result.diagnostic)
+        truths[option.id] = result.truth
+    if (len({tuple(map(F, c.text.split("｜"))) for c in part.choices}) != 5
+            or [k for k, v in truths.items() if v == "TRUE"] != [part.answer]):
+        raise ValueError("nonunique or wrong material combination")
+    return {"method": "displayed-conductance-and-density", "polarity": "true", "claims": truths,
+            "premises": digest([item.stem, _FIELDS]), "technical_sources": "pending"}
+
+
 def make(key,seed,original=False):
     spec=MODELS[key]
     target=0 if original else 1+seed%4
+    if key=="wire-materials":
+        return _wire(seed,target)
     mismatch=target
     choices=[]
     for j,(name,duty,why) in enumerate(spec.roles):
@@ -122,11 +191,15 @@ def make(key,seed,original=False):
     item=Item(id=key,subject="power",section="A",topic=spec.topic,objective=spec.skill,
               family=key,kind="knowledge",recipe=key,recipe_version=VERSION,seed=seed,
               stem=_stem(spec,target),parts=[part])
+    if key!="steam-cleaning":
+        item.recipe_version="p3b-equipment-1"
     return item,""
 
 
 def check(key,item,svg):
     spec=MODELS[key]
+    if key=="wire-materials":
+        return _check_wire(item,svg)
     part,=item.parts
     match=[n for n in range(5) if item.stem==_stem(spec,n)]
     if svg or len(match)!=(5 if spec.negative else 1) or part.prompt!=_prompt(spec):

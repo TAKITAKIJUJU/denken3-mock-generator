@@ -101,7 +101,7 @@ def _proof(block, mode, seed, *, source=False):
         return check_case(item, mode, n, authority(mode, n))
     proof = check_numeric(mode, n, item, block.svg)
     if n == 13:
-        proof["rule"] = {"instrument": "fictional-training-only", "table": mode, "revision": 1,
+        proof["rule"] = {"instrument": "fictional-training-only", "table": mode, "revision": 2 if mode == "D" else 1,
                          "provision_sha256": digest(REG[mode]), "publication": "2098-11-01",
                          "enforced": "2099-01-01", "end_exclusive": "2100-01-01",
                          "basis": PROFILE.legal_reference_day.isoformat(),
