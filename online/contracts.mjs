@@ -50,7 +50,7 @@ export function releaseStatement(catalog) {
   };
 }
 
-function parseEd25519Spki(pem) {
+export function parseEd25519Spki(pem) {
   if (typeof pem !== "string") return null;
   const match = /^-----BEGIN PUBLIC KEY-----\r?\n([A-Za-z0-9+/=\r\n]+)\r?\n-----END PUBLIC KEY-----$/.exec(pem.trim());
   if (!match) return null;

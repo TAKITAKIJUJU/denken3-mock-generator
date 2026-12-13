@@ -30,7 +30,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,

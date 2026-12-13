@@ -219,12 +219,16 @@ async function api(request, env, path, extension) {
       Object.values(catalog.members).some(m=>m.binding || m.audit)))
     throw new Error("incompatible legacy catalog");
   const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
+  // An isolated signed package must still be the current, unexpired
+  // admission. A withdrawal stops new starts/review, not past scores.
+  if (jobs && auth?.ok && auth.mode==="signed" && !await extension.admitted(env,catalog))
+    auth.ok=false;
   const params = new URL(request.url).searchParams;
   if (jobs && path === "/api/jobs") {
     if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
     if (write) return reply(200,await jobs.requestJob(db,catalog,env.CATALOG,owner,doc,auth));
     if ([...params.keys()].some(k => k !== "before") || params.getAll("before").length > 1) throw new RangeError();
-    const response = reply(200,await jobs.listJobs(db,catalog,owner,auth,params.get("before")));
+    const response = reply(200,await jobs.listJobs(db,catalog,owner,auth,params.get("before"),env.CATALOG));
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }

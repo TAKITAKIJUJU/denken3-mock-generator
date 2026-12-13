@@ -18,7 +18,7 @@ const projection = `SELECT j.id,j.kind,j.stage,j.reason,j.updated,j.retry_of,j.p
     LEFT JOIN plans p ON p.owner=j.owner AND p.id=j.plan_id
     LEFT JOIN attempts a ON a.owner=j.owner AND a.plan_id=j.plan_id WHERE j.owner=?`;
 
-async function project(catalog,auth,row) {
+async function project(catalog,auth,row,hash) {
   const plan = row.frozen && JSON.parse(row.frozen);
   const mode = plan?.assembly?.kind==="weakness_drill" ? "F" :
     plan?.edition?.mode ?? (row.subject ? (row.kind==="variant"?"C":"D") : null);
@@ -27,6 +27,11 @@ async function project(catalog,auth,row) {
   let stage = row.stage;
   let reasonCode = row.reason?.replace(/^\[[a-f0-9]{16}\] /,"").split(":")[0];
   if (!known.has(reasonCode)) reasonCode = null;
+  if (row.catalog && ["accepted","running","verifying","awaiting_approval"].includes(stage)
+      && (row.catalog!==hash || !auth?.ok)) {
+    stage="hold";
+    reasonCode=auth?.ok?"input_changed":"approval_insufficient";
+  }
   if (stage==="ready") {
     let current = plan && permitted(catalog,plan,auth);
     if (current && plan.assembly && !row.attempt) {
@@ -40,17 +45,17 @@ async function project(catalog,auth,row) {
     subjectNames[subject]+(row.kind==="variant"?" C 改変依頼":" D 新規作問依頼") : "編成依頼");
   return {jobId:row.id,kind:row.kind,stage,subject,mode,label,updated:row.updated,
     planId:startable?row.plan_id:null,startable,attemptId:row.attempt??null,
-    retryable:!!row.subject && !row.retried && ["hold","failed","insufficient"].includes(stage),
-    reasonCode,leaseExpired:!!row.expired,retryOf:row.retry_of};
+    retryable:!!auth?.ok && !!row.subject && !row.retried && ["hold","failed","insufficient"].includes(stage),
+    reasonCode,leaseExpired:stage!=="hold" && !!row.expired,retryOf:row.retry_of};
 }
 
-export async function listJobs(db,catalog,owner,auth,before=null) {
+export async function listJobs(db,catalog,owner,auth,before,hash) {
   ok(catalog.schema===2 && (before===null || uuid(before)));
   const cursor = before===null ? "" :
     " AND j.rowid<(SELECT rowid FROM generation_jobs WHERE owner=? AND id=?)";
   const {results} = await db.prepare(projection+cursor+" ORDER BY j.rowid DESC LIMIT 25")
     .bind(owner,...(before===null ? [] : [owner,before])).all();
-  const jobs = await Promise.all(results.slice(0,24).map(r=>project(catalog,auth,r)));
+  const jobs = await Promise.all(results.slice(0,24).map(r=>project(catalog,auth,r,hash)));
   return {jobs,before:results.length>24 ? jobs.at(-1).jobId : null,runner:"offline"};
 }
 
@@ -65,23 +70,35 @@ export async function requestJob(db,catalog,hash,owner,doc,auth) {
   const seed=crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff;
   // D1 serializes these statements. No orphan detail on quota, duplicate
   // nonce or concurrent retry. Different nonces cannot duplicate active work.
-  const [,,result] = await db.batch([
+  // Only a successfully inserted replacement may retire previous work.
+  // A stale nonce, conflicting intent or rejected request makes no mutation.
+  const superseded = `owner=? AND kind=? AND stage IN ('accepted','running','verifying','awaiting_approval')
+    AND id IN (SELECT job FROM generation_work WHERE owner=? AND subject=? AND catalog<>?)
+    AND EXISTS(SELECT 1 FROM generation_work WHERE job=? AND owner=?)`;
+  const args=[owner,kind,owner,subject,hash,id,owner];
+  const [,,,result] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO generation_jobs(id,owner,dedupe,kind,stage,retry_of,updated)
       SELECT ?,?,?,?,'accepted',?,? WHERE
       (SELECT count(*) FROM generation_jobs WHERE owner=? AND updated>?)<48
       AND NOT EXISTS(SELECT 1 FROM generation_jobs j JOIN generation_work w ON j.id=w.job
-        WHERE j.owner=? AND j.kind=? AND w.subject=? AND j.stage IN ('accepted','running','verifying'))
+        WHERE j.owner=? AND j.kind=? AND w.subject=? AND w.catalog=? AND j.stage IN ('accepted','running','verifying'))
       AND (? IS NULL OR EXISTS(
         SELECT 1 FROM generation_jobs j JOIN generation_work w ON j.id=w.job
-        WHERE j.owner=? AND j.id=? AND j.kind=? AND w.subject=? AND j.stage IN ('hold','failed','insufficient')
+        WHERE j.owner=? AND j.id=? AND j.kind=? AND w.subject=?
+        AND (j.stage IN ('hold','failed','insufficient') OR
+          (w.catalog<>? AND j.stage IN ('accepted','running','verifying','awaiting_approval')))
         AND NOT EXISTS(SELECT 1 FROM generation_jobs x WHERE x.owner=j.owner AND x.retry_of=j.id)))`)
-      .bind(id,owner,request,kind,retryOf,now,owner,now-3600,owner,kind,subject,retryOf,owner,retryOf,kind,subject),
+      .bind(id,owner,request,kind,retryOf,now,owner,now-3600,owner,kind,subject,hash,retryOf,owner,retryOf,kind,subject,hash),
     db.prepare(`INSERT INTO generation_work(job,owner,subject,catalog,seed,requested)
       SELECT id,owner,?,?,?,updated FROM generation_jobs WHERE owner=? AND id=?`)
       .bind(subject,hash,seed,owner,id),
+    // Its process may still be running. Retire the old state, not the
+    // reservation: it occupies the global slot through the original deadline.
+    db.prepare(`UPDATE generation_jobs SET stage='hold',reason='input_changed',updated=unixepoch()
+        WHERE ${superseded}`).bind(...args),
     db.prepare(projection+" AND j.dedupe=?").bind(owner,request),
   ]);
   const row = result.results[0];
   ok(row && row.subject===subject && row.catalog===hash && row.kind===kind && row.retry_of===retryOf);
-  return project(catalog,auth,row);
+  return project(catalog,auth,row,hash);
 }
