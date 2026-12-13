@@ -86,3 +86,7 @@ npm test --prefix online
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a
 ```
 注意: Miniflare を使う Node スクリプトは `node -e` ではなくファイルとして実行すること。
+
+## 9. 独立監査開始（job/v4-phase1-audit）
+
+db4410e を別作業ツリーへ継承。上の第4節はCheckpoint 2当時の履歴。未判定。権利証跡欠落と正準化差の再現結果は[独立監査](v4-phase1-independent-audit.md)参照。
