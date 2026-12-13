@@ -37,7 +37,10 @@ export function matchesMulti(s,catalog,pin) {
     s.expires>Math.floor(Date.now()/1000) && digest(s.registry) && digest(s.edition) &&
     catalog.schema===2 && catalog.release?.purpose==="denken3-schema2-release-v1" &&
     (catalog.courses.length>0 || catalog.pools?.some(p=>p.active)) &&
-    s.withdrawn.length===0;
+    // History is verified before the D1 authority switch, not on the
+    // learner's request path. No new release at the 16-withdrawal limit.
+    Array.isArray(s.withdrawn) && s.withdrawn.length%2===0 &&
+    s.withdrawn.length<32 && s.withdrawn.length<s.generation;
 }
 
 export async function inspectMulti(bank,pin,s,registry,load,trustPem) {
