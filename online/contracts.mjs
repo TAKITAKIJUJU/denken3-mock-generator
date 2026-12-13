@@ -43,6 +43,7 @@ export function releaseStatement(catalog) {
     courses:catalog.courses,
     enemies:catalog.enemies,
     members:catalog.members,
+    ...(Object.hasOwn(catalog,"pools") ? {pools:catalog.pools} : {}),
     purpose:"denken3-schema2-release-v1",
     retained:catalog.retained,
     schema:2,
@@ -73,8 +74,12 @@ export async function verifyReleaseSignature(catalog,trustPem) {
         !Array.isArray(catalog.retained) || !Array.isArray(catalog.enemies) ||
         !catalog.members || typeof catalog.members !== "object" || Array.isArray(catalog.members))
       return false;
-    if (!same(Object.keys(catalog).sort(),["courses","drills","enemies","members","release","retained","schema"]) ||
-        !same(catalog.drills,{}))
+    const hasPools = Object.hasOwn(catalog,"pools");
+    const expectedKeys = hasPools
+      ? ["courses","drills","enemies","members","pools","release","retained","schema"]
+      : ["courses","drills","enemies","members","release","retained","schema"];
+    if (!same(Object.keys(catalog).sort(),expectedKeys) || !same(catalog.drills,{}) ||
+        (hasPools && !Array.isArray(catalog.pools)))
       return false;
     const rel = catalog.release;
     if (!rel || typeof rel !== "object" || Array.isArray(rel) ||
@@ -137,23 +142,60 @@ export function summary(course) {
     select:choices.length ? 1 : 0};
 }
 
+function validSittingForSubject(sitting, subject) {
+  const m = /^([a-z]+):(\d{4}):(first|second|annual)$/.exec(sitting || "");
+  if (!m || m[1] !== subject) return false;
+  const y = Number(m[2]);
+  return y >= 1900 && y <= 2200;
+}
+
 export function provenance(meta,rules,slot,mode,auth) {
-  const {id,family,revision,topic,secondary,origin,legal,day} = meta;
+  const {id,family,revision,topic,secondary,origin,legal,day,demand} = meta;
   assert([id,family,topic].every(text) && positive(revision) && Array.isArray(secondary) &&
     secondary.every(text) && new Set([topic,...secondary]).size === secondary.length+1 &&
     typeof legal === "boolean","identity");
-  if (legal || rules.profile.subject === "law")
+  if (demand !== undefined) {
+    assert(demand && typeof demand === "object" && !Array.isArray(demand) &&
+      same(Object.keys(demand).sort(),["level","skills","stages"]) &&
+      ["foundation","standard","extended"].includes(demand.level) &&
+      positive(demand.stages) && demand.stages <= 20 &&
+      Array.isArray(demand.skills) && demand.skills.every(text) &&
+      new Set(demand.skills).size === demand.skills.length,"demand");
+  }
+  const subject = rules.profile.subject;
+  if (legal || subject === "law")
     assert(date(day) && day === rules.profile.legal_reference_day && day <= rules.profile.session,"legal");
   else assert(day === null,"unexpected legal date");
-  assert(typeof mode==="string" && origin && typeof origin==="object","origin");
-  const kind = {A:"source",C:"modified",D:"original"}[mode];
+  assert(typeof mode==="string" && origin && typeof origin==="object" && !Array.isArray(origin),"origin");
+  if (mode === "E") {
+    if (origin.kind === "original") {
+      assert(Object.keys(origin).length === 1,"original");
+      return null;
+    }
+    assert(auth?.mode !== "signed" && ["source","modified"].includes(origin.kind) &&
+      validSittingForSubject(origin.sitting,subject) &&
+      new RegExp(`^${slot.section}[1-9]\\d*$`).test(origin.position || "") &&
+      origin.status === "synthetic-match" && text(origin.item),"source");
+    if (origin.kind === "modified")
+      assert(text(origin.sourceVersion) && text(origin.recipeVersion),"modified");
+    else assert(!Object.hasOwn(origin,"recipeVersion") && !Object.hasOwn(origin,"sourceVersion"),"source");
+    return origin.sitting+":"+origin.position;
+  }
+  const kind = {A:"source",B:"source",C:"modified",D:"original"}[mode];
   assert(typeof kind === "string" && origin.kind === kind,"origin");
   if (kind === "original") {
     assert(Object.keys(origin).length === 1,"original");
     return null;
   }
-  // Signed A/C require an official catalog join. Status strings alone cannot attest one.
+  // Signed A/B/C require an official catalog join. Status strings alone cannot attest one.
   const validStatus = auth?.mode !== "signed" && origin.status === "synthetic-match";
+  if (mode === "B") {
+    assert(validSittingForSubject(origin.sitting,subject) &&
+      new RegExp(`^${slot.section}[1-9]\\d*$`).test(origin.position || "") &&
+      validStatus && text(origin.item) &&
+      !Object.hasOwn(origin,"recipeVersion") && !Object.hasOwn(origin,"sourceVersion"),"source");
+    return origin.sitting+":"+origin.position;
+  }
   assert(origin.sitting === rules.sitting && origin.position === slot.section+slot.number &&
     validStatus && text(origin.item),"source");
   if (kind === "modified")
@@ -172,7 +214,7 @@ export async function versions(q,rules) {
   };
 }
 
-function effectiveAuth(catalog,auth) {
+export function effectiveAuth(catalog,auth) {
   if (auth) return auth;
   return catalog?.release !== undefined ? {mode:"signed",ok:false} : {mode:"synthetic",ok:true};
 }
@@ -208,27 +250,45 @@ function allowedSigned(m,key) {
     }));
 }
 
-function allowed(m,key,auth) {
+export function allowedMember(m,key,auth) {
   if (!auth?.ok) return false;
   if (auth.mode === "signed") return allowedSigned(m,key);
   if (auth.mode === "synthetic") return allowedSynthetic(m,key);
   return false;
 }
+const allowed = allowedMember;
 
 export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
   const resolved = effectiveAuth(catalog,auth);
   // Pre-audit plans carried audit records only on the signed path.
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
-  return catalog.schema === 2 && resolved.ok && resolved.mode===mode &&
-    (mode!=="signed" || plan.edition.mode==="D") &&
-    !catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k))) && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
-    plan.keys.every((k,i)=>{
-      const m = catalog.members[k];
-      return allowed(m,k,resolved) && same(m.versions,plan.entries[i].versions) &&
-        same(m.binding,plan.entries[i].binding) &&
-        (resolved.mode !== "signed" || same(m.audit,plan.entries[i].audit));
-    });
+  if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
+  if (!Array.isArray(plan.keys) || !plan.keys.length || plan.keys.length !== plan.entries?.length) return false;
+  if (catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k)))) return false;
+  const membersOk = plan.keys.every((k,i)=>{
+    const m = catalog.members[k];
+    return allowed(m,k,resolved) && same(m.versions,plan.entries[i].versions) &&
+      same(m.binding,plan.entries[i].binding) &&
+      (resolved.mode !== "signed" || same(m.audit,plan.entries[i].audit));
+  });
+  if (!membersOk) return false;
+  if (plan.assembly) {
+    if (mode === "signed" && !["D","E"].includes(plan.edition.mode)) return false;
+    if (mode === "signed" && !plan.entries.every(e=>e.binding?.meta?.origin?.kind==="original")) return false;
+    const pool = Array.isArray(catalog.pools) && catalog.pools.find(p =>
+      p?.id === plan.assembly.poolId && p?.contractVersion === 1 &&
+      p?.mode === plan.edition.mode && same(p?.rules,plan.edition.rules));
+    if (!pool || !Array.isArray(pool.keys)) return false;
+    const allowedSet = new Set(pool.keys);
+    const ids = new Set(plan.entries.map(e=>e.id));
+    const families = new Set(plan.entries.map(e=>e.family));
+    const sources = plan.entries.map(e=>e.source).filter(Boolean);
+    return ids.size === plan.entries.length && families.size === plan.entries.length &&
+      new Set(sources).size === sources.length && plan.keys.every(k=>allowedSet.has(k));
+  }
+  return (mode!=="signed" || plan.edition.mode==="D") &&
+    [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition));
 }
 
 export async function prepare(catalog,course,hash,load,auth) {

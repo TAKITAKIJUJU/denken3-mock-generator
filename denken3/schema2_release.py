@@ -55,7 +55,7 @@ def _portable(value):
 def release_statement(catalog):
     """Canonical Schema 2 statement signed independently under DENKEN3_RELEASE_TRUST."""
     _portable(catalog)
-    return {
+    stmt = {
         "courses": catalog["courses"],
         "enemies": catalog["enemies"],
         "members": catalog["members"],
@@ -63,6 +63,9 @@ def release_statement(catalog):
         "retained": catalog["retained"],
         "schema": 2,
     }
+    if "pools" in catalog:
+        stmt["pools"] = catalog["pools"]
+    return stmt
 
 
 def project_question(entry: VerifiedItem, slot: dict):
@@ -200,15 +203,16 @@ def _specialist_status(registry, db, item, item_rules, ref, sitting_rules):
 
 
 def build_member(registry, db, item, item_rules, ref, slot, sitting_rules, rights_spec,
-                 *, mode="D", origin=None):
+                 *, mode="D", origin=None, binding_rules=None, binding_slot=None, demand_meta=None):
     """Build a Schema 2 member entry + R2 question payload with separate rights and specialist gates."""
     (spec_decision, audit, review_sha, spec_evidences, has_legal_ctx), entry = _specialist_status(
         registry, db, item, item_rules, ref, sitting_rules
     )
+    comp_rules = binding_rules if binding_rules is not None else sitting_rules
     question = project_question(entry, slot)
     q_bytes = canonical(question)
     obj_hash = digest(question)
-    comp_versions = schema2_versions(question, sitting_rules)
+    comp_versions = schema2_versions(question, comp_rules)
 
     profile = sitting_rules["profile"]
     legal_flag = item.kind == "law" or has_legal_ctx
@@ -223,11 +227,13 @@ def build_member(registry, db, item, item_rules, ref, slot, sitting_rules, right
         "legal": legal_flag,
         "day": day,
     }
+    if demand_meta is not None:
+        meta["demand"] = demand_meta
     binding = {
         "object": obj_hash,
         "meta": meta,
-        "rules": digest(sitting_rules),
-        "slot": slot["number"],
+        "rules": digest(comp_rules),
+        "slot": binding_slot if binding_slot is not None else slot["number"],
     }
     member_key = digest(binding)
 
@@ -380,3 +386,203 @@ def build_signed_catalog(registry: object, sitting: Sitting, items_with_refs, it
                 write_atomic(out_path / "catalog.sha256", (cat_hash + "\n").encode())
             return cat_hash, catalog, statement, objects
         return None, catalog, statement, objects
+
+
+def pool_member_rules(subject: str, legal_reference_day: str | None = None) -> dict:
+    """Canonical member-level scoring binding rules shared by Schema 2 pools of a subject."""
+    return {
+        "legal_reference_day": legal_reference_day,
+        "schema": "pool-member-v1",
+        "subject": subject,
+    }
+
+
+def build_signed_pool_catalog(
+    registry: object,
+    *,
+    sitting: Sitting,
+    pool_candidates,
+    pool_rights: dict,
+    variable_pool: dict | None = None,
+    drill_pool: dict | None = None,
+    fixed_course: dict | None = None,
+    enemies=(),
+    retained=(),
+    signature: str | None = None,
+    out_dir: Path | None = None,
+    require_all_approved: bool = True,
+):
+    """Build (and optionally sign & write) a Schema 2 catalog with live Registry-revalidated pools and fixed D course."""
+    profile = sitting.profile
+    if profile.subject == "law" and not profile.legal_reference_day:
+        raise ValueError("HOLD: missing legal_reference_day")
+    if profile.rules_state == "provisional" or not sitting.matches_profile():
+        raise ValueError("HOLD: unconfirmed or mismatched sitting")
+    sitting_rules = sitting.rules()
+    m_rules = pool_member_rules(profile.subject, profile.legal_reference_day)
+
+    members = {}
+    objects = {}
+    courses = []
+    pools = []
+    pool_keys_by_item = {}
+
+    with registry.transaction(write=False) as db:
+        if fixed_course is not None:
+            fc_items = fixed_course["items_with_refs"]
+            fc_rules = fixed_course["item_rules"]
+            fc_rights = fixed_course["rights_by_item"]
+            slots = sitting_rules["slots"]
+            if len(fc_items) != len(slots):
+                raise ValueError("fixed_course items_with_refs count must match Sitting slots")
+            mandatory = len(profile.a) + len(profile.required_b)
+            ids = [item.id for item, _ in fc_items]
+            if (ids[:mandatory] != fc_rules["mandatory"] or ids[mandatory:] != fc_rules["select_one"]
+                    or fc_rules["total_points"] != profile.maximum
+                    or len(set(ids)) != len(ids) or len({item.family for item, _ in fc_items}) != len(ids)):
+                raise ValueError("HOLD: approved scoring routes differ")
+            fc_keys = []
+            for slot, (item, ref) in zip(slots, fc_items, strict=True):
+                if (item.subject != profile.subject or item.section != slot["section"]
+                        or [p.points for p in item.parts] != slot["points"]):
+                    raise ValueError("HOLD: subject or scoring slot differs")
+                key, member, obj_hash, q_bytes = build_member(
+                    registry, db, item, fc_rules, ref, slot, sitting_rules,
+                    fc_rights.get(item.id), mode="D",
+                )
+                if require_all_approved and member["state"] != "approved":
+                    raise ValueError(f"member {item.id} is not approved for Schema 2 release: {member['state']}")
+                members[key] = member
+                objects[obj_hash] = q_bytes
+                fc_keys.append(key)
+            required = len(profile.a) + len(profile.required_b)
+            choices = [required + i for i in range(len(profile.optional_b))]
+            listed = sum(len(s["points"]) for s in slots)
+            excluded = max(0, len(choices) - 1)
+            courses.append({
+                "label": fixed_course["label"],
+                "note": fixed_course["note"],
+                "rules": sitting_rules,
+                "mode": "D",
+                "keys": fc_keys,
+                "choices": choices,
+                "shuffled": False,
+                "seconds": profile.minutes * 60,
+                "maximum": profile.maximum,
+                "count": len(slots),
+                "listed": listed,
+                "graded": listed - 2 * excluded,
+                "gradedQuestions": len(slots) - excluded,
+                "optional": len(choices),
+                "select": 1 if choices else 0,
+            })
+
+        seen_pool_ids = set()
+        for entry in pool_candidates:
+            item, ref, item_rules, demand_meta = entry
+            if item.id in seen_pool_ids:
+                raise ValueError("duplicate pool candidate id")
+            seen_pool_ids.add(item.id)
+            if item.subject != profile.subject:
+                raise ValueError("HOLD: pool candidate subject differs")
+            points = [p.points for p in item.parts]
+            if len(points) != (1 if item.section == "A" else 2) or any(pt <= 0 for pt in points):
+                raise ValueError("HOLD: invalid pool candidate parts")
+            slot_stub = {"number": "", "section": item.section, "points": points}
+            b_slot = f"{item.section}:{'+'.join(str(pt) for pt in points)}"
+            key, member, obj_hash, q_bytes = build_member(
+                registry, db, item, item_rules, ref, slot_stub, sitting_rules,
+                pool_rights.get(item.id), mode="D",
+                binding_rules=m_rules, binding_slot=b_slot, demand_meta=demand_meta,
+            )
+            if require_all_approved and member["state"] != "approved":
+                raise ValueError(f"pool member {item.id} is not approved for Schema 2 release: {member['state']}")
+            members[key] = member
+            objects[obj_hash] = q_bytes
+            pool_keys_by_item[item.id] = key
+
+        ordered_pool_keys = [pool_keys_by_item[entry[0].id] for entry in pool_candidates]
+        if variable_pool is not None:
+            if variable_pool.get("mode", "D") != "D" or variable_pool.get("synthetic", False):
+                raise ValueError("HOLD: signed variable pool must be non-synthetic Mode D")
+            vp_keys = [pool_keys_by_item[i] for i in variable_pool["item_ids"]] if "item_ids" in variable_pool else ordered_pool_keys
+            pools.append({
+                "id": variable_pool["id"],
+                "contractVersion": 1,
+                "active": bool(variable_pool.get("active", True)),
+                "synthetic": False,
+                "kind": "variable_mock",
+                "mode": "D",
+                "subject": profile.subject,
+                "label": variable_pool["label"],
+                "note": variable_pool["note"],
+                "rules": sitting_rules,
+                "memberRules": m_rules,
+                "keys": vp_keys,
+                "constraints": variable_pool.get("constraints", {}),
+            })
+        if drill_pool is not None:
+            if drill_pool.get("mode", "E") != "E" or drill_pool.get("synthetic", False):
+                raise ValueError("HOLD: signed topic drill pool must be non-synthetic Mode E")
+            dp_keys = [pool_keys_by_item[i] for i in drill_pool["item_ids"]] if "item_ids" in drill_pool else ordered_pool_keys
+            pools.append({
+                "id": drill_pool["id"],
+                "contractVersion": 1,
+                "active": bool(drill_pool.get("active", True)),
+                "synthetic": False,
+                "kind": "topic_drill",
+                "mode": "E",
+                "subject": profile.subject,
+                "label": drill_pool["label"],
+                "note": drill_pool["note"],
+                "rules": {
+                    "schema": "topic-drill-v1",
+                    "revision": int(drill_pool.get("revision", 1)),
+                    "subject": profile.subject,
+                    "secondsPerQuestion": int(drill_pool.get("seconds_per_question", 240)),
+                    "minSeconds": int(drill_pool.get("min_seconds", 600)),
+                    "maxQuestions": int(drill_pool.get("max_questions", 8)),
+                    "legal_reference_day": profile.legal_reference_day,
+                },
+                "memberRules": m_rules,
+                "topics": list(drill_pool["topics"]),
+                "keys": dp_keys,
+            })
+
+        enemy_pairs = []
+        for a, b in enemies:
+            ka = pool_keys_by_item.get(a, a)
+            kb = pool_keys_by_item.get(b, b)
+            if ka not in members or kb not in members or ka == kb:
+                raise ValueError("invalid enemy pair")
+            enemy_pairs.append([ka, kb])
+
+        if retained:
+            raise ValueError("HOLD: retained members require live revalidation")
+
+        catalog = {
+            "schema": 2,
+            "members": members,
+            "courses": courses,
+            "pools": pools,
+            "retained": [],
+            "drills": {},
+            "enemies": enemy_pairs,
+        }
+        statement = release_statement(catalog)
+        if signature is not None:
+            if not re.fullmatch("[0-9a-f]{128}", signature):
+                raise ValueError("invalid signature format")
+            _verify_signature(statement, signature)
+            catalog["release"] = {"purpose": RELEASE_PURPOSE, "signature": signature}
+            cat_bytes = canonical(catalog)
+            cat_hash = digest(catalog)
+            objects[cat_hash] = cat_bytes
+            if out_dir is not None:
+                out_path = Path(out_dir)
+                for obj_key, raw in objects.items():
+                    write_atomic(out_path / "objects" / obj_key, raw, immutable=True)
+                write_atomic(out_path / "catalog.sha256", (cat_hash + "\n").encode())
+            return cat_hash, catalog, statement, objects
+        return None, catalog, statement, objects
+

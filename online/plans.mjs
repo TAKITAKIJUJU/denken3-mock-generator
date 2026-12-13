@@ -1,32 +1,151 @@
-import {prepare,permitted,summary} from "./contracts.mjs";
+import {assemblePoolPlan} from "./assembly.mjs";
+import {fingerprint,prepare,permitted,summary} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
 
-export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
-  const {index,request} = doc;
-  if (!Number.isInteger(index) || !nonce(request) || Object.keys(doc).length!==2) throw new RangeError();
-  const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
-    ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
-  let row = await find();
-  if (!row) {
-    const course = catalog.courses[index];
-    const plan = await prepare(catalog,course,hash,load,auth);
-    const id = crypto.randomUUID(), now = seconds();
-    await db.batch([
-      db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
-        SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24`)
-        .bind(id,owner,request,index,now,JSON.stringify(plan),owner,now-3600),
-      db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
-        SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
-        .bind(crypto.randomUUID(),course.mode==="A"?"source":course.mode==="C"?"variant":"assembly",id,owner),
-    ]);
-    row = await find();
+async function loadOwnerExposure(db, owner) {
+  const [qe, leg] = await db.batch([
+    db.prepare("SELECT DISTINCT member,family,source FROM question_exposures WHERE owner=?").bind(owner),
+    db.prepare("SELECT DISTINCT member,family FROM exposures WHERE owner=?").bind(owner),
+  ]);
+  const members = new Set(), families = new Set(), sources = new Set();
+  for (const r of qe.results) {
+    members.add(r.member);
+    families.add(r.family);
+    if (r.source) sources.add(r.source);
   }
-  if (!row || row.course_index!==index) throw new RangeError();
-  const plan = JSON.parse(row.frozen);
-  if (!permitted(catalog,plan,auth)) throw new RangeError();
-  return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
+  for (const r of leg.results) {
+    members.add(r.member);
+    families.add(r.family);
+  }
+  return {members,families,sources,hasLegacy:leg.results.length > 0};
+}
+
+function parsePoolIntent(catalog, doc) {
+  const {request, poolId, policy = "unseen", seed, topic, size} = doc;
+  if (!nonce(request) || typeof poolId !== "string" || !Array.isArray(catalog.pools))
+    throw new RangeError();
+  const poolIndex = catalog.pools.findIndex(p => p?.id === poolId && p?.active);
+  if (poolIndex < 0) throw new RangeError();
+  const pool = catalog.pools[poolIndex];
+  const allowedKeys = pool.kind === "topic_drill"
+    ? new Set(["request","poolId","policy","seed","topic","size"])
+    : new Set(["request","poolId","policy","seed"]);
+  if (!Object.keys(doc).every(k => allowedKeys.has(k))) throw new RangeError();
+  if (seed !== undefined && (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xFFFFFFFF))
+    throw new RangeError();
+  if (pool.kind === "topic_drill") {
+    if (typeof topic !== "string" || !Number.isInteger(size)) throw new RangeError();
+    return {
+      pool, poolIndex,
+      intentKey:{poolId,kind:"topic_drill",policy,topic,size,seed:seed ?? null},
+      resolvedSeed:seed ?? crypto.getRandomValues(new Uint32Array(1))[0],
+      policy, topic, size,
+    };
+  }
+  return {
+    pool, poolIndex,
+    intentKey:{poolId,kind:"variable_mock",policy,seed:seed ?? null},
+    resolvedSeed:seed ?? crypto.getRandomValues(new Uint32Array(1))[0],
+    policy,
+  };
+}
+
+function planSummaryResponse(plan) {
+  if (!plan.assembly) return summary(plan.edition);
+  if (plan.assembly.kind === "topic_drill") {
+    return {
+      seconds:plan.seconds,maximum:plan.maximum,count:plan.count,listed:plan.listed,
+      graded:plan.graded,gradedQuestions:plan.gradedQuestions,optional:0,select:0,
+      requestedCount:plan.assembly.requested,shortage:plan.assembly.shortage,
+      seed:plan.assembly.seed,topic:plan.assembly.topic,policy:plan.assembly.policy,
+      novelty:plan.assembly.novelty,mode:"E",label:plan.label,note:plan.note,
+    };
+  }
+  return {
+    ...summary({...plan.edition,keys:plan.keys,choices:plan.choices,shuffled:false}),
+    seed:plan.assembly.seed,policy:plan.assembly.policy,
+    novelty:plan.assembly.novelty,relaxedPreferences:plan.assembly.relaxedPreferences,
+    mode:plan.edition.mode,label:plan.label,note:plan.note,
+  };
+}
+
+export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
+  if (Object.hasOwn(doc,"index")) {
+    const {index,request} = doc;
+    if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
+      throw new RangeError();
+    const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
+      ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
+    let row = await find();
+    if (!row) {
+      const course = catalog.courses[index];
+      const plan = await prepare(catalog,course,hash,load,auth);
+      const id = crypto.randomUUID(), now = seconds();
+      await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
+          SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24`)
+          .bind(id,owner,request,index,now,JSON.stringify(plan),owner,now-3600),
+        db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
+          SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
+          .bind(crypto.randomUUID(),course.mode==="A"?"source":course.mode==="C"?"variant":"assembly",id,owner),
+      ]);
+      row = await find();
+    }
+    if (!row || row.course_index!==index) throw new RangeError();
+    const plan = JSON.parse(row.frozen);
+    if (!permitted(catalog,plan,auth)) throw new RangeError();
+    return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
+  }
+
+  const parsed = parsePoolIntent(catalog, doc);
+  const {request} = doc;
+  const intentSig = (await fingerprint(parsed.intentKey)).slice(0,16);
+  const findJob = ()=>db.prepare(`SELECT j.*,p.frozen,p.course_index FROM generation_jobs j
+    LEFT JOIN plans p ON p.owner=j.owner AND p.id=j.plan_id
+    WHERE j.owner=? AND j.dedupe=?`).bind(owner,request).first();
+  let existing = await findJob();
+  if (!existing) {
+    const exposure = await loadOwnerExposure(db, owner);
+    const outcome = await assemblePoolPlan(
+      catalog, parsed.pool, hash,
+      {seed:parsed.resolvedSeed,policy:parsed.policy,topic:parsed.topic,size:parsed.size},
+      exposure, load, auth,
+    );
+    const now = seconds();
+    const courseIdx = -(parsed.poolIndex + 1);
+    if (outcome.ok) {
+      outcome.plan.assembly.intentSig = intentSig;
+      const id = crypto.randomUUID();
+      await db.batch([
+        db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
+          SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24`)
+          .bind(id,owner,request,courseIdx,now,JSON.stringify(outcome.plan),owner,now-3600),
+        db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
+          SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
+          .bind(crypto.randomUUID(),outcome.kind,id,owner),
+      ]);
+    } else {
+      const jobId = crypto.randomUUID();
+      const storedReason = `[${intentSig}] ${outcome.reason}`;
+      await db.prepare(`INSERT OR IGNORE INTO generation_jobs(id,owner,dedupe,kind,stage,reason,plan_id,updated)
+        SELECT ?,?,?,?, ?,?,NULL,? WHERE (SELECT count(*) FROM generation_jobs WHERE owner=? AND updated>?)<48`)
+        .bind(jobId,owner,request,parsed.pool.mode==="B"?"source":"assembly",outcome.stage,storedReason,now,owner,now-3600).run();
+    }
+    existing = await findJob();
+  }
+  if (!existing) throw new RangeError();
+  if (existing.stage === "ready") {
+    if (existing.course_index !== -(parsed.poolIndex + 1) || !existing.frozen) throw new RangeError();
+    const plan = JSON.parse(existing.frozen);
+    if (plan.assembly?.intentSig !== intentSig || !permitted(catalog,plan,auth)) throw new RangeError();
+    return {planId:existing.plan_id,jobId:existing.id,stage:"ready",...planSummaryResponse(plan)};
+  }
+  if (!existing.reason?.startsWith(`[${intentSig}] `)) throw new RangeError();
+  const detail = existing.reason.slice(intentSig.length + 3);
+  const reasonCode = detail.split(":")[0];
+  return {planId:null,jobId:existing.id,stage:existing.stage,reasonCode,reason:detail};
 }
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
@@ -96,7 +215,13 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
     });
   });
   const finished = Math.min(now,row.deadline);
-  return JSON.stringify({schema:1,planId:row.plan_id,subject:rules.profile.subject,mode,
-    sitting:rules.sitting,ruleRevision:rules.profile.revision,selected,...result,parts,
+  const subject = rules.profile?.subject ?? rules.subject;
+  const sitting = rules.sitting ?? null;
+  const ruleRevision = rules.profile?.revision ?? rules.revision;
+  return JSON.stringify({schema:1,planId:row.plan_id,subject,mode,
+    sitting,ruleRevision,selected,...result,parts,
+    ...(plan.assembly ? {assembly:{poolId:plan.assembly.poolId,kind:plan.assembly.kind,
+      seed:plan.assembly.seed,policy:plan.assembly.policy,topic:plan.assembly.topic ?? null,
+      requested:plan.assembly.requested}} : {}),
     finished,elapsed:Math.max(0,finished-row.started),activity:null});
 }

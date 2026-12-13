@@ -1,3 +1,4 @@
+import {describePools} from "./assembly.mjs";
 import {authorizeCatalog,permitted} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";

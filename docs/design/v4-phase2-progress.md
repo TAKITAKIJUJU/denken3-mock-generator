@@ -114,3 +114,39 @@ git checkout job/v4-phase2-antigravity
 npm test --prefix online
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a
 ```
+
+---
+
+## 6. 【WIP・中断引き継ぎ】Checkpoint 2（工程2は未完成）
+
+状態: **WIP / 中断（未完成）**。以下の未試験コードを破棄せず保存した。合格を主張しない。
+
+### 6.1 実装済み（検証済）
+- 基準保全の検証のみ（台帳、`AGENTS.md` リンク）。fe12fc0 時点で `npm test --prefix online` 16 pass / 0 fail、`pytest tests/test_browser.py -k orthogonal` 2 passed。
+
+### 6.2 実装途中（WIP・未試験）
+- 新規 `online/assembly.mjs`: 可変D/B・分野別E のプール検証、`describePools`、新規性階層、有界探索 `assemblePoolPlan`（`supply_insufficient` / `constraint_unsatisfiable` / `search_exhausted` / `approval_insufficient` 区別）、独立読戻し `verifyVariableSelection`。
+- `online/contracts.mjs`: 署名文に任意 `pools`、provenance モード B/E、`permitted()` の assembly 計画対応。
+- `online/plans.mjs`: `createPlan` の旧経路/プール経路二重化、プール不足等を `generation_jobs` に記録。
+- `online/worker.mjs`: `describePools` の import のみ（未使用）。
+- `denken3/schema2_release.py`: `pools` 署名、`build_member` 拡張、`pool_member_rules`、`build_signed_pool_catalog`。
+
+### 6.3 未着手
+`0003_phase2_analysis.sql`、`/api/analysis`、分析UI、5画面ルーティング（`/mock /practice /analysis /history`）、C代表検証、追加テスト一式（プール・分析・移行0003・UI 320/390/412px）、Android実機チェックリスト、独立監査指示書、最終全回帰。
+
+### 6.4 テスト結果
+WIP 変更後のテストは**一切未実行**。Python 全件 pytest は工程2で未実行。
+
+### 6.5 既知の欠陥・未検証
+- `assembly.mjs` が `online/test-runtime.mjs` のモジュール一覧と `online/deploy.mjs` のファイル一覧に未追加 → 現状 `npm test --prefix online` は失敗する可能性が高い。
+- `describePools` 未使用、`/api/courses` に `variableMocks`/`topicDrills` 未出力。
+- `plans.mjs` のレート制限 `INSERT OR IGNORE ... WHERE count<48` 未試験。
+- 実教材供給は権利・独立承認不足で HOLD。実機Android・実R2/DB は未確認。
+
+### 6.6 再開手順
+1. `git checkout job/v4-phase2-antigravity`
+2. `assembly.mjs` を `test-runtime.mjs` と `deploy.mjs` に追加、`/api/courses` に `describePools` を接続
+3. `npm test --prefix online` で緑化 → プール試験（複数seed再現・不足/不成立/打切り区別・署名改ざん・Python↔Node 一致）
+4. Mode E、0003移行＋分析、C代表検証、5画面UI＋Playwright、全回帰、最終台帳・監査指示書
+
+P2-03/04/06/09 = WIP（未試験）。他は 4 章の通り。
