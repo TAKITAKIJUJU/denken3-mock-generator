@@ -1,5 +1,7 @@
 # 工程1 独立監査
 
+**2026-12-13 UTC 最終判定　PASS**　隔離工程1正式完了。C01〜C12を満たし、既知のCritical・Highおよび必須条件を破る未解決事項なし。工程2移行可。本番配信は保留。
+
 対象 TAKITAKIJUJU/denken3-mock-generator、監査ブランチ `job/v4-phase1-audit`。監査開始時点は未判定。
 起点 `10c636d99f103b279ff3ae2952194391ce7fbeb2` → Codex `c4e9ec2f547aa9c1bd0bcf11260bf1dc507b78b2` → Antigravity `db4410ea7a4df202bb9bde20333ae7d2d31baaf7`。
 git ls-remote、merge-base、rev-list --left-right --count で共通祖先 c4e9ec2、0/4、15ファイル差を確認。cb011ba 以降は進捗台帳のみ。main は 9658c2a。対象に .github/workflows なし。
@@ -36,3 +38,43 @@ AGENTS、v4正本・台帳、正式原本全文（SHA-256 5ad4dbf6125e7dc371cfce
 - 所有者は匿名Cookieのハッシュ。復旧は同じ所有者の秘密を再設定し、旧端末を失効させない。コードを持つ人は同じ所有者として扱われる。開始で全問を露出、通知の初回のみ閲覧、通知欠落は未確認。初見は当サイトの観測範囲のみ。選択未確定での手動提出は拒否し、期限切れなら候補欄を unselected と記録する。活動時間は null。
 - 0001のみのDBに今回の0002を一度適用。隔離D1ではバッチ実行し、quick_check、foreign_key_check、列・4表結合、旧データ比較を行う。quick_check は integrity_check と同等ではない。旧試作0002や途中失敗DBに重ねて適用しない。列・索引・トリガーを検査し、不一致なら停止してバックアップから隔離複製を作り、差分移行または復元を別途検証。配備前検査でも3トリガー欠落を拒否。実D1の移行とTime Travelは未実施。
 - Bの横断原典位置、E/Fの部分演習、変種生成や新規作問の実行、ジョブ状態遷移の運用、分析画面は後続。現状は4種別を表現し、実働は同期で合成計画を準備しreadyを記録するまで。公開の高コスト起動APIはない。
+
+## 最終実測
+
+実行コード `7f562747bb3c5317f2d47934abed4924d97a1c96`。以後の変更は文書のみ。各起動時に git rev-parse HEAD を記録し、標準出力と標準エラーをローカルの別ログへ直接保存。終了直後に $? を取得してから時間とSHA-256を計測した。
+
+|リポジトリ直下のコマンド|合格|失敗 / skip|終了|実時間 / 内部計測秒|
+|---|---:|---:|---:|---:|
+|npm test --prefix online|16|0 / 0|0|69.644 / 69.015392|
+|PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a|405|0 / 0|0|185.747 / 184.58|
+
+- Node cancelled・todo 0、Python xfail・xpass・error 0。タイムアウトなし。node.log SHA-256 106eeba7eb1ee4e36411dfc59b636f833e45a62e2011ba9234e83d6fcd3b8ea3、python.log 77f2dc9730455bd6c6c3ee0d591688933b45133642922717ee10b8ab132d6804。
+- Debian 13 x86_64、Python 3.12.14、SQLite 3.53.1、botocore 1.44.22、Playwright 1.65.3、Chromium 156.0.8078.79、sans は OpenAI Sans。Node 24.22.3、npm 11.19.1、Miniflare 4.20260730.0、workerd 1.20260730.1。既設venvとnode_modulesを再利用、pip check成功。ロック変更なし。クリーンインストールは今回未検証。
+- 10c636d との試験差分で旧Python 392件相当（旧CBT 2条件は共通処理化）と worker.test.mjs 3件を維持。前任報告 cb011ba の400 / 13を当時の環境で再測定していない。今回は台帳1、CBT幅と選択の組合せ追加3、空バンク1、NodeのR2・所有者等・競合3を追加。署名ブリッジ2件、ブラウザ、個別再試験は加算しない。前任の過去のローカル状態や本番操作履歴全体は独立証明できない。
+- 変更一覧は git diff --name-status db4410e HEAD。上表の修正に対応し mobile-fixture と test-runtime は画面・障害注入用。AGENTS.md の旧OCR次回指示のみ過去形にし、正式原本全文確認、S0〜S8、独立監査・安全義務とv4共通規律を維持。
+- 操作はローカルと専用Gitブランチに限定。配備拒否の試験は通信禁止。リモート参照、差分、ワークフロー不在を確認。https://cbt.tshr-admin.com と他資産にはアクセスせず、空の本番バンク、非公開81問107欄は変更なし。実在庫の再計測、課金変更、実教材の公開は行っていない。
+
+## 受入条件対応表
+
+試験の略称は online/*.test.mjs と tests/test_*.py の各ファイル名に対応。
+
+|条件|判定|実装と試験証拠|限界・後続確認|
+|---|---|---|---|
+|C01|合格|session_ledger.py の SessionProfile と contracts。年度期・根拠・規則・順序・時間・配点・選択・法令日、欠損/未照合/一致を session_ledger、contracts で検証|合成は公式照合数に含めない|
+|C02|合格|schema2_release、contracts。A/C/D由来、元版・レシピ・ID・同型、4部品の権利と専門承認を contracts、schema2_release で検証|実A/Cは独立照合まで停止、実権利未確認|
+|C03|合格|worker、plans の /api/plans と /api/start。要約、所有者、再送、直前再検査、版と順序の固定、解答非開示を plans、schema2_release で確認|最新台帳の供給が必要|
+|C04|合格|plans、0002。問題・位置・同型の事前状態、露出と閲覧通知、未確認を plans、migration で検証|サイト外は不明|
+|C05|合格|worker、plans。モード・科目・回・分野・小問・初見・選択・未答・対象外・時間を得点と同時確定。plans の期限切れ、競合提出、再送|活動時間は未計測|
+|C06|合格|0002、plans。4種、依頼ID・所有者・重複・状態・理由・再試行・完成計画の契約を plans で検査|合成readyまで。キュー実行は範囲外|
+|C07|合格|0002、worker。migration で旧答案・期限・再開・履歴・復旧・未計測を比較。plans で失効後の得点保持と再配信・復習拒否|実D1復旧未確認|
+|C08|合格|theory-shape、personal-practice、worker。online_cbt の320/390/412px各B17/B18で計画、開始、保存、中断、再読込、再開、提出、結果・履歴。schema2_release の署名付き両B各100点。理論90分、表示18大問22欄、採点17大問20欄|Chromiumのみ。全年度への一律適用不可|
+|C09|合格|contracts、schema2_release、plans。由来、権利不明、未承認、HOLD、失効、枠、配点、法令日、計画後失効、署名・鍵・合成混入を拒否|実鍵の保管と更新は別途|
+|C10|合格|worker、plans、migration、online_cbt、browser。旧版継続と失効優先、所有者分離、履歴単一、旧経路、空バンク、オフラインHTML|実R2保持は未検証|
+|C11|合格|上記最終実測。旧試験を含め全件成功|Android実機未検証|
+|C12|合格|worker、deploy、contracts。ISOLATED=yes 限定、Schema 1以外の配備拒否、空カタログ回帰|本番の現況照会なし|
+
+## 次回実行指示（工程2用）
+
+TAKITAKIJUJU/denken3-mock-generator の job/v4-phase1-audit を取得し、実行基準 7f562747bb3c5317f2d47934abed4924d97a1c96 から監査完了HEADまで文書差分のみであることを確認。最新SHAを記録し専用開発ブランチで工程2を実装する。AGENTS.md、正式原本全文、v3.1・優先訂正、docs/design/v4-requirements.md、v4-phase1-progress.md、本監査の制約を引き継ぐ。
+
+理論の監査済みオリジナル固定1回、制約付き可変編成、分野別演習、分析初版を接続する。A/Bは公式照合・権利・完全回または供給が揃う範囲のみ、C代表回を検証する。実承認・権利不足なら隔離合成のみで受入し不足を明記。公式時間・配点、手計算との一致、初見/再受験、320/390/412px、Android実機、オフライン、全回帰を検証し未実施は明示。小単位でcommit/push、最終SHA・実測・判定を台帳に保存。自己承認、教材や秘密の流出、本番操作、mainマージ、既存枝への直接push、課金変更、他資産操作は禁止。ログイン不要、空バンク、旧非公開資産、配備ガードを維持する。
