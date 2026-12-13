@@ -73,3 +73,14 @@ def test_missing_source_and_basis_change_are_not_replayed(isolated, tmp_path):
     b.prepare(q)
     with pytest.raises(ValueError, match="identity"):
         b.inspect(path, q.model_copy(update={"seed":1}))
+
+def test_independent_component_axes():
+    blind = {"C": fixture_html(), "D": fixture_html()}
+    old = b._components(blind, {"points": 3, "explanation": "why"}, "power")
+    proof = b._components(blind, {"points": 3, "explanation": "after"}, "power")
+    score = b._components(blind, {"points": 4, "explanation": "why"}, "power")
+    assert [k for k in old if old[k] != proof[k]] == ["explanation"]
+    assert [k for k in old if old[k] != score[k]] == ["scoring"]
+    shifted = {**blind, "C": blind["C"].replace("H10", "H9")}
+    drawing = b._components(shifted, {"points": 3, "explanation": "why"}, "power")
+    assert {k for k in old if old[k] != drawing[k]} == {"body", "figures"}

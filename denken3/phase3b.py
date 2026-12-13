@@ -110,22 +110,49 @@ def _payload(request, catalog):
     return blind, expert, expert["summary"]
 
 
+def _walk(value, prefix=()):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield prefix + (str(k),), v
+            yield from _walk(v, prefix + (str(k),))
+    elif isinstance(value, list):
+        for idx, v in enumerate(value):
+            yield prefix + (str(idx),), v
+            yield from _walk(v, prefix + (str(idx),))
+
+
 def _components(blind, expert, scope):
-    # Bind the actual rendered outputs and independent review payload, not an
-    # externally supplied digest. Diagram bindings are derived from shipped SVG.
+    # Keep independent digest axes for the actual display, the drawing and
+    # educational/scoring views. The output file digest separately binds all
+    # diagnostic and metadata fields even when not classified as a component.
     if scope in SHAPE:
         if not isinstance(blind, dict) or set(blind) != {"C", "D"}:
             raise ValueError("exactly_two_synthetic_papers_required")
         for plate in blind.values():
             check_html(plate, scope)
-        figures = {k: re.findall(r"(?s)<svg\b.*?</svg>", v) for k, v in blind.items()}
-    else:
-        if not isinstance(blind, list) or len(blind) < 3:
-            raise ValueError("insufficient_theory_structure_probes")
-        figures = {}
+    elif not isinstance(blind, list) or len(blind) < 3:
+        raise ValueError("insufficient_theory_structure_probes")
+    figures = []
+    for path, rendered in _walk(blind):
+        if not isinstance(rendered, str):
+            continue
+        for svg in re.findall(r"(?s)<svg\b.*?</svg>", rendered):
+            parser = BlindHTML()
+            parser.feed(svg)
+            parser.close()
+            if parser.tags["svg"] != 1:
+                raise ValueError("unexpected_figure_structure")
+            figures.append((path, svg))
+    explanation = []
+    scoring = []
+    for path, value in _walk(expert):
+        field = path[-1]
+        if re.search(r"(^|_)(explanation|why|solution|proof|rationale|reason|reasons|derivation|steps|pedagogy)(_|$)", field):
+            explanation.append((path, value))
+        if re.search(r"(^|_)(key|answer|points|credit|correct|score|scoring|verdict)(_|$)", field):
+            scoring.append((path, value))
     return {"body": digest(blind), "figures": digest(figures),
-            "explanation": digest({"role": "explanation", "expert": expert}),
-            "scoring": digest({"role": "scoring", "expert": expert})}
+            "explanation": digest(explanation), "scoring": digest(scoring)}
 
 
 def _assert_no_blind_keys(data):
