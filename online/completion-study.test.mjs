@@ -230,3 +230,25 @@ test("bounded all-subject activity union de-duplicates concurrent exams and enfo
   await post(c,nonce(),now-1,1,409); // 960 per attempt, even after the hour rolls
   assert.equal((await db.prepare("SELECT count(*) n FROM study_intervals WHERE attempt=?").bind(c.id).first()).n,960);
 });
+
+test("activity duration is clipped to the recorded submit boundary under an in-flight interval write",async t=>{
+  const {api,drill,submit,db,other}=await setup(t);
+  const a=await drill(1), b=await drill(2);
+  const now=latest(), finished=now-20;
+  await db.prepare("UPDATE attempts SET started=?").bind(now-120).run();
+  // Model observable write ordering: the submit request can freeze its
+  // boundary, then an activity request writes, then the grade commits.
+  const post=(s,t0,t1)=>api("activity",{id:s.id,token:nonce(),seconds:t1-t0,end:t1});
+  await post(a,now-55,now-35);
+  await post(a,now-40,now-15); // touches both sides of the frozen boundary
+  await post(b,finished,finished+5); // wholly outside the half-open span
+  await submit(a);await submit(b);
+  await db.prepare("UPDATE attempts SET snapshot=json_set(snapshot,'$.finished',?,'$.elapsed',100)")
+    .bind(finished).run();
+  assert.equal((await db.prepare("SELECT count(*) n FROM study_intervals").first()).n,3);
+  const data=await api("analysis");
+  // A: union [-55,-20) = 35, not 40. B contributes no observed seconds.
+  assert.deepEqual([data.activitySeconds,data.activityAttempts,data.activityCoverageIncomplete,
+    data.activityAllSeconds,data.activityAllAttempts,data.activityAllMissing],[35,1,true,35,1,1]);
+  assert.equal((await api("analysis",undefined,200,other)).activityAllSeconds,null);
+});

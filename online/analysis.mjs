@@ -133,11 +133,18 @@ async function activityFor(db,owner,attempts) {
   const missing = {activitySeconds:null,activityAttempts:0,activityCoverageIncomplete:attempts.length>0};
   if (!attempts.length || !await db.prepare(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_intervals'").first()) return missing;
-  const out = await db.prepare(`WITH spans AS (
+  // A submit already in progress can freeze 'finished' before an interval
+  // commits. Count only the intersection with the finalized attempt.
+  const out = await db.prepare(`WITH clipped AS (
+      SELECT i.attempt,i.token,max(i.t0,a.started) t0,
+        min(i.t1,a.deadline,coalesce(json_extract(a.snapshot,'$.finished'),a.started)) t1
+      FROM study_intervals AS i INDEXED BY study_attempt
+      JOIN attempts a ON a.id=i.attempt AND a.owner=i.owner AND a.result IS NOT NULL
+      WHERE i.owner=? AND i.attempt IN (SELECT value FROM json_each(?))
+    ), spans AS (
       SELECT attempt,t0,t1,
         max(t1) OVER (ORDER BY t0,t1,token ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) covered
-      FROM study_intervals INDEXED BY study_attempt
-      WHERE owner=? AND attempt IN (SELECT value FROM json_each(?))
+      FROM clipped WHERE t0<t1
     ) SELECT count(DISTINCT attempt) activityAttempts,
       sum(max(0, t1-max(t0,coalesce(covered,t0)))) activitySeconds FROM spans`)
     .bind(owner,JSON.stringify(attempts)).first();
