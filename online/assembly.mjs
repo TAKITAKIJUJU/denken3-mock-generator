@@ -159,7 +159,7 @@ function noveltyTier(meta, source, exposure) {
   return 0; // strictly unseen in site history
 }
 
-export async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
+async function inspectMetadata(catalog, key, pool, memberRulesHash, resolved) {
   const member = catalog.members[key];
   if (!member || !allowedMember(member, key, resolved))
     return {ok:false,key,reason:"unapproved",state:member?.state ?? "missing"};
@@ -169,8 +169,8 @@ export async function inspectCandidate(catalog, key, pool, memberRulesHash, load
     if (member.audit.auditInputHash !== expectedAudit)
       return {ok:false,key,reason:"audit"};
   }
-  const {binding,versions:parts} = member;
-  const {meta,object} = binding;
+  const {binding} = member;
+  const {meta} = binding;
   if (binding.rules !== memberRulesHash || await fingerprint(binding) !== key)
     return {ok:false,key,reason:"binding"};
   const m = /^([AB]):(\d+(?:\+\d+)?)$/.exec(binding.slot);
@@ -180,6 +180,17 @@ export async function inspectCandidate(catalog, key, pool, memberRulesHash, load
     return {ok:false,key,reason:"slot"};
   if (meta.demand !== undefined && !validDemand(meta.demand))
     return {ok:false,key,reason:"demand"};
+  const slotStub = {section,number:"1",points};
+  const rulesStub = pool.kind === "variable_mock" ? pool.rules : {
+    sitting:`${pool.subject}:2025:first`,
+    profile:{subject:pool.subject,legal_reference_day:pool.rules.legal_reference_day,session:"2099-12-31"},
+  };
+  const source = provenance(meta, rulesStub, slotStub, pool.mode, resolved);
+  return {ok:true,key,member,meta,section,points,source,demand:meta.demand ?? null};
+}
+
+async function checkQuestion({member,section,points},pool,load) {
+  const {binding:{object},versions:parts}=member;
   const q = await load(object);
   if (!text(q.stem) || q.number !== "" || q.parts.length !== (section==="A"?1:2) ||
       !same(q.parts.map(p=>p.points),points) ||
@@ -189,17 +200,15 @@ export async function inspectCandidate(catalog, key, pool, memberRulesHash, load
   const computed = await versions(q, pool.memberRules);
   if (!components.every(k=>parts[k]===computed[k]))
     throw new RangeError("component");
-  const slotStub = {section,number:"1",points};
-  const rulesStub = pool.kind === "variable_mock" ? pool.rules : {
-    sitting:`${pool.subject}:2025:first`,
-    profile:{subject:pool.subject,legal_reference_day:pool.rules.legal_reference_day,session:"2099-12-31"},
-  };
-  const source = provenance(meta, rulesStub, slotStub, pool.mode, resolved);
-  return {
-    ok:true,key,member,meta,section,points,source,
-    demand:meta.demand ?? null,
-    order:q.parts.map(p=>p.choices.map(c=>c.id)),
-  };
+  return q.parts.map(p=>p.choices.map(c=>c.id));
+}
+
+// The operator always validates ALL objects on import and stored readback.
+// Never select the lazy path here, even when the issuer signs a whole pool.
+export async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
+  const item=await inspectMetadata(catalog,key,pool,memberRulesHash,resolved);
+  if (item.ok) item.order=await checkQuestion(item,pool,load);
+  return item;
 }
 
 function verifyVariableSelection(chosen, pool, enemySet) {
@@ -262,8 +271,25 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   const memberRulesHash = await fingerprint(pool.memberRules);
   const enemySet = new Set(catalog.enemies.map(pair=>[...pair].sort().join(":")));
 
-  const inspected = await Promise.all(pool.keys.map(k =>
-    inspectCandidate(catalog, k, pool, memberRulesHash, load, resolved)));
+  // Only the signed multi reader establishes this pin, after D1 authority,
+  // receipt, all catalog bytes and admission checks. Use the entire ordered
+  // candidate stream; storage availability must never change the selection.
+  const selective = resolved.mode==="signed" && resolved.multi===true &&
+    hex64(resolved.admission) && hex64(catalogHash) && resolved.admittedPin===catalogHash;
+  const inspected = await Promise.all(pool.keys.map(k => selective
+    ? inspectMetadata(catalog,k,pool,memberRulesHash,resolved)
+    : inspectCandidate(catalog,k,pool,memberRulesHash,load,resolved)));
+  if (selective) assert(inspected.every(item=>item.ok),"HOLD");
+
+  // No substitution or fallback on bad/missing bytes. Verify all four
+  // components for every selected member BEFORE the plan can be persisted.
+  // An unselected body's availability is not attested by a successful plan.
+  const entriesFor = chosen => Promise.all(chosen.map(async item => ({
+    binding:item.member.binding,versions:item.member.versions,source:item.source,
+    id:item.meta.id,family:item.meta.family,
+    order:selective ? await checkQuestion(item,pool,load) : item.order,
+    ...(resolved.mode==="signed" ? {audit:item.member.audit} : {}),
+  })));
   const approved = inspected.filter(x => x.ok);
   const unapproved = inspected.filter(x => !x.ok);
   const seed = req.seed;
@@ -325,11 +351,7 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
         reason:"supply_insufficient: 重複・敵対制約を満たす問題集合を構成できません。"};
     }
     const ordered = deterministicShuffle(best, (seed ^ 0x9E3779B9) >>> 0);
-    const entries = ordered.map(c => ({
-      binding:c.member.binding,versions:c.member.versions,source:c.source,
-      id:c.meta.id,family:c.meta.family,order:c.order,
-      ...(resolved.mode === "signed" ? {audit:c.member.audit} : {}),
-    }));
+    const entries = await entriesFor(ordered);
     const listed = ordered.reduce((n,c)=>n+c.points.length,0);
     const maximum = ordered.reduce((n,c)=>n+c.points.reduce((a,b)=>a+b,0),0);
     const seconds = Math.max(pool.rules.minSeconds, pool.rules.secondsPerQuestion * ordered.length);
@@ -557,11 +579,7 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   if (policy === "unseen" && (novelty.unknown > 0 || novelty.seen > 0))
     relaxedPreferences.push("unseen_fallback");
 
-  const entries = selected.map(x => ({
-    binding:x.member.binding,versions:x.member.versions,source:x.source,
-    id:x.meta.id,family:x.meta.family,order:x.order,
-    ...(resolved.mode === "signed" ? {audit:x.member.audit} : {}),
-  }));
+  const entries = await entriesFor(selected);
   const policyText = policy === "random" ? "ランダム" : "初見優先";
   const label = `${pool.label}（${policyText}・seed ${seed}）`;
   const note = [

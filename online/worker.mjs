@@ -176,7 +176,7 @@ async function start(db, catalog, input, owner, load) {
 const reads = ["/api/courses","/api/history","/api/analysis"];
 const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
-async function api(request, env, path, extension) {
+async function api(request, env, path, extension, verifyRelease) {
   const jobs = env.ISOLATED === "yes" ? extension?.jobs : null;
   const study = env.ISOLATED === "yes" ? extension?.study : null;
   const read = request.method === "GET" && (reads.includes(path) || (jobs && path === "/api/jobs") || (study && path === "/api/mistakes"));
@@ -250,7 +250,8 @@ async function api(request, env, path, extension) {
   if (!versioned && (catalog.release !== undefined || env.RELEASE_TRUST !== undefined ||
       Object.values(catalog.members).some(m=>m.binding || m.audit)))
     throw new Error("incompatible legacy catalog");
-  const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
+  const auth = versioned ? await verifyRelease(catalog,env.RELEASE_TRUST,
+    catalog!==emptySigned && head?.receipt.statement.purpose===boundary?.multiPurpose ? head : null) : null;
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
   let checkAdmission, guard;
@@ -259,6 +260,7 @@ async function api(request, env, path, extension) {
     else {
       auth.multi=head.receipt.statement.purpose===boundary.multiPurpose;
       auth.admission=head.digest;
+      if (auth.multi) auth.admittedPin=catalogPin;
       checkAdmission = async () => {
         const latest = await readHead();
         if (latest?.digest!==head.digest || latest.receipt.statement.expires<=nowSeconds())
@@ -384,6 +386,21 @@ async function api(request, env, path, extension) {
 }
 
 export function handler(page, csp, extension = null) {
+  // A single immutable signature success, never an authorization, catalog,
+  // learner record, object, failed result, or outstanding request. Identical
+  // raw SHA-256 pin (including all shard hash checks) + receipt + public key
+  // imply identical signed data. Re-read all three and run current admission
+  // checks on EACH request; history's missing-material fallback is excluded.
+  let verified;
+  async function verifyRelease(catalog,pem,head) {
+    if (!head) return authorizeCatalog(catalog,pem);
+    const pin=head.receipt.statement.catalog;
+    if (verified && verified.digest===head.digest && verified.pin===pin && verified.pem===pem)
+      return {mode:"signed",ok:true};
+    const result=await authorizeCatalog(catalog,pem);
+    if (result.mode==="signed" && result.ok) verified={digest:head.digest,pin,pem};
+    return result;
+  }
   return {async fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== "https://" + env.HOST) return reply(404,{error:"対象外の接続先です。"});
@@ -397,7 +414,7 @@ export function handler(page, csp, extension = null) {
         "Content-Security-Policy":csp + "; frame-ancestors 'none'"}});
     }
     try {
-      return await api(request,env,url.pathname,extension);
+      return await api(request,env,url.pathname,extension,verifyRelease);
     } catch (e) {
       return e instanceof RangeError ? reply(409,{error:"操作を保存できません。状態を再読み込みしてください。"})
         : reply(503,{error:"教材または履歴を読み込めません。"});
