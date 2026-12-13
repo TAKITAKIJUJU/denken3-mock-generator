@@ -24,19 +24,21 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   const empty = await emptyCatalog(emptyPath);
   let isolated = config.isolated ?? "yes";
   let trust = config.releaseTrust;
+  let checkpoint = config.admissionCheckpoint;
   const completion = config.completion === true;
   const options = catalog => ({
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-authority.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,
       HOST:host,
       CATALOG:catalog,
       ...(trust !== undefined ? {RELEASE_TRUST:trust} : {}),
+      ...(checkpoint !== undefined ? {ADMISSION_CHECKPOINT:JSON.stringify(checkpoint)} : {}),
     },
     ratelimits:{API_LIMIT:{simple:{limit:120,period:60},namespace_id:"2906130145"},
       START_LIMIT:{simple:{limit:12,period:60},namespace_id:"2906130146"}},
@@ -71,6 +73,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
     },
     async replace(data, nextConfig = {}) {
       if (Object.hasOwn(nextConfig, "releaseTrust")) trust = nextConfig.releaseTrust;
+      if (Object.hasOwn(nextConfig, "admissionCheckpoint")) checkpoint = nextConfig.admissionCheckpoint;
       if (Object.hasOwn(nextConfig, "isolated")) isolated = nextConfig.isolated;
       const storage = await mf.getR2Bucket("BANK");
       if (nextConfig.objectDir) {

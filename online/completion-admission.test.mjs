@@ -46,6 +46,7 @@ import {paper} from "./phase1-fixture.mjs";
 import {canonicalBytes,components,fingerprint,releaseStatement} from "./contracts.mjs";
 import {importSignedEdition} from "./completion-import.mjs";
 import {headKey} from "./completion-admission.mjs";
+import {immutableReceipt,readAuthority} from "./completion-authority.mjs";
 import {completionHandler} from "./completion-entry.mjs";
 
 test("synthetic signed import: immutable staging, live Registry pins, generation, revoke and score retention",async t=>{
@@ -84,12 +85,13 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
       state:"prepared",expires:now+3600,registry,catalog,edition,withdrawn:[]});
     return {isolated:true,receipt,loadBytes,registry,trustPem};
   };
-  const prepare=async source=>importSignedEdition({bucket:await r.bucket(),...source});
   const initial=await fixture(1), s1=initial.receipt.statement;
+  const checkpoint={generation:1,digest:await fingerprint(initial.receipt)};
+  const prepare=async source=>importSignedEdition({bucket:await r.bucket(),db:await r.db(),checkpoint,...source});
   const valid=await prepare(initial);
   assert.deepEqual(valid,{catalog:s1.catalog,generation:1,state:"prepared",delivery:"HOLD"});
   assert.deepEqual(await prepare(initial),valid);
-  await r.replace(valid.catalog,{releaseTrust:trustPem});
+  await r.replace(valid.catalog,{releaseTrust:trustPem,admissionCheckpoint:checkpoint});
   const cookie=(await r.request("/api/courses")).headers.get("set-cookie").split(";")[0];
   const api=async(path,doc,status=200)=>{
     const res=await r.request("/api/"+path,doc,{cookie});
@@ -129,7 +131,7 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   // other operator already staged and re-read every immutable byte.
   let raced=false;
   const late={get:key=>bucket.get(key),put:async (key,...args)=>{
-    if (key===headKey) {
+    if (key.startsWith("isolated/admission/receipts/")) {
       assert.equal((await prepare(revoke)).state,"revoked");
       raced=true;
     }
@@ -159,7 +161,7 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   assert.notEqual(reissued.registry,s1.registry);
   await assert.rejects(prepare({...reissued,receipt:await seal({...reissued.receipt.statement,
     generation:4,previous,withdrawn:gen3.statement.withdrawn})}));
-  await r.replace(s2.catalog,{releaseTrust:trustPem});
+  await r.replace(s2.catalog,{releaseTrust:trustPem,admissionCheckpoint:checkpoint});
   const last=await api("plans",{index:0,request:id()});
   const bucket3=await r.bucket();
   const expired=await seal({...gen3.statement,expires:now-1});
@@ -183,13 +185,14 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
     "https://fixture.invalid/api/"+operation,{method:"POST",headers:{cookie,
       origin:"https://fixture.invalid","content-type":"application/json"},body:JSON.stringify(doc)}),{
     HOST:"fixture.invalid",ISOLATED:"yes",CATALOG:s2.catalog,RELEASE_TRUST:trustPem,
+    ADMISSION_CHECKPOINT:JSON.stringify(checkpoint),
     BANK:bank,DB:database,API_LIMIT:{limit:()=>({success:true})},START_LIMIT:{limit:()=>({success:true})},
   });
   let withdrawal;
   const startDoc = {planId:last.planId,request:id()};
   const afterRead = {get:async key=>{
     const object = await bucket3.get(key);
-    if (key !== headKey && key !== "cbt/v1/"+s2.catalog) await (withdrawal ??= withdraw());
+    if (key.startsWith("cbt/v1/") && key !== "cbt/v1/"+s2.catalog) await (withdrawal ??= withdraw());
     return object;
   }};
   const denied = await fetch(afterRead,database,startDoc);
@@ -197,9 +200,15 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   assert.equal(denied.status,409);
   assert.deepEqual(await baseCounts(),before);
 
-  // Reset the synthetic storage snapshot to exercise the narrower boundary
-  // after the final admission read. The real production rollback is out of scope.
-  await bucket3.put(headKey,canonicalBytes(gen3));
+  // Isolated fixture reset for a second ordering; not a recovery procedure.
+  const publishFixtureHead=async receipt=>{
+    const digest=await fingerprint(receipt);
+    await immutableReceipt(bucket3,receipt,digest,trustPem);
+    const {generation,catalog,state,expires}=receipt.statement;
+    await db.prepare("UPDATE admission_head SET generation=?,digest=?,catalog=?,state=?,expires=? WHERE singleton=1")
+      .bind(generation,digest,catalog,state,expires).run();
+  };
+  await publishFixtureHead(gen3);
   const atWrite = {withSession:()=>({prepare:sql=>db.prepare(sql),batch:async statements=>{
       assert.equal((await withdraw()).state,"revoked");
       return db.batch(statements);
@@ -207,15 +216,27 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   const noDelivery = await fetch(bucket3,atWrite,startDoc);
   assert.equal(noDelivery.status,409);
   assert.deepEqual(Object.keys(await noDelivery.json()),["error"]);
+  assert.deepEqual(await baseCounts(),before);
+  assert.equal(await db.prepare("SELECT id FROM attempts WHERE nonce=?").bind(startDoc.request).first(),null);
+
+  // A legitimate start linearized first is retained, but its material and
+  // subsequent resume are withheld once the withdrawal has committed.
+  await publishFixtureHead(gen3);
+  const atCommit={withSession:()=>({prepare:sql=>db.prepare(sql),batch:async statements=>{
+    const result=await db.batch(statements);
+    assert.equal((await withdraw()).state,"revoked");
+    return result;
+  }})};
+  const committed = await fetch(bucket3,atCommit,startDoc);
+  assert.equal(committed.status,409);
+  assert.deepEqual(Object.keys(await committed.json()),["error"]);
   const [attempts,exposures] = await baseCounts();
   assert.equal(attempts,before[0]+1);
   assert(exposures>before[1]);
-  // The D1 commit can still win the race. Neither this response nor a later
-  // resume can serve that edition, and the previous score remains intact.
-  const lateAttempt = await db.prepare("SELECT id FROM attempts WHERE nonce=?").bind(startDoc.request).first();
-  await api("session",{id:lateAttempt.id},409);
-  // Independent expiry fault.
-  await bucket3.put(headKey,canonicalBytes(expired));
+  const recorded=await db.prepare("SELECT id FROM attempts WHERE nonce=?").bind(startDoc.request).first();
+  await api("session",{id:recorded.id},409);
+
+  await publishFixtureHead(expired);
   await api("start",{planId:last.planId,request:id()},409);
   assert.equal((await api("history")).history.find(row=>row.id===start.id).result.score,5);
   assert.equal((await db.prepare("SELECT count(*) n FROM attempts").first()).n,2);
@@ -224,7 +245,7 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   // through the importer without replaying unrelated package copies.
   const older = await Promise.all(Array.from({length:28},(_,i)=>fingerprint(["withdrawn-fixture",i])));
   const almostFull = await seal({...gen3.statement,generation:31,withdrawn:[...older,...gen3.statement.withdrawn]});
-  await bucket3.put(headKey,canonicalBytes(almostFull));
+  await publishFixtureHead(almostFull);
   const full = await seal({...lateWithdrawal.statement,generation:32,
     previous:await fingerprint(almostFull),withdrawn:[...older,...lateWithdrawal.statement.withdrawn]});
   assert.equal((await prepare({...candidate,receipt:full})).state,"revoked");
@@ -232,5 +253,34 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   const overflow = await seal({...other.receipt.statement,generation:33,
     previous:await fingerprint(full),withdrawn:full.statement.withdrawn});
   await assert.rejects(prepare({...other,receipt:overflow}),/isolated admission unavailable/);
-  assert.deepEqual(await (await bucket3.get(headKey)).json(),full);
+  assert.deepEqual((await readAuthority(db,bucket3,trustPem,checkpoint)).receipt,full);
+  assert.equal(await bucket3.get(headKey),null);
+
+  // A signed but old D1 snapshot is rejected against an independent checkpoint.
+  await assert.rejects(readAuthority(db,bucket3,trustPem,{generation:33,digest:code}));
+  await assert.rejects(readAuthority(db,bucket3,trustPem,{generation:32,digest:code}));
+  const evidence="isolated/admission/receipts/"+await fingerprint(full);
+  const saved=await (await bucket3.get(evidence)).arrayBuffer();
+  await bucket3.delete(evidence);
+  await assert.rejects(readAuthority(db,bucket3,trustPem,checkpoint));
+  await bucket3.put(evidence,saved);
+
+  // A clean D1 migrates exactly the explicitly pinned legacy snapshot.
+  // Seed only the fixture's original, valid objects; migrate via the actual importer.
+  const migration=await runtime("","",true,{completion:true});
+  t.after(()=>migration.dispose());
+  const migrationDb=await migration.db(), migrationBucket=await migration.bucket();
+  const originalCatalog=JSON.parse(new TextDecoder().decode(await initial.loadBytes(s1.catalog)));
+  for (const key of [s1.catalog,...Object.values(originalCatalog.members).map(m=>m.binding.object)]) {
+    const object=await (await r.bucket()).get("cbt/v1/"+key);
+    assert(object);
+    await migrationBucket.put("cbt/v1/"+key,await object.arrayBuffer());
+  }
+  await migrationBucket.put(headKey,canonicalBytes(initial.receipt));
+  const migrating={...initial,db:migrationDb,bucket:migrationBucket,checkpoint};
+  await assert.rejects(importSignedEdition(migrating));
+  await assert.rejects(importSignedEdition({...migrating,migrateLegacy:true,checkpoint:{...checkpoint,digest:code}}));
+  assert.equal(await readAuthority(migrationDb,migrationBucket,trustPem,checkpoint),null);
+  assert.deepEqual(await importSignedEdition({...migrating,migrateLegacy:true}),valid);
+  assert.deepEqual(await importSignedEdition(migrating),valid);
 });

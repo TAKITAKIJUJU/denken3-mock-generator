@@ -56,10 +56,3 @@ export async function matches(statement,catalog,pin) {
   });
   return statement.registry===await fingerprint(review);
 }
-
-export async function admissionDigest(env,catalog) {
-  try {
-    const head=await readHead(env.BANK,env.RELEASE_TRUST);
-    return head && await matches(head.receipt.statement,catalog,env.CATALOG) ? head.digest : null;
-  } catch { return null; }
-}

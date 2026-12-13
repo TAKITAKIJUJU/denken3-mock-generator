@@ -216,7 +216,15 @@ async function api(request, env, path, extension) {
   }
   // Three-subject isolated manifests include gate records for every member.
   // Keep the legacy and per-question object ceilings unchanged.
-  const catalog = await object(env,env.CATALOG,jobs || study ? 2*1024*1024 : undefined);
+  const boundary = jobs && env.RELEASE_TRUST!==undefined ? extension?.admission : null;
+  const readHead = async () => {
+    try { return await boundary.readAuthority(env.DB,env.BANK,env.RELEASE_TRUST,
+      boundary.checkpointFrom(env.ADMISSION_CHECKPOINT)); }
+    catch { return null; }
+  };
+  const head = boundary ? await readHead() : null;
+  const catalogPin = head?.receipt.statement.catalog ?? env.CATALOG;
+  const catalog = await object(env,catalogPin,jobs || study ? 2*1024*1024 : undefined);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
   if (!versioned && (catalog.release !== undefined || env.RELEASE_TRUST !== undefined ||
@@ -225,27 +233,31 @@ async function api(request, env, path, extension) {
   const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
-  let checkAdmission;
+  let checkAdmission, guard;
   if (jobs && auth?.ok && auth.mode==="signed") {
-    const digest = await extension.admissionDigest(env,catalog);
-    if (!digest) auth.ok=false;
-    else checkAdmission = async () => {
-      if (await extension.admissionDigest(env,catalog) !== digest) throw new RangeError("HOLD");
-    };
+    if (!head || !await boundary.matches(head.receipt.statement,catalog,catalogPin)) auth.ok=false;
+    else {
+      checkAdmission = async () => {
+        const latest = await readHead();
+        if (latest?.digest!==head.digest || latest.receipt.statement.expires<=nowSeconds())
+          throw new RangeError("HOLD");
+      };
+      guard = {sql:boundary.activeAdmissionSQL,args:boundary.admissionBindings(head)};
+    }
   }
   const params = new URL(request.url).searchParams;
   if (jobs && path === "/api/jobs") {
     if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
-    if (write) return reply(200,await jobs.requestJob(db,catalog,env.CATALOG,owner,doc,auth));
+    if (write) return reply(200,await jobs.requestJob(db,catalog,catalogPin,owner,doc,auth));
     if ([...params.keys()].some(k => k !== "before") || params.getAll("before").length > 1) throw new RangeError();
-    const response = reply(200,await jobs.listJobs(db,catalog,owner,auth,params.get("before"),env.CATALOG));
+    const response = reply(200,await jobs.listJobs(db,catalog,owner,auth,params.get("before"),catalogPin));
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
   if (study && ["/api/reinforce","/api/mistakes","/api/activity"].includes(path)) {
     if (!versioned) return reply(404,{error:"隔離の学習機能は利用できません。"});
     if (path === "/api/reinforce")
-      return reply(200,await study.reinforce(db,catalog,env.CATALOG,owner,doc,k=>object(env,k),auth));
+      return reply(200,await study.reinforce(db,catalog,catalogPin,owner,doc,k=>object(env,k),auth));
     if (path === "/api/activity")
       return reply(200,await study.recordActivity(db,owner,doc,nowSeconds(),catalog,auth));
     const response = reply(200,await study.mistakes(db,catalog,owner,params,nowSeconds(),auth));
@@ -255,7 +267,7 @@ async function api(request, env, path, extension) {
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
-    return reply(200,await createPlan(db,catalog,env.CATALOG,owner,doc,k=>object(env,k),auth));
+    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,k=>object(env,k),auth));
   }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
@@ -293,7 +305,7 @@ async function api(request, env, path, extension) {
   if (path === "/api/start") {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
-      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission));
+      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard));
     } else ({row,prepared} = await start(db,catalog,doc,owner,load));
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
@@ -305,6 +317,7 @@ async function api(request, env, path, extension) {
   const plan = JSON.parse(row.plan);
   if (!permitted(catalog,plan,auth)) return reply(409,{error:"この受験の教材は現在利用できません。"});
   if (path === "/api/viewed") {
+    if (checkAdmission) await checkAdmission();
     await viewed(db,row,doc,nowSeconds());
     return reply(200,{received:true});
   }
@@ -326,8 +339,8 @@ async function api(request, env, path, extension) {
     const metrics = result && row.plan_id ?
       await snapshot(db,row,plan,view,keys,answers,selected,result,now) : null;
     if (checkAdmission) await checkAdmission();
-    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,snapshot=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL")
-      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),metrics,row.id,owner,row.version).run();
+    const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,snapshot=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL"+(guard ? " AND "+guard.sql : ""))
+      .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),metrics,row.id,owner,row.version,...(guard?.args ?? [])).run();
     if (!write.meta.changes) {
       const winner = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(row.id,owner).first();
       if (!winner || winner.version!==row.version+1 || winner.answers!==JSON.stringify(answers) ||
@@ -337,8 +350,8 @@ async function api(request, env, path, extension) {
     }
     row.version++;
   }
-  // R2 and D1 do not share a transaction. Suppress the response if the
-  // admission changed during D1 work, even when a write already committed.
+  // Do not deliver stale material after an intervening authority change.
+  // A previously committed attempt/score remains valid history.
   if (checkAdmission) await checkAdmission();
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};

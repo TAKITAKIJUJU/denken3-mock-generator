@@ -184,7 +184,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission) {
+export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
@@ -205,8 +205,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission) {
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
-      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24`)
-      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600),
+      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${guard ? " AND json_extract(frozen,'$.catalog')=? AND "+guard.sql : ""}`)
+      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(guard ? [guard.args[1],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src

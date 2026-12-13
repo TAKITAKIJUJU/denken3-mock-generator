@@ -1,8 +1,10 @@
 // Trusted operator only, on a local Miniflare bucket. No signing function,
 // upload command, production binding, public route or automatic job promotion.
 import {inspectSignedEdition} from "./completion-admin.mjs";
-import {headKey,readHead,matches,verifies} from "./completion-admission.mjs";
-import {canonicalBytes,fingerprint} from "./contracts.mjs";
+import {readHead,matches,verifies} from "./completion-admission.mjs";
+import {fingerprint} from "./contracts.mjs";
+
+import {bootstrapAuthority,immutableReceipt,readAuthority,switchAuthority} from "./completion-authority.mjs";
 
 const requireOk = ok=>{ if (!ok) throw new RangeError("isolated admission unavailable"); };
 const keyFor=key=>"cbt/v1/"+key;
@@ -30,13 +32,24 @@ async function checkPackage(load,s,pem) {
 // (ordered [memberKey,audit,specialistReviewSha256] tuples), not a digest
 // supplied by a learner. The operator supplies current and rotation trust.
 export async function importSignedEdition({isolated,bucket,receipt,trustPem,previousTrustPem=trustPem,
-                                          registry,loadBytes}) {
+                                          registry,loadBytes,db,checkpoint,migrateLegacy=false}) {
   try {
-    requireOk(isolated===true);
+    requireOk(isolated===true && db && checkpoint);
     const copy=structuredClone(receipt);
     requireOk(await verifies(copy,trustPem));
     const s=copy.statement, token=await fingerprint(copy);
-    const current=await readHead(bucket,previousTrustPem);
+    let current=await readAuthority(db,bucket,previousTrustPem,checkpoint);
+    if (!current && migrateLegacy) current=await bootstrapAuthority({
+      db,bucket,trustPem:previousTrustPem,checkpoint,legacy:true,validate:async prior=>{
+        if (prior.state==="prepared") {
+          requireOk(prior.registry===registry);
+          await checkPackage(key=>stored(bucket,key),prior,previousTrustPem);
+        }
+      }});
+    if (!current) {
+      requireOk(!await readHead(bucket,previousTrustPem));
+      requireOk(checkpoint.generation===s.generation && checkpoint.digest===token);
+    }
     const prior=current?.receipt.statement;
     const repeated=current?.digest===token;
     if (!repeated) {
@@ -65,12 +78,11 @@ export async function importSignedEdition({isolated,bucket,receipt,trustPem,prev
       await checkPackage(key=>stored(bucket,key),s,trustPem);
     }
     if (!repeated) {
-      const onlyIf=current ? {etagMatches:current.etag} : {etagDoesNotMatch:"*"};
-      const written=await bucket.put(headKey,canonicalBytes(copy),{onlyIf});
-      // A lost CAS race is a success only for the identical signed receipt.
-      if (!written) requireOk((await readHead(bucket,trustPem))?.digest===token);
+      await immutableReceipt(bucket,copy,token,trustPem);
+      // CAS and learner starts are serialized by the same D1 primary.
+      await switchAuthority(db,s,token,current);
     }
-    requireOk((await readHead(bucket,trustPem))?.digest===token);
+    requireOk((await readAuthority(db,bucket,trustPem,checkpoint))?.digest===token);
     return {generation:s.generation,catalog:s.catalog,state:s.state,delivery:"HOLD"};
   } catch {
     // No operator path, object content or signer detail in outward errors.

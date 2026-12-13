@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {runtime} from "./test-runtime.mjs";
 
-test("isolated Miniflare 0003 → 0005 preserves old attempts; interrupted migration and missing/revoked object leave scores intact",async t=>{
+test("isolated Miniflare 0003 → 0006 preserves old attempts; interrupted migration and missing/revoked object leave scores intact",async t=>{
   const r=await runtime("","",true,{completion:true,migrations:[
     "0001_attempts.sql","0002_plans.sql","0003_phase2_analysis.sql",
   ]});
@@ -38,7 +38,7 @@ test("isolated Miniflare 0003 → 0005 preserves old attempts; interrupted migra
   ]));
   assert.equal(await db.prepare("SELECT name FROM sqlite_master WHERE name='synthetic_partial_migration_marker'").first(),null);
   assert.deepEqual(await counts(db),before);
-  for (const file of ["0004_generation.sql","0005_study.sql"]) {
+  for (const file of ["0004_generation.sql","0005_study.sql","0006_admission.sql"]) {
     const state=await r.migrate(file);
     assert.deepEqual(state.integrity,[{quick_check:"ok"}]);
     assert.deepEqual(state.foreignKeys,[]);
@@ -49,6 +49,8 @@ test("isolated Miniflare 0003 → 0005 preserves old attempts; interrupted migra
   assert.equal((await db.prepare("SELECT count(*) n FROM generation_work").first()).n,0);
   assert.equal((await db.prepare("SELECT count(*) n FROM generation_leases").first()).n,0);
   await assert.rejects(r.migrate("0005_study.sql"));
+  await assert.rejects(r.migrate("0006_admission.sql"));
+  assert.equal((await db.prepare("SELECT count(*) n FROM admission_head").first()).n,0);
   const [,newCookie]=await call("recover",{code:recovery});
   cookie=newCookie.split(";")[0];
   const bank=r.bank;
