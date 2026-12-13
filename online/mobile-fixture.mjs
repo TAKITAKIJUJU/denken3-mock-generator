@@ -13,9 +13,12 @@ const server = createServer(async (req,res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const doc = req.method === "POST" ? JSON.parse(Buffer.concat(chunks)) : undefined;
+    const widthClient = {320:30,390:39,412:41}[req.headers["x-completion-fixture-width"]];
+    const explicitClient = Number(req.headers["x-completion-fixture-client"]);
+    const client = Number.isInteger(explicitClient) && explicitClient >= 50 && explicitClient <= 76
+      ? explicitClient : widthClient;
     const response = await r.request(req.url,doc,{origin:req.headers.origin,
-      cookie:req.headers.cookie,...(process.argv[3]==="completion" && ["320","390","412"].includes(req.headers["x-completion-fixture-width"])
-        ? {ip:"192.0.2."+({320:30,390:39,412:41})[req.headers["x-completion-fixture-width"]]} : {})});
+      cookie:req.headers.cookie,...(process.argv[3]==="completion" && client ? {ip:"192.0.2."+client} : {})});
     res.writeHead(response.status,Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch { res.writeHead(500).end(); }

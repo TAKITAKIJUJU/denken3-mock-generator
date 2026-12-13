@@ -384,6 +384,9 @@ function fixedCourses() {
   list.className = "course-list";
   tabs.hidden = list.hidden = !courseList.length;
   const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
+  if (study && subjectTab === null) {
+    try {subjectTab = sessionStorage.getItem("denken3.cbt-fixed-subject");} catch { /* storage may be blocked */ }
+  }
   subjectTab = subjectsInList.includes(subjectTab) ? subjectTab : subjectsInList[0];
   const subjectButtons = new Map();
   function showCourses() {
@@ -403,7 +406,13 @@ function fixedCourses() {
     });
   }
   for (const label of subjectsInList) {
-    const control = button(tabs, label, () => {subjectTab = label; showCourses();});
+    const control = button(tabs, label, () => {
+      subjectTab = label;
+      if (study) {
+        try {sessionStorage.setItem("denken3.cbt-fixed-subject",label);} catch { /* this screen still works */ }
+      }
+      showCourses();
+    });
     subjectButtons.set(label, control);
   }
   showCourses();
@@ -576,11 +585,11 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
   } catch {
     if (restoreRoute) await home();
     showMessage("受験を開始または再開できませんでした。通信状態と教材の利用可否を確認してください。");
-    if (study && start && value?.planId) {
+    if (study && start && (value?.planId || (typeof value === "number" && courseList[value]?.versioned))) {
       // A lost response must replay the same plan and nonce, never start a second attempt.
       createDialog("受験状態を確認", "sheet", (inner, dialog) => {
         element("p", "開始済みの場合は時間が進んでいます。再送で同じ受験を開きます。", inner);
-        button(inner, "開始を再送", () => {dialog.close(); open(value, true);}, true);
+        button(inner, "開始を再送", () => {dialog.close(); open(value, true, {question});}, true);
       });
     }
   } finally {

@@ -9,7 +9,7 @@ export async function completionFixture(path) {
   const bank = {schema:2,members:{},courses:[],retained:[],drills:{},enemies:[],pools:[]};
   for (const rules of Object.values(profiles)) {
     for (const mode of ["A","C","D"]) {
-      const fixed = await paper(path,1,mode,rules);
+      const fixed = await paper(path,1,mode,rules,{media:mode==="C"});
       Object.assign(bank.members,fixed.members);
       bank.courses.push(...fixed.courses);
     }

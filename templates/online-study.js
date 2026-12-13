@@ -437,10 +437,18 @@ function studyJobs(allowRequest) {
     if (lock) return;
     lock = true;
     const key = JSON.stringify(intent);
-    if (!requests.has(key)) requests.set(key,crypto.randomUUID());
+    const storageKey = "denken3.cbt-job-request." + key;
+    if (!requests.has(key)) {
+      let nonce;
+      try {nonce = sessionStorage.getItem(storageKey);} catch { /* same-page replay remains available */ }
+      if (!/^[a-f0-9-]{36}$/.test(nonce || "")) nonce = crypto.randomUUID();
+      requests.set(key,nonce);
+      try {sessionStorage.setItem(storageKey,nonce);} catch { /* blocked by this browser */ }
+    }
     try {
       await api("jobs",{...intent,request:requests.get(key)});
       requests.delete(key);
+      try {sessionStorage.removeItem(storageKey);} catch { /* blocked by this browser */ }
     } catch {
       message.textContent = "依頼結果を確認できません。同じ条件で再送できます。";
       return;
@@ -451,8 +459,18 @@ function studyJobs(allowRequest) {
   if (allowRequest) {
     const box = element("div",undefined,panel);
     box.className = "study-fields";
-    const subject = studySelect(box,"生成する科目",[...studySubjects],"theory");
-    const kind = studySelect(box,"依頼の種類",[["variant","C 原典改変の新変種"],["authoring","D 完全新規作問"]],"variant");
+    const remembered = (key,label,options,fallback) => {
+      const storageKey = "denken3.cbt-job-form." + key;
+      let value;
+      try {value = sessionStorage.getItem(storageKey);} catch { /* storage may be blocked */ }
+      const field = studySelect(box,label,options,options.some(([id])=>id===value) ? value : fallback);
+      field.addEventListener("change",()=>{
+        try {sessionStorage.setItem(storageKey,field.value);} catch { /* this screen still works */ }
+      });
+      return field;
+    };
+    const subject = remembered("subject","生成する科目",[...studySubjects],"theory");
+    const kind = remembered("kind","依頼の種類",[["variant","C 原典改変の新変種"],["authoring","D 完全新規作問"]],"variant");
     button(box,"生成を依頼",()=>send({subject:subject.value,kind:kind.value}));
   }
   refresh();
@@ -578,7 +596,7 @@ function startActivity(state) {
   if (activity?.id === state.id) return;
   const stamp = performance.now();
   activity = {id:state.id,anchor:stamp,epoch:state.activityClock,last:stamp,lastInput:stamp,
-    length:0,jobs:[],inFlight:false};
+    length:0,jobs:[],inFlight:false,wasActive:true};
 }
 function activitySample(force = false, pause = false) {
   const clock = activity;
@@ -587,10 +605,13 @@ function activitySample(force = false, pause = false) {
   const end = Math.floor(clock.epoch + (stamp-clock.anchor)/1000);
   const active = !pause && !document.hidden && document.hasFocus() && viewMode === "exam"
     && stamp - clock.lastInput <= 60000 && gap >= 0 && gap <= 2500;
-  if (active) {
+  // The interval just before a foreground tick is not eligible if the
+  // preceding sample paused or observed the page in the background.
+  if (active && clock.wasActive) {
     clock.length += gap / 1000;
     clock.lastEnd = end;
   }
+  clock.wasActive = active;
   clock.last = stamp;
   if (!active || force || clock.length >= 15) {
     const seconds = Math.min(30,Math.floor(clock.length));
