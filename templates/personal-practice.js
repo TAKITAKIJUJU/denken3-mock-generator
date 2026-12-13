@@ -127,7 +127,7 @@ async function api(route, payload) {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
   };
   const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
-  if (!response.ok) throw new Error("attempt operation rejected");
+  if (!response.ok) throw Object.assign(new Error("attempt operation rejected"), {status:response.status});
   return response.json();
 }
 
@@ -601,16 +601,37 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
 function refreshSaveStatus() {
   const status = document.querySelector("#save-status");
   if (status) {
-    status.textContent = saving ? "保存中" : saveError ? "未保存" : "保存済";
-    status.dataset.error = String(saveError);
+    status.textContent = expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
+    status.dataset.error = String(saveError || expiryBlocked);
   }
   const retry = document.querySelector("#retry-save");
-  if (retry) retry.hidden = !saveError && !expiryBlocked;
+  if (retry) {
+    retry.hidden = !saveError && !expiryBlocked;
+    retry.disabled = saving;
+    if (retry.closest(".cbt-head")) retry.setAttribute("aria-label", expiryBlocked ? "結果を再取得" : "保存を再試行");
+  }
 }
 
 function snapshot(s) {
   return {id: s.id, answers: {...s.answers}, selected: s.selected, flags: [...(s.flags || [])],
     write_version: s.write_version};
+}
+
+// An answer may have reached the server even if its acknowledgement was lost.
+// Identical retries keep the original idempotency contract. For a subsequent
+// edit or submit, only advance past a single confirmed, identical lost write.
+async function reconcileSave(s, next) {
+  const sent = s.unconfirmed;
+  if (!sent || !Number.isInteger(s.write_version) ||
+      (next && JSON.stringify(sent) === JSON.stringify(next))) return;
+  const remote = await api("session", {id:s.id});
+  if (remote.id !== s.id || remote.result || (remote.write_version !== sent.write_version &&
+      (remote.write_version !== sent.write_version + 1 || remote.selected !== sent.selected ||
+       JSON.stringify(remote.answers) !== JSON.stringify(sent.answers) ||
+       JSON.stringify(remote.flags) !== JSON.stringify(sent.flags))))
+    throw Object.assign(new Error("another revision is active"), {status:409});
+  s.write_version = remote.write_version;
+  delete s.unconfirmed;
 }
 
 function queueSave({finalizing = false} = {}) {
@@ -634,14 +655,20 @@ function queueSave({finalizing = false} = {}) {
   const task = pending.then(async () => {
     try {
       payload.write_version = s.write_version;
+      await reconcileSave(s, payload);
+      payload.write_version = s.write_version;
+      s.unconfirmed = payload;
       const saved = await api("save", payload);
+      delete s.unconfirmed;
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
       if (saveError && (message.textContent.startsWith("回答の保存に失敗") ||
           message.textContent.startsWith("未保存の回答"))) showMessage();
       saveError = false;
-    } catch {
+    } catch (error) {
       saveError = true;
-      showMessage("回答の保存に失敗しました。受験を終了する前に保存を再試行してください。");
+      showMessage(error.status === 409
+        ? "回答の保存に失敗しました。別タブの更新や受験状態を確認し、未保存の回答を控えてから再読み込みしてください。"
+        : "回答の保存に失敗しました。通信が戻ったら「再試行」を押してください。");
     }
   });
   pending = task;
@@ -669,8 +696,8 @@ function updateProgress() {
   const text = document.querySelector("#unanswered");
   if (!text) return;
   const s = progress();
-  text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length +
-    " · 回答 " + s.answered + " / " + s.total + "欄";
+  text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length;
+  element("span", " · 回答 " + s.answered + " / " + s.total + "欄", text).className = "cbt-badge";
   if (s.unselected) element("span", " · B未選択", text).className = "cbt-badge";
   for (const badge of document.querySelectorAll("[data-part-slot]")) {
     const currentBlock = current.view.questions[questionIndex];
@@ -719,6 +746,10 @@ async function finish(expired) {
       const since = Date.now();
       let state;
       try {
+        if (!expired && s.unconfirmed) {
+          await reconcileSave(s);
+          expired = Date.now() >= s.deadline;
+        }
         state = await api(expired ? "session" : "submit", expired ? {id:s.id} : snapshot(s));
       } catch (error) {
         state = await api("session", {id:s.id});
@@ -1224,11 +1255,12 @@ function renderFrame(mode) {
     const tools = element("div", undefined, examContent);
     tools.className = "actions exam-tools";
     button(tools, "メニュー", showExamTools);
-    const retry = button(tools, "保存を再試行", () => {
+    const retry = button(row, "再試行", () => {
       if (expiryBlocked) {expiryBlocked = false; finish(true);}
       else queueSave();
     });
     retry.id = "retry-save";
+    row.insertBefore(retry, row.querySelector("#remaining"));
     refreshSaveStatus();
     examContent = element("div", undefined, examContent);
   }

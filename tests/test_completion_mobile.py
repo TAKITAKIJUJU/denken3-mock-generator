@@ -367,3 +367,112 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
         assert all(code == 200 or code == 404 and path=="/favicon.ico" for path,_,code,_ in traffic), traffic
         context.close()
         browser.close()
+
+
+@pytest.mark.parametrize("completion_mobile", ["signed-multi"], indirect=True, scope="module")
+def test_mobile_rotation_and_lost_save_before_another_edit(completion_mobile):
+    """Only acknowledge a lost write matching this tab; never promote another tab's work."""
+    opener = build_opener(ProxyHandler({}))
+    replies, errors = [], []
+    lose = None
+
+    def forward(route):
+        nonlocal lose
+        req = route.request
+        if not req.url.startswith(SITE + "/"):
+            errors.append("unexpected external request")
+            return route.abort()
+        path = req.url[len(SITE):]
+        headers = req.all_headers()
+        headers["x-completion-fixture-client"] = "58"
+        if path == "/api/save" and lose == "request":
+            lose = None
+            return route.abort("internetdisconnected")
+        try:
+            response = opener.open(Request(f"http://127.0.0.1:{completion_mobile}" + path,
+                data=req.post_data_buffer, headers=headers, method=req.method), timeout=20)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            if path in ("/api/save", "/api/session", "/api/submit"):
+                replies.append((path, response.code))
+            if path == "/api/save" and lose == "response":
+                lose = None
+                return route.abort("internetdisconnected")
+            route.fulfill(status=response.code, headers=dict(response.headers), body=response.read())
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        context = browser.new_context(viewport={"width":320, "height":680}, is_mobile=True,
+                                      has_touch=True, service_workers="block")
+        context.route("**/*", forward)
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.set_default_timeout(12000)
+        page.goto(SITE + "/mock")
+        listing = page.locator("section.home-section").filter(has_text="固定模試")
+        listing.get_by_role("button", name="電力", exact=True).tap()
+        listing.get_by_role("button", name="電力 C 合成模試 開始").tap()
+        page.get_by_role("button", name="開始する", exact=True).tap()
+        expect(page.locator("#remaining")).to_be_visible()
+        page.evaluate("document.documentElement.style.fontSize='200%'")
+        for width, height in [(320,680), (680,320), (390,844), (412,844)]:
+            page.set_viewport_size({"width":width, "height":height})
+            assert page.locator(".cbt-footer button").evaluate_all("""buttons =>
+                buttons.length === 3 && buttons.every(b => b.scrollWidth <= b.clientWidth &&
+                  b.offsetWidth >= 48 && b.offsetHeight >= 48 &&
+                  b.getBoundingClientRect().bottom <= innerHeight + 1)""")
+        page.set_viewport_size({"width":320, "height":680})
+        page.get_by_role("button", name="問題図を拡大", exact=True).tap()
+        zoom = page.locator(".zoom-pan")
+        assert zoom.evaluate("e => e.clientHeight >= 95")
+        page.set_viewport_size({"width":680, "height":320})
+        assert zoom.evaluate("e => e.clientHeight >= 95")
+        page.get_by_role("button", name="閉じる", exact=True).tap()
+        page.set_viewport_size({"width":320, "height":680})
+        page.evaluate("document.documentElement.style.fontSize=''")
+        status = page.locator("#save-status")
+        controls = page.locator(".choice input")
+
+        lose = "response"
+        controls.nth(4).check()
+        expect(status).to_have_text("未保存")
+        expect(page.get_by_role("button", name="保存を再試行")).to_be_in_viewport(ratio=1)
+        controls.first.check()
+        expect(status).to_have_text("保存済")
+        assert replies[-3:] == [("/api/save", 200), ("/api/session", 200), ("/api/save", 200)]
+        page.reload()
+        expect(controls.first).to_be_checked()
+
+        # This save never left the device. A second tab saved something different.
+        lose = "request"
+        controls.nth(1).check()
+        expect(status).to_have_text("未保存")
+        other = context.new_page()
+        other.goto(SITE + "/history")
+        other.get_by_role("button", name="再開", exact=True).tap()
+        other.locator(".choice input").nth(2).check()
+        expect(other.locator("#save-status")).to_have_text("保存済")
+        page.bring_to_front()
+        prior = len(replies)
+        controls.nth(3).check()
+        expect(page.locator("#message")).to_contain_text("別タブ")
+        assert replies[prior:] == [("/api/session", 200)]
+        expect(status).to_have_text("未保存")
+        expect(controls.nth(3)).to_be_checked()
+        page.close()
+        other.reload()
+        expect(other.locator(".choice input").nth(2)).to_be_checked()
+
+        # Submit directly after a lost acknowledgement, without making another edit.
+        lose = "response"
+        other.locator(".choice input").nth(1).check()
+        expect(other.locator("#save-status")).to_have_text("未保存")
+        for label in ("問題一覧", "終了確認へ", "提出して採点"):
+            other.get_by_role("button", name=label, exact=True).tap()
+        expect(other.locator(".result-score")).to_be_visible()
+        assert replies[-3:] == [("/api/save", 200), ("/api/session", 200), ("/api/submit", 200)]
+        expect(other.locator(".result-stats div").filter(has_text="回答済み")).to_have_text("回答済み1欄")
+        assert not errors
+        context.close()
+        browser.close()

@@ -56,7 +56,7 @@ main.is-cbt { height: 100vh; height: 100dvh; padding-bottom: 0; display: flex; f
 }
 .cbt-head-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: .5rem }
 .cbt-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.cbt-progress { color: #e0ebf5; font-size: .82rem; min-width: 0 }
+.cbt-progress { color: #e0ebf5; font-size: .82rem; min-width: 0; line-height: 1.35 }
 #remaining {
   white-space: nowrap; font-variant-numeric: tabular-nums; background: #294761; padding: .07rem .4rem;
   border-radius: 5px; font-size: .94rem; font-weight: 650;
@@ -67,14 +67,16 @@ main.is-cbt { height: 100vh; height: 100dvh; padding-bottom: 0; display: flex; f
 #save-status[data-error="true"] { color: #86390d }
 .cbt-head #save-status { color: #e0ebf5 }
 .cbt-head #save-status[data-error="true"] { color: #ffe0a4 }
-.cbt-badge { white-space: nowrap }
+.cbt-badge { display: inline-block; max-width: 100%; overflow-wrap: anywhere }
+.cbt-head-row:has(#retry-save:not([hidden])) .cbt-title { display: none }
+.cbt-head #retry-save { min-width: 48px; padding: 4px; line-height: 1.25; font-size: .8rem; color: #523608; background: var(--warm) }
 .workspace-scroll { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior-y: contain; scroll-padding-block: .5rem; touch-action: pan-y pinch-zoom }
 .workspace-scroll :is(button, input, h2, legend) { scroll-margin-block: .6rem }
 .cbt-footer {
-  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr); gap: 8px; padding: 7px 0 max(7px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.8fr) minmax(0,1fr); gap: 6px; padding: 7px 0 max(7px, env(safe-area-inset-bottom));
   border-top: 1px solid #b1c2d1; background: var(--canvas);
 }
-.cbt-footer button { white-space: nowrap; padding-inline: 4px }
+.cbt-footer button { padding-inline: 2px; line-height: 1.25 }
 .practice-question { background: var(--surface); border-radius: 8px; margin: .55rem 0; padding: clamp(9px, 2.6vw, 20px); min-width: 0 }
 .question-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 7px 12px; align-items: start; margin-bottom: .6rem }
 .question-head h2, .question-head p { margin: 0 }
@@ -117,14 +119,17 @@ dialog[open] { display: flex; flex-direction: column }
 .dialog-inner { min-height: 0; overflow: auto; overscroll-behavior: contain }
 .dialog-bar { flex: none; border-bottom: 1px solid #b1c2d1; display: flex; align-items: center; justify-content: space-between; gap: 8px }
 .dialog-bar h2 { margin: 0 }
+.dialog-bar button { white-space: nowrap; padding-inline: 6px }
 .sheet .dialog-inner { padding-bottom: max(12px, env(safe-area-inset-bottom)) }
 .jump-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 8rem),1fr)); gap: 8px; padding: .6rem 0 }
 .jump-grid button { text-align: left; line-height: 1.25 }
 .jump-grid button[aria-current="true"] { background: #e8f2ff; border: 2px solid var(--blue) }
 .jump-grid strong, .jump-grid small { display: block }
 .filter-row button[aria-pressed="true"] { background: var(--navy); color: white; border-color: var(--navy) }
-.zoom { width: min(calc(100% - 12px), 62rem); max-height: 94vh; max-height: 94dvh; height: 90vh; height: 90dvh }
-.zoom .dialog-inner { flex: 1; padding: 8px; display: grid; grid-template-rows: auto minmax(0,1fr); gap: 8px }
+.zoom { max-width: none; width: min(calc(100% - 12px), 62rem); max-height: 94vh; max-height: 94dvh; height: 90vh; height: 90dvh }
+.zoom .dialog-inner { flex: 1; padding: 8px; display: grid; grid-template-rows: auto minmax(100px,1fr); gap: 8px }
+.zoom .actions button { padding-inline: 6px; line-height: 1.25 }
+.zoom .dialog-bar h2 { font-size: 1rem }
 .zoom-pan { overflow: auto; touch-action: pan-x pan-y pinch-zoom; background: #f1f5f9; border: 1px solid var(--line); min-height: 0 }
 .zoom-space { position: relative }
 .zoom-art { transform-origin: top left; position: absolute; overflow: visible }
