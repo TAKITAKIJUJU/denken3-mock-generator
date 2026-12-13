@@ -280,3 +280,7 @@ phase3bは3系統のprepare/inspectがそれぞれログ同一。別CLI、ベン
 |`.venv/bin/python -m denken3.phase3b inspect law --request completion-hard-final-v4-law`|12:45:33→12:45:34|0|`944876f7f7fddeeeb607e03694f38021b8062e82712104ec284ec8245649f4b4`|
 
 独立監査・権利・専門承認・実機・本番・77科目年一括・完全新規AI作問の自動運用はいずれも未解禁。本番に触れず、正式監査は後任へ引き継ぐ。
+
+## 工程3〜5 総合独立監査（2026-12-13）
+
+隔離ソフトウェアは **CONDITIONAL**。固定コード `927e3a8600d67ee525dff3604b96a88d711edd9e` で688件PASS（Python636・Workers52）。旧形式の欠損時の受験・露出の記録を修正し、読込中に撤回された署名済み教材の応答を遮断。D1書込みとの競合、77科目年の一括提供、実教材の専門承認・権利、本番解禁はHOLD。再現・旧IDの差分・外部確認は[総合独立監査](v4-completion-independent-audit.md)を参照。
