@@ -184,7 +184,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc,auth,load) {
+export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
@@ -199,7 +199,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load) {
     if (!started) throw new RangeError("assembly contract changed");
   }
   // Read once. A missing or damaged object must not consume a plan or its time.
-  const questions = await load(plan);
+  const prepared = await load(plan);
+  if (checkAdmission) await checkAdmission();
   const id = crypto.randomUUID(), now = seconds();
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
@@ -224,7 +225,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load) {
     db.prepare("SELECT * FROM attempts WHERE owner=? AND nonce=? AND plan_id=?").bind(owner,request,planId),
   ]);
   if (!read.results.length) throw new RangeError();
-  return {row:read.results[0],questions};
+  return {row:read.results[0],prepared};
 }
 
 export async function viewed(db,row,doc,now) {

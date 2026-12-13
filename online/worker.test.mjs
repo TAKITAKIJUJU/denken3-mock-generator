@@ -118,3 +118,31 @@ test("Workerd: an empty catalog is usable and old material remains unavailable",
     await r.dispose();
   }
 });
+
+test("Workerd: missing and damaged legacy questions do not consume an attempt or exposure", async t => {
+  const r = await runtime();
+  t.after(() => r.dispose());
+  const cookie = (await r.request("/api/courses")).headers.get("set-cookie").split(";")[0];
+  const bucket = await r.bucket();
+  const objects = await Promise.all((await bucket.list({prefix:"cbt/v1/"})).objects.map(async ({key}) =>
+    [key,await (await bucket.get(key)).json()]));
+  const [, initial] = objects.find(([,v]) => v.schema===1 && v.courses.length &&
+    objects.some(([key,q]) => key==="cbt/v1/"+v.members[v.courses[0].keys[0]].object &&
+      q.parts[0].lines[0]==="復習確認 one"));
+  const key = "cbt/v1/" + initial.members[initial.courses[0].keys[0]].object;
+  const original = await (await bucket.get(key)).arrayBuffer();
+  const request = {index:0,request:crypto.randomUUID()};
+  const db = await r.db();
+  const count = async table => (await db.prepare("SELECT count(*) AS n FROM "+table).first()).n;
+  await bucket.delete(key);
+  assert.equal((await r.request("/api/start",request,{cookie})).status,503);
+  assert.deepEqual(await Promise.all([count("attempts"),count("exposures")]),[0,0]);
+  await bucket.put(key,"damaged");
+  assert.equal((await r.request("/api/start",request,{cookie})).status,503);
+  assert.deepEqual(await Promise.all([count("attempts"),count("exposures")]),[0,0]);
+  await bucket.put(key,original);
+  const response = await r.request("/api/start",request,{cookie});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).view.questions.length,3);
+  assert.deepEqual(await Promise.all([count("attempts"),count("exposures")]),[1,3]);
+});

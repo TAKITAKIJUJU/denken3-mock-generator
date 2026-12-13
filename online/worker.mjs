@@ -138,7 +138,7 @@ async function body(request) {
   return doc;
 }
 
-async function start(db, catalog, input, owner) {
+async function start(db, catalog, input, owner, load) {
   const {request:nonce,...intent} = input;
   if (typeof nonce !== "string" || !/^[\w-]{16,100}$/.test(nonce)) throw new RangeError();
   const intentJSON = JSON.stringify(Object.fromEntries(Object.entries(intent).sort()));
@@ -146,12 +146,13 @@ async function start(db, catalog, input, owner) {
     const existing = await db.prepare("SELECT * FROM attempts WHERE owner=? AND nonce=?").bind(owner,nonce).first();
     if (existing) {
       if (existing.intent !== intentJSON) throw new RangeError();
-      return existing;
+      return {row:existing};
     }
     const seen = (await db.prepare("SELECT member,family FROM exposures WHERE owner=?").bind(owner).all()).results;
     const plan = choose(catalog,intent,seen);
-    if (!plan.keys.length) return null;
+    if (!plan.keys.length) return {row:null};
     plan.objects = plan.keys.map(k => catalog.members[k].object);
+    const prepared = await load(plan);
     const id = crypto.randomUUID(), now = nowSeconds();
     const entries = plan.keys.map(k => catalog.members[k]);
     const saved = await db.batch([
@@ -160,7 +161,10 @@ async function start(db, catalog, input, owner) {
       db.prepare("INSERT OR IGNORE INTO exposures SELECT ?,json_extract(value,'$.id'),json_extract(value,'$.family') FROM json_each(?) WHERE EXISTS(SELECT 1 FROM attempts WHERE id=?)")
         .bind(owner,JSON.stringify(entries),id),
     ]);
-    if (saved[0].meta.changes) return db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(id,owner).first();
+    if (saved[0].meta.changes) {
+      const row = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(id,owner).first();
+      return {row,prepared};
+    }
   }
   throw new RangeError();
 }
@@ -221,8 +225,14 @@ async function api(request, env, path, extension) {
   const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
-  if (jobs && auth?.ok && auth.mode==="signed" && !await extension.admitted(env,catalog))
-    auth.ok=false;
+  let checkAdmission;
+  if (jobs && auth?.ok && auth.mode==="signed") {
+    const digest = await extension.admissionDigest(env,catalog);
+    if (!digest) auth.ok=false;
+    else checkAdmission = async () => {
+      if (await extension.admissionDigest(env,catalog) !== digest) throw new RangeError("HOLD");
+    };
+  }
   const params = new URL(request.url).searchParams;
   if (jobs && path === "/api/jobs") {
     if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
@@ -278,12 +288,13 @@ async function api(request, env, path, extension) {
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
-  let row, loaded;
+  let row, prepared;
+  const load = async plan => projection(plan,await questions(env,plan));
   if (path === "/api/start") {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
-      ({row,questions:loaded} = await startPlan(db,catalog,owner,doc,auth,p=>questions(env,p)));
-    } else row = await start(db,catalog,doc,owner);
+      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission));
+    } else ({row,prepared} = await start(db,catalog,doc,owner,load));
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
@@ -297,7 +308,7 @@ async function api(request, env, path, extension) {
     await viewed(db,row,doc,nowSeconds());
     return reply(200,{received:true});
   }
-  const {view,keys} = projection(plan,loaded ?? await questions(env,plan));
+  const {view,keys} = prepared ?? await load(plan);
   const change = path === "/api/save" || path === "/api/submit";
   const now = nowSeconds();
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;
@@ -314,6 +325,7 @@ async function api(request, env, path, extension) {
     if (now >= row.deadline || path === "/api/submit") result = grade(view,keys,answers,selected);
     const metrics = result && row.plan_id ?
       await snapshot(db,row,plan,view,keys,answers,selected,result,now) : null;
+    if (checkAdmission) await checkAdmission();
     const write = await db.prepare("UPDATE attempts SET answers=?,flags=?,selected=?,result=?,snapshot=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL")
       .bind(JSON.stringify(answers),JSON.stringify(flags),selected,result && JSON.stringify(result),metrics,row.id,owner,row.version).run();
     if (!write.meta.changes) {
@@ -325,6 +337,9 @@ async function api(request, env, path, extension) {
     }
     row.version++;
   }
+  // R2 and D1 do not share a transaction. Suppress the response if the
+  // admission changed during D1 work, even when a write already committed.
+  if (checkAdmission) await checkAdmission();
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
   if (study && row.plan_id) response.activityClock = now;

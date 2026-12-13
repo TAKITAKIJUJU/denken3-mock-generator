@@ -46,6 +46,7 @@ import {paper} from "./phase1-fixture.mjs";
 import {canonicalBytes,components,fingerprint,releaseStatement} from "./contracts.mjs";
 import {importSignedEdition} from "./completion-import.mjs";
 import {headKey} from "./completion-admission.mjs";
+import {completionHandler} from "./completion-entry.mjs";
 
 test("synthetic signed import: immutable staging, live Registry pins, generation, revoke and score retention",async t=>{
   const r=await runtime("","",true,{completion:true});
@@ -162,9 +163,74 @@ test("synthetic signed import: immutable staging, live Registry pins, generation
   const last=await api("plans",{index:0,request:id()});
   const bucket3=await r.bucket();
   const expired=await seal({...gen3.statement,expires:now-1});
-  // Storage fault injection, not an operator workflow.
+  const db = await r.db();
+  const baseCounts = async () => (await db.batch(["attempts","question_exposures"].map(table =>
+    db.prepare("SELECT count(*) AS n FROM "+table)))).map(({results})=>results[0].n);
+  const before = await baseCounts();
+  const lateWithdrawal = await seal({...gen3.statement,generation:4,state:"revoked",
+    previous:await fingerprint(gen3),withdrawn:[...gen3.statement.withdrawn,s2.edition,s2.registry]});
+  const withdraw = () => prepare({...candidate,receipt:lateWithdrawal,bucket:bucket3});
+  // Workerd implements toHex; Node 24 may keep it behind a flag.
+  if (!Uint8Array.prototype.toHex) {
+    Object.defineProperty(Uint8Array.prototype,"toHex",{
+      configurable:true,value() { return Buffer.from(this).toString("hex"); },
+    });
+    t.after(()=>delete Uint8Array.prototype.toHex);
+  }
+  const database = {withSession:()=>db};
+  const handler = completionHandler("","");
+  const fetch = (bank, database, doc, operation="start") => handler.fetch(new Request(
+    "https://fixture.invalid/api/"+operation,{method:"POST",headers:{cookie,
+      origin:"https://fixture.invalid","content-type":"application/json"},body:JSON.stringify(doc)}),{
+    HOST:"fixture.invalid",ISOLATED:"yes",CATALOG:s2.catalog,RELEASE_TRUST:trustPem,
+    BANK:bank,DB:database,API_LIMIT:{limit:()=>({success:true})},START_LIMIT:{limit:()=>({success:true})},
+  });
+  let withdrawal;
+  const startDoc = {planId:last.planId,request:id()};
+  const afterRead = {get:async key=>{
+    const object = await bucket3.get(key);
+    if (key !== headKey && key !== "cbt/v1/"+s2.catalog) await (withdrawal ??= withdraw());
+    return object;
+  }};
+  const denied = await fetch(afterRead,database,startDoc);
+  assert.equal((await withdrawal).state,"revoked");
+  assert.equal(denied.status,409);
+  assert.deepEqual(await baseCounts(),before);
+
+  // Reset the synthetic storage snapshot to exercise the narrower boundary
+  // after the final admission read. The real production rollback is out of scope.
+  await bucket3.put(headKey,canonicalBytes(gen3));
+  const atWrite = {withSession:()=>({prepare:sql=>db.prepare(sql),batch:async statements=>{
+      assert.equal((await withdraw()).state,"revoked");
+      return db.batch(statements);
+    }})};
+  const noDelivery = await fetch(bucket3,atWrite,startDoc);
+  assert.equal(noDelivery.status,409);
+  assert.deepEqual(Object.keys(await noDelivery.json()),["error"]);
+  const [attempts,exposures] = await baseCounts();
+  assert.equal(attempts,before[0]+1);
+  assert(exposures>before[1]);
+  // The D1 commit can still win the race. Neither this response nor a later
+  // resume can serve that edition, and the previous score remains intact.
+  const lateAttempt = await db.prepare("SELECT id FROM attempts WHERE nonce=?").bind(startDoc.request).first();
+  await api("session",{id:lateAttempt.id},409);
+  // Independent expiry fault.
   await bucket3.put(headKey,canonicalBytes(expired));
   await api("start",{planId:last.planId,request:id()},409);
-  assert.equal((await api("history")).history[0].result.score,5);
-  assert.equal((await (await r.db()).prepare("SELECT count(*) n FROM attempts").first()).n,1);
+  assert.equal((await api("history")).history.find(row=>row.id===start.id).result.score,5);
+  assert.equal((await db.prepare("SELECT count(*) n FROM attempts").first()).n,2);
+
+  // Seed a signed synthetic history with 15 withdrawals to test the limit
+  // through the importer without replaying unrelated package copies.
+  const older = await Promise.all(Array.from({length:28},(_,i)=>fingerprint(["withdrawn-fixture",i])));
+  const almostFull = await seal({...gen3.statement,generation:31,withdrawn:[...older,...gen3.statement.withdrawn]});
+  await bucket3.put(headKey,canonicalBytes(almostFull));
+  const full = await seal({...lateWithdrawal.statement,generation:32,
+    previous:await fingerprint(almostFull),withdrawn:[...older,...lateWithdrawal.statement.withdrawn]});
+  assert.equal((await prepare({...candidate,receipt:full})).state,"revoked");
+  const other = await fixture(3);
+  const overflow = await seal({...other.receipt.statement,generation:33,
+    previous:await fingerprint(full),withdrawn:full.statement.withdrawn});
+  await assert.rejects(prepare({...other,receipt:overflow}),/isolated admission unavailable/);
+  assert.deepEqual(await (await bucket3.get(headKey)).json(),full);
 });
