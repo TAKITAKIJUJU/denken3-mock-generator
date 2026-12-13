@@ -28,6 +28,8 @@ ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 def _page(offline=None, *, public_online=False):
     script = (ASSET / "personal-practice.js").read_text()
+    if public_online:
+        script = (ASSET / "online-study.js").read_text() + "\n" + script
     inline_hash = b64encode(sha256(script.encode()).digest()).decode()
     # The JSON data block is inert. Only the application script is executable.
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "

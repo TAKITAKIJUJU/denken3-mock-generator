@@ -506,12 +506,29 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
 
   // Exhaust the strictly unseen feasible space before using unknown or seen entries.
   // The same budget applies to all tiers, so an unresolved tier is never described as impossible.
+  function tierFits(tier) {
+    const familiesBySlot = slotPools.map(list=>new Set(list.filter(cand=>policy!=="unseen" ||
+      noveltyTier(cand.meta,cand.source,exposure)<=tier).map(cand=>cand.meta.family)));
+    // A maximum matching over families alone is a cheap necessary condition:
+    // competing slots may all demand the same small group even if no slot is empty.
+    const used = new Map();
+    function match(i, seen) {
+      for (const family of familiesBySlot[i]) {
+        if (seen.has(family)) continue;
+        seen.add(family);
+        if (!used.has(family) || match(used.get(family),seen)) {
+          used.set(family,i);return true;
+        }
+      }
+      return false;
+    }
+    return familiesBySlot.every((_,i)=>match(i,new Set()));
+  }
   let found = false;
   for (const tier of policy==="unseen" ? [0,1,2] : [2]) {
     if (budgetExhausted) break;
     preferredTier = tier;
-    if (slotPools.every(list=>list.some(cand=>policy!=="unseen" ||
-          noveltyTier(cand.meta,cand.source,exposure)<=tier)) && search(0)) {found=true; break;}
+    if (tierFits(tier) && search(0)) {found=true; break;}
   }
   if (!found) {
     return budgetExhausted

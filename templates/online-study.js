@@ -1,0 +1,363 @@
+"use strict";
+// Included only in the CSP-hashed online shell. The Worker advertises these
+// routes only for an isolated, versioned catalog, never the legacy bank.
+const studyModes = new Map([
+  ["A","年度別過去問"], ["B","過去問ランダム"], ["C","年度別改変"],
+  ["D","オリジナル"], ["E","分野別演習"],
+]);
+const studySubjects = new Map([["theory","理論"], ["power","電力"], ["law","法規"]]);
+
+function studyFormat(item) {
+  if (!studyModes.has(item.mode)) return "旧履歴・形式不明";
+  const kind = item.mode === "E" ? "部分演習" : item.format === "variable_mock" ? "可変模試" : "固定模試";
+  return item.mode + " " + studyModes.get(item.mode) + " · " + kind;
+}
+
+function studyPanel(title, parent = app) {
+  const section = element("section", undefined, parent);
+  section.className = "panel study-panel";
+  element("h2", title, section);
+  return section;
+}
+
+function studyLink(parent, label, href) {
+  const anchor = element("a", label, parent);
+  anchor.className = "study-link";
+  anchor.href = href;
+  return anchor;
+}
+
+function studySelect(parent, label, options, initial) {
+  const wrap = element("label", label, parent);
+  const select = element("select", undefined, wrap);
+  select.setAttribute("aria-label", label);
+  for (const [value, text] of options) {
+    const option = element("option", text, select);
+    option.value = value;
+    option.selected = value === initial;
+  }
+  return select;
+}
+
+function studyNote(parent, text) {
+  element("p", text, parent).className = "secondary";
+}
+
+function renderStudy(data) {
+  const path = location.pathname;
+  main.classList.add("study");
+  for (const anchor of studyNav.querySelectorAll("a")) {
+    if (anchor.pathname === path) {
+      anchor.setAttribute("aria-current", "page");
+      const title = "電験三種 CBT · " + anchor.textContent;
+      document.querySelector(".site-head h1").textContent = title;
+      document.title = title;
+    } else anchor.removeAttribute("aria-current");
+  }
+  document.querySelector(".site-head .notice").textContent = "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
+  if (path === "/analysis") return studyAnalysis(data);
+  if (path === "/" || path === "/history") resumeRows(data.history);
+  if (path === "/mock" || path === "/") {
+    if (path === "/") {
+      const next = studyPanel("次の学習");
+      if (!data.hold && !courseList.length && !data.variableMocks.length && !data.topicDrills.length)
+        element("p", "現在、受験できる教材は登録されていません。", next);
+      else studyNote(next, "まとまった時間があれば模試、短時間なら分野を絞って演習できます。");
+      const links = element("div", undefined, next);
+      links.className = "actions";
+      studyLink(links, "模試を選ぶ", "/mock");
+      studyLink(links, "分野を選ぶ", "/practice");
+      if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
+    } else {
+      const guide = studyPanel("模試の選び方");
+      studyNote(guide, "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      const absent = [...studyModes].filter(([key]) => key !== "E" &&
+        !courseList.some(c => c.mode === key) && !data.variableMocks.some(c => c.mode === key));
+      if (absent.length) studyNote(guide, "提供なし：" + absent.map(([code,label]) => code + " " + label).join("、"));
+    }
+    if (!data.hold) fixedCourses();
+    if (path === "/mock") {
+      for (const pool of data.variableMocks) studyPool(pool);
+      if (!data.variableMocks.length && !data.hold)
+        element("p", "可変編成できる模試は未登録です。", app);
+    }
+  }
+  if (path === "/practice") {
+    const topic = new URLSearchParams(location.search).get("topic");
+    const target = data.topicDrills.find(p => p.topics.some(t => t.id === topic));
+    if (topic && !target && !data.hold)
+      showMessage("指定分野の演習は未登録です。別の分野を選んでください。");
+    if (!data.topicDrills.length && !data.hold)
+      element("p", "分野別演習の教材は未登録です。", app);
+    if (target) studyPool(target, topic);
+    for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
+    studyNote(app, "分野を自分で選ぶ演習です。弱点からの自動編成（F）は未実装です。");
+  }
+  if (path === "/history" || path === "/") {
+    historyPanel(data.history, data.before);
+    if (path === "/history") studyNote(app, "復習は採点済みの結果を開いて行います。複数の受験にまたがる誤答復習は未実装です。");
+  }
+}
+
+function studyPool(pool, initialTopic = "all") {
+  const drill = pool.mode === "E";
+  const title = studyFormat({...pool, format:drill ? "topic_drill" : "variable_mock"});
+  const section = studyPanel(title);
+  element("p", pool.label, section);
+  if (!drill) element("p", courseFacts(pool), section).className = "summary-line";
+  studyNote(section, "候補 " + pool.candidateCount + "大問 · 保留 " + pool.heldCount + "大問。重複や履歴などの条件で実際の出題数は変わります。");
+  if (!pool.candidateCount) {
+    element("p", pool.heldCount ? "承認保留（HOLD）のため開始できません。" : "候補が不足しています。", section);
+    return;
+  }
+  const fields = element("div", undefined, section);
+  fields.className = "study-fields";
+  studySelect(fields, "科目", [[pool.subject, studySubjects.get(pool.subject)]], pool.subject);
+  let topic, size;
+  if (drill) {
+    topic = studySelect(fields, "主分野", [["all","全分野"], ...pool.topics.map(t => [t.id,t.label+"（候補"+t.count+"）"])], initialTopic);
+    size = studySelect(fields, "希望大問数", Array.from({length:pool.maxQuestions}, (_,i) => [i+1, (i+1)+"大問"]), Math.min(4,pool.maxQuestions));
+  }
+  const policies = [["unseen","初見優先"],["random","ランダム（既見を含む）"]];
+  if (!drill) policies.push(["unseen_strict","初見のみ"]);
+  const policy = studySelect(fields, "出題方式", policies, "unseen");
+  studyNote(section, drill
+    ? "初見優先では既見や不明の問題で補いません。Bの小問はまとめて出題し、全欄を採点します。"
+    : "初見優先では不足時に既見や不明の問題も使います。初見のみにすると不足時は開始できません。");
+  studyNote(section, "初見はこのサイトで記録した問題・系列・原典の履歴に基づきます。サイト外の学習は含みません。");
+  const details = element("details", undefined, section);
+  element("summary", "編成番号を指定する場合", details);
+  const wrapper = element("div", undefined, details);
+  wrapper.className = "study-fields";
+  const seed = element("input", undefined, element("label","編成番号（任意）", wrapper));
+  seed.inputMode = "numeric";
+  seed.placeholder = "0〜4294967295";
+  studyNote(details, "履歴や教材が変わると、同じ番号でも異なる編成になります。");
+  const status = element("p", undefined, section);
+  status.setAttribute("role","status");
+  status.className = "message";
+  let request;
+  button(section, "編成を確認", async () => {
+    if (busy || modal) return;
+    const intent = {poolId:pool.poolId,policy:policy.value};
+    if (drill) Object.assign(intent,{topic:topic.value,size:Number(size.value)});
+    if (seed.value.trim()) {
+      if (!/^\d{1,10}$/.test(seed.value.trim()) || Number(seed.value) > 0xffffffff) {
+        status.textContent = "編成番号は 0〜4294967295 の半角整数で入力してください。";
+        details.open = true;
+        seed.focus();
+        return;
+      }
+      intent.seed = Number(seed.value);
+    }
+    // Reuse the request key on a failed transport, not after an explicit
+    // rejection or a user-initiated change of settings.
+    const key = JSON.stringify(intent);
+    if (request?.key !== key) request = {key,nonce:crypto.randomUUID()};
+    status.textContent = "編成条件を確認しています。まだ計時していません。";
+    busy = true;
+    const controls = section.querySelectorAll("select,input,button");
+    controls.forEach(control => control.disabled = true);
+    try {
+      const plan = await api("plans",{...intent,request:request.nonce});
+      if (!section.isConnected) return;
+      request = null;
+      if (plan.stage !== "ready" || !plan.planId) {
+        const reasons = new Map([
+          ["approval_insufficient","承認保留（HOLD）：利用できる候補が足りません。"],
+          ["supply_insufficient","供給不足：条件に合う問題が足りません。分野や出題方式を変更してください。"],
+          ["constraint_unsatisfiable","条件不成立：必要な構成を満たす組み合わせがありません。"],
+          ["search_exhausted","探索上限に達しました。編成番号を変えて再試行してください。"],
+        ]);
+        status.textContent = reasons.get(plan.reasonCode) || "編成できません。再試行してください。";
+        return;
+      }
+      status.textContent = "";
+      createDialog("編成を確認", "sheet", (inner, dialog) => {
+        element("h3",title,inner);
+        element("p", courseFacts(plan), inner).className = "summary-line";
+        if (plan.shortage) element("p", "希望" + plan.requestedCount + "大問より" + plan.shortage + "大問不足しています。", inner).className = "message";
+        if (plan.optional) element("p", "選択Bは1大問を選びます。", inner);
+        if (drill) element("p", "部分演習です。模試の基準点との比較には使いません。", inner);
+        const {unseen,unknown,seen} = plan.novelty;
+        studyNote(inner, "初見 " + unseen + " · 既見 " + seen + " · 不明 " + unknown + " 大問");
+        studyNote(inner, "編成番号 " + plan.seed + " · 隔離検証用");
+        element("p", "「開始する」を押すと計時を始めます。", inner);
+        button(inner, "開始する", () => {
+          if (!dialog.open) return;
+          dialog.close();
+          open({planId:plan.planId}, true);
+        }, true);
+      });
+    } catch {
+      status.textContent = "編成結果を取得できません。通信と教材の状態を確認し、同じ条件で再試行してください。";
+    } finally {
+      busy = false;
+      controls.forEach(control => control.disabled = false);
+    }
+  }, true);
+}
+
+const percent = value => Number.isInteger(value) ? (value / 10).toFixed(1) + "%" : "未計測";
+const score = row => row.score + " / " + row.maximum + "点";
+const localStamp = seconds => new Date(seconds * 1000).toLocaleString("ja-JP");
+const studySitting = code => {
+  if (!code) return "試験回なし";
+  const [,year,term] = code.split(":");
+  return year + "年度" + ({first:"上期",second:"下期",annual:""})[term];
+};
+
+function studyMetric(parent, title, m) {
+  const row = element("div", undefined, parent);
+  row.className = "study-metric";
+  element("h3", title, row);
+  element("p", m.gradedParts
+    ? "正答率 " + percent(m.accuracyPermille) + " · 得点率 " + percent(m.pointRatePermille)
+    : "採点データなし", row);
+  studyNote(row, m.attempts + "受験 · 採点" + m.gradedParts + "欄 · " +
+    m.earnedPoints + " / " + m.maxPoints + "点 · 失点" + m.lostPoints + "点");
+  studyNote(row, "解答" + m.answeredParts + "欄（正解" + m.correctParts + "・誤答" + m.wrongParts +
+    "）· 未回答" + m.unansweredParts + "欄 · 除外" + m.excludedParts + "欄 · 選択未確定の候補" + m.unselectedCandidateParts + "欄");
+}
+
+function studyTrend(parent, title, records) {
+  if (!records.length) return;
+  const details = element("details", undefined, parent);
+  details.open = true;
+  element("summary", title + "（" + records.length + "回）", details);
+  const last = records[0];
+  element("p", "直近 " + score(last) + " · " + percent(last.pointRatePermille), details).className = "summary-line";
+  // Separate scales for full and partial sessions. Accessible values are in
+  // the adjacent table; do not connect a single observation to an invented zero.
+  const recent = records.slice(0,12).reverse();
+  if (recent.length > 1) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.classList.add("trend");
+    svg.setAttribute("viewBox","0 0 240 110");
+    svg.setAttribute("aria-hidden","true");
+    details.append(svg);
+    function draw(tag, attrs) {
+      const node = document.createElementNS(svg.namespaceURI,tag);
+      for (const [name,value] of Object.entries(attrs)) node.setAttribute(name,value);
+      svg.append(node);
+    }
+    for (const y of [5,55,105]) draw("line",{x1:0,x2:240,y1:y,y2:y,stroke:"#bacbd8"});
+    const points = recent.map((r,i) => [5 + i * 230 / (recent.length-1), 105 - r.pointRatePermille / 10]);
+    draw("polyline",{points:points.join(" "),fill:"none",stroke:"#155598","stroke-width":2.5});
+    for (const [cx,cy] of points) draw("circle",{cx,cy,r:3,fill:"#155598"});
+    studyNote(details,"得点率 0〜100% · 左から古い順（直近" + recent.length + "回）。");
+  }
+  const table = element("table", undefined, details);
+  element("caption",title + " · 新しい順",table);
+  const header = element("tr", undefined, element("thead",undefined,table));
+  for (const label of ["採点・形式","得点・満点","得点率・目安"])
+    element("th",label,header).scope = "col";
+  const body = element("tbody", undefined, table);
+  for (const row of records) {
+    const line = element("tr", undefined, body);
+    element("th", localStamp(row.finished) + " " + studyFormat(row) + " " + studySitting(row.sitting),line).scope = "row";
+    element("td", score(row) + " · " + formatDuration(row.elapsedSeconds) +
+      (row.unselectedSlots ? " · 選択未確定" + row.unselectedSlots + "欄" : ""), line);
+    const reference = row.benchmarkEligible
+      ? row.referencePoints + "点" + (row.reachedReference ? "到達" : "未到達") : "比較対象外";
+    element("td", percent(row.pointRatePermille) + " · " + reference, line);
+  }
+}
+
+function studyFilters(parent, options, query, topicName) {
+  const fields = element("div",undefined,parent);
+  fields.className = "study-fields";
+  const controls = new Map();
+  function add(key, label, choices) {
+    controls.set(key, studySelect(fields, label, choices, query.get(key)));
+  }
+  add("subject","分析科目",[...studySubjects]);
+  add("days","期間",[["all","全期間"],["30","直近30日"],["90","直近90日"]]);
+  add("mode","形式",[["all","すべて"], ...[...studyModes].map(([id,name]) => [id,id+" "+name])]);
+  for (const [key,label,values] of [["sitting","試験回",options.sittings],["topic","主分野",options.topics],["secondary","副分野",options.secondary]]) {
+    const available = new Set(values);
+    if (query.get(key)) available.add(query.get(key));
+    add(key,label,[["","指定なし"], ...[...available].map(value=>[value,key==="sitting" ? studySitting(value) : topicName(value)])]);
+  }
+  controls.get("subject").addEventListener("change", () => {
+    for (const key of ["sitting","topic","secondary"]) controls.get(key).value = "";
+  });
+  button(parent,"絞り込む",() => {
+    const args = new URLSearchParams();
+    for (const [key,control] of controls) if (control.value) args.set(key,control.value);
+    location.assign("/analysis?" + args);
+  },true);
+}
+
+async function studyAnalysis(catalog) {
+  const query = new URLSearchParams(location.search);
+  const holder = element("div", undefined, app);
+  const status = element("p","採点記録を取得しています。",holder);
+  status.setAttribute("role","status");
+  let data;
+  try {
+    data = await api("analysis?" + query);
+  } catch {
+    if (!holder.isConnected) return;
+    status.textContent = "分析を取得できません。通信状態と絞り込み条件を確認してください。";
+    button(holder,"再試行",() => home());
+    studyLink(holder,"条件をクリア","/analysis");
+    return;
+  }
+  if (!holder.isConnected) return;
+  status.remove();
+  const {trend,topics,totals,formats,legacy,exposure,benchmark,weaknesses,options} = data;
+  const labels = new Map(catalog.topicDrills.filter(pool => pool.subject === data.subject)
+    .flatMap(pool => pool.topics.map(t => [t.id,t.label])));
+  const topicName = key => labels.get(key) || key;
+  const filters = studyPanel("集計条件",holder);
+  studyFilters(filters,options,query,topicName);
+  if (data.truncated)
+    element("p", "件数上限のため、この科目と旧履歴はそれぞれ直近" + data.limit + "件までの部分集計です。", filters).className = "message";
+  if (trend.length) {
+    const summary = studyPanel("得点推移",holder);
+    studyNote(summary, "採点済みの受験のみ。分野指定時も、該当する受験全体の得点と経過時間を示します。");
+    const reference = benchmark.eligible
+      ? "60%の目安に到達 " + benchmark.reached + " / " + benchmark.eligible + "回（" + (100 * benchmark.reached / benchmark.eligible).toFixed(1) + "%）"
+      : "目安との比較対象なし";
+    element("p", reference, summary);
+    studyNote(summary, "試験回と規則版のあるフル模試だけを比較します。公式の合否判定ではありません。");
+    element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 未計測",summary);
+    studyTrend(summary,"フル模試",trend.filter(r => r.mode !== "E"));
+    studyTrend(summary,"分野別演習",trend.filter(r => r.mode === "E"));
+    const metrics = studyPanel("採点欄の集計",holder);
+    studyNote(metrics, "正答率は採点欄数、得点率は対象配点が分母です。未回答は失点、除外・選択未確定の候補は集計外。選択未確定でも模試全体の満点は変わりません。");
+    studyMetric(metrics,"対象欄の合計（模試と演習を含む）",totals);
+    const names = new Map([["fixed","固定模試"],["variable_mock","可変模試"],["topic_drill","分野別演習"]]);
+    for (const item of formats || []) studyMetric(metrics,names.get(item.format),item);
+    const fields = studyPanel("主分野別",holder);
+    studyNote(fields,"各欄は主分野に一度だけ計上。副分野は絞り込み専用です。");
+    for (const row of topics) studyMetric(fields,topicName(row.topic),row);
+    const seen = studyPanel("初見と再受験",holder);
+    studyNote(seen,"サイト内での観測のみ。初見かどうか不明な欄は初見に含めません。");
+    studyMetric(seen,"初見",exposure.firstSeen);
+    studyMetric(seen,"既見・再受験",exposure.repeat);
+    studyMetric(seen,"不明",exposure.unknown);
+  } else element("p","この条件に該当する採点済みデータはありません。",holder);
+  const weak = studyPanel("弱点候補",holder);
+  weak.id = "weakness";
+  studyNote(weak, "選んだ科目の直近90日間を、他の絞り込み条件にかかわらず集計。主分野ごとに採点10欄以上かつ2受験以上で判定します。");
+  studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。自動編成（F）は未実装です。");
+  if (!data.weaknessComplete) element("p","件数上限を超えたため判定を保留しています。",weak);
+  else if (!weaknesses.length) element("p","判定に必要なデータが不足しています。",weak);
+  for (const row of weaknesses) {
+    const title = row.state === "weak" ? "弱点候補" : row.state === "ok" ? "候補外" : "データ不足";
+    studyMetric(weak,topicName(row.topic) + " · " + title,row);
+    if (row.state === "weak") {
+      if (labels.has(row.topic)) studyLink(weak,topicName(row.topic)+"を演習","/practice?topic="+encodeURIComponent(row.topic));
+      else studyNote(weak,"この主分野の演習は未登録です。");
+    }
+  }
+  if (legacy.length) {
+    const old = studyPanel("旧履歴（期間のみ適用）",holder);
+    studyNote(old,"開始日と得点のみ。科目・形式・初見区分・時間は未計測で、分析と目安の比較には含めません。");
+    for (const row of legacy) element("p",localStamp(row.started) + " · " + score(row),old);
+  }
+  if (location.hash === "#weakness") weak.scrollIntoView();
+}

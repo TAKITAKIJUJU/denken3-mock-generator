@@ -149,6 +149,48 @@ dialog[open] { display: flex; flex-direction: column }
   .cbt-head { padding-block: 2px }
   .cbt-footer { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)) }
 }
+{% if public_online %}
+#study-nav {
+  position: fixed; inset: auto 0 0; z-index: 2; display: grid; grid-template-columns: repeat(5, minmax(0,1fr));
+  padding: 4px max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  margin: auto; max-width: 62rem; border-top: 1px solid #b6c3d0; background: white;
+}
+#study-nav a {
+  display: grid; place-content: center; justify-items: center; gap: 2px; text-decoration: none;
+  min-height: 56px; color: var(--muted); font-size: .8rem; line-height: 1.3; overflow-wrap: anywhere;
+}
+#study-nav a[aria-current] { color: #0e4474; background: #e3f1ff; font-weight: 700; border-radius: 10px }
+#study-nav svg { stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; fill: none }
+main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom)) }
+.study .home-layout :is(button,a,input,select,summary) { scroll-margin-bottom: calc(6rem + env(safe-area-inset-bottom)) }
+.study .course-row { grid-template-columns: minmax(0,1fr) fit-content(40%); overflow-wrap: anywhere }
+.study .home-layout .panel { margin-bottom: .85rem }
+.study-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem),1fr)); gap: .6rem; margin: .6rem 0 }
+.study-fields label { display: grid; min-width: 0; font-size: .86rem; color: var(--muted); overflow-wrap: anywhere }
+.study-fields :is(select,input) { width: 100%; min-width: 0; color: var(--ink); font: 1rem/1.4 system-ui, sans-serif; padding-inline: 6px }
+.study-fields input, .dialog-inner > input {
+  min-height: 48px; border: 1px solid var(--line); border-radius: 7px; max-width: 100%; font-size: 1rem;
+}
+.study-link {
+  display: inline-flex; align-items: center; justify-content: center; padding: .35rem .75rem;
+  min-height: 48px; max-width: 100%; border: 1px solid #88adcb; border-radius: 8px;
+  color: #12477b; font-weight: 650; background: #eef7ff; text-decoration: none; overflow-wrap: anywhere;
+}
+.study select, .study .home-layout button { touch-action: manipulation }
+.study-panel > button.primary { width: 100%; margin-top: .3rem }
+.study-panel { overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+.study-panel details summary { min-height: 48px; line-height: 1.5; padding: .6rem 0; cursor: pointer; font-weight: 650 }
+.study-panel h3 { margin: .8rem 0 .3rem }
+.study-panel .summary-line { color: #113e63; font-weight: 700; font-size: 1.1rem }
+.study-panel .study-metric { padding: .6rem 0; border-top: 1px solid #ccd7e0 }
+.study-metric h3 { margin-top: 0 }
+.study-metric p:last-child { margin-bottom: 0 }
+.study-panel .trend { width: 100%; max-height: 8rem; display: block; margin-bottom: .4rem }
+.study-panel table { table-layout: fixed; font-size: .86rem; min-width: 0 }
+.study-panel th:first-child { white-space: normal }
+.study-panel caption { text-align: left; margin-bottom: .3rem }
+.study-panel :is(td,th) { padding: 5px }
+{% endif %}
 </style>
 <main>
 <header class="site-head">
@@ -159,6 +201,19 @@ dialog[open] { display: flex; flex-direction: column }
 <p id="message" class="message" role="status" aria-live="polite"></p>
 <div id="app"></div>
 </main>
+{% if public_online %}
+<nav id="study-nav" aria-label="学習ナビ" hidden>
+{% for path, title, art in [
+  ("/","ホーム","M3 10 12 3l9 7v11h-6v-7H9v7H3Z"),
+  ("/mock","模試","M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3"),
+  ("/practice","演習","M3 21l1-5L17 3l4 4L8 20ZM14 6l4 4"),
+  ("/analysis","分析","M3 3v18h18M7 16v-3m5 3V8m5 8V4"),
+  ("/history","履歴","M3 10a9 9 0 1 1 2 8M3 5v5h5m4-3v6l4 2")
+] %}
+<a href="{{ path }}"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ art }}"/></svg>{{ title }}</a>
+{% endfor %}
+</nav>
+{% endif %}
 {% if offline %}<script type="application/json" id="offline">{{ offline | tojson }}</script>{% endif %}
 <script>{{ script }}</script>
 </html>

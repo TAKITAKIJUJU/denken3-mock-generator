@@ -111,7 +111,10 @@ def test_blind_pack_svg_and_tables_render_on_small_screens(packs):
                 if (!t.textContent.trim() || b.x < -1 || b.y < -1 ||
                     (box.width && (b.x+b.width > box.width+1 || b.y+b.height > box.height+1)))
                     return [String(i) + ': invalid label'];
-                const center = new DOMPoint(b.x + b.width/2, b.y + b.height/2);
+                // Older Chromium expects an SVGPoint; newer engines also
+                    // accept it. Keep the identical point and stroke assertion.
+                    const center = s.createSVGPoint();
+                    center.x = b.x + b.width/2; center.y = b.y + b.height/2;
                 if (Array.from(s.querySelectorAll('polyline')).some(wire => wire.isPointInStroke(center)))
                     return [String(i) + ': label center on conductor'];
                 if (Array.from(s.querySelectorAll('text')).some(other => {

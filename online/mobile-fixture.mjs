@@ -4,7 +4,8 @@ import {join} from "node:path";
 import {runtime} from "./test-runtime.mjs";
 
 const path = process.argv[2];
-const r = await runtime(await readFile(join(path,"index.html"),"utf8"),await readFile(join(path,"csp.txt"),"utf8"),process.argv[3]==="phase1");
+const r = await runtime(await readFile(join(path,"index.html"),"utf8"),await readFile(join(path,"csp.txt"),"utf8"),["phase1","phase2"].includes(process.argv[3]));
+if (process.argv[3]==="phase2") await r.replace(await r.phase2());
 if (process.argv[3]==="empty") await r.clearCatalog();
 const server = createServer(async (req,res) => {
   try {

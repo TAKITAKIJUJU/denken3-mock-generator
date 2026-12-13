@@ -78,6 +78,9 @@ test("Phase 2 cross-sitting B keeps source locations; E keeps sibling parts, hon
   const snap=JSON.parse((await query("SELECT snapshot FROM attempts WHERE id=?",ex.id)).snapshot);
   assert.equal(snap.subject,"theory"); assert.equal(snap.mode,"E");
   assert.equal(snap.sitting,null); assert.equal(snap.maximum,e.maximum);
+  const fallback=await req("plans",intent("pool-D"));
+  assert.equal(fallback.stage,"ready");
+  assert(fallback.novelty.seen > 0);
   const after=await req("plans",intent("pool-E",{topic:"ac",size:8,policy:"unseen"}));
   assert.equal(after.stage,"ready"); assert.equal(after.shortage,5);
   const again=await req("plans",intent("pool-E",{topic:"ac",size:8,policy:"random"}));

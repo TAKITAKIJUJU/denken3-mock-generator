@@ -25,6 +25,8 @@ let pending = Promise.resolve();
 let saveError = false;
 let saving = false;
 let startRequest = null;
+let study = false;
+const studyNav = document.querySelector("#study-nav");
 
 function element(tag, text, parent) {
   const node = document.createElement(tag);
@@ -110,6 +112,7 @@ function setRoute(id, replace = false) {
 }
 
 function showScreen(isExam) {
+  if (studyNav) studyNav.hidden = isExam || !study;
   main.classList.toggle("is-cbt", isExam);
   app.classList.toggle("home-layout", !isExam);
 }
@@ -223,7 +226,7 @@ function courseMeta(course) {
 }
 
 function courseMode(label, versioned = false) {
-  if (versioned) return "隔離検証用模試";
+  if (versioned) return "隔離検証用教材";
   if (label.includes("基礎練習")) return "基礎練習";
   if (label.includes("固定模試")) return "固定模試";
   if (label.includes("シャッフル")) return "シャッフル演習";
@@ -305,8 +308,10 @@ function historyRows(parent, rows, title) {
     element("h3", item.label, description);
     const date = new Date(item.started * 1000).toLocaleString();
     const status = item.result ? item.result.score + " / " + item.result.maximum + "点" : "中断中・時間は進みます";
+    if (study) element("p", studyFormat(item) + (!item.result && item.maximum ? " · " + item.maximum + "点満点" : ""), description).className = "secondary";
     element("p", date + " · " + status, description).className = "course-facts";
-    if (item.available === false) element("span", "旧版の得点記録", line);
+    if (study && item.result) element("p", item.available === false ? "復習不可（配信停止）" : "復習可", description).className = "secondary";
+    if (item.available === false) element("span", item.result ? "旧版の得点記録" : "再開不可", line);
     else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false), !item.result);
   }
 }
@@ -323,6 +328,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   app.replaceChildren();
   window.scrollTo(0, 0);
   try {
+    let loaded;
     let history;
     let subjects;
     let before;
@@ -336,73 +342,93 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       });
       subjects = offline.assembly?.subjects;
     } else {
-      const loaded = await api("courses");
+      loaded = await api("courses");
+      study = Boolean(studyNav && loaded.study);
+      showScreen(false);
       courseList = loaded.courses;
       history = loaded.history;
       subjects = loaded.assembly;
       before = loaded.before;
     }
-    const interrupted = history.filter(s => !s.result && s.available !== false);
-    if (interrupted.length) historyRows(app, interrupted, "受験を再開");
-    const listing = element("section", undefined, app);
-    listing.className = "home-section panel";
-    element("h2", "受験コース", listing);
-    if (!courseList.length) {
-      element("p", "現在、受験できる教材は登録されていません。", listing);
+    if (study) {
+      await renderStudy(loaded);
+    } else {
+      resumeRows(history);
+      fixedCourses();
+      if (subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
+      historyPanel(history, before);
     }
-    const tabs = element("div", undefined, listing);
-    tabs.className = "actions filter-row";
-    tabs.setAttribute("aria-label", "科目");
-    const list = element("ul", undefined, listing);
-    list.className = "course-list";
-    tabs.hidden = list.hidden = !courseList.length;
-    const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
-    subjectTab = subjectsInList.includes(subjectTab) ? subjectTab : subjectsInList[0];
-    const subjectButtons = new Map();
-    function showCourses() {
-      for (const [label, control] of subjectButtons) control.setAttribute("aria-pressed", subjectTab === label);
-      list.replaceChildren();
-      courseList.forEach((course, index) => {
-        const subject = course.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認";
-        if (subject !== subjectTab) return;
-        const li = element("li", undefined, list);
-        li.className = "course-row";
-        const description = element("div", undefined, li);
-        element("h3", course.label, description);
-        element("p", courseMode(course.label, course.versioned) + " · " + courseFacts(course), description).className = "course-facts";
-        if (course.note) element("p", course.note, description).className = "secondary";
-        button(li, "開始", () => startConfirmation(index), true).setAttribute("aria-label", course.label + " 開始");
-      });
-    }
-    for (const label of subjectsInList) {
-      const control = button(tabs, label, () => {subjectTab = label; showCourses();});
-      subjectButtons.set(label, control);
-    }
-    showCourses();
-    if (subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
-    historyRows(app, history.filter(s => s.result || s.available === false), "受験履歴");
-    if (before) {
-      const more = button(app, "以前の履歴を表示", async () => {
-        more.disabled = true;
-        try {
-          const page = await api("history?before=" + encodeURIComponent(before));
-          if (!more.isConnected) return;
-          historyRows(app, page.history, "以前の受験履歴");
-          before = page.before;
-          if (before) app.append(more);
-          else more.remove();
-        } catch {
-          showMessage("以前の履歴を読み込めません。");
-        } finally {
-          more.disabled = false;
-        }
-      });
-    }
-    if (!offline && before !== undefined) historyRecovery();
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
   } catch {
-    showMessage("受験一覧を取得できません。受験入口を開き直してください。");
+    showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
+    if (!offline) button(app, "一覧を再取得", () => home());
   }
+}
+
+function resumeRows(history) {
+  const interrupted = history.filter(s => !s.result && s.available !== false);
+  if (interrupted.length) historyRows(app, interrupted, "受験を再開");
+}
+
+function fixedCourses() {
+  const listing = element("section", undefined, app);
+  listing.className = "home-section panel";
+  element("h2", study ? "固定模試" : "受験コース", listing);
+  if (!courseList.length) {
+    element("p", study ? "現在、開始できる固定模試はありません。" : "現在、受験できる教材は登録されていません。", listing);
+  }
+  const tabs = element("div", undefined, listing);
+  tabs.className = "actions filter-row";
+  tabs.setAttribute("aria-label", "科目");
+  const list = element("ul", undefined, listing);
+  list.className = "course-list";
+  tabs.hidden = list.hidden = !courseList.length;
+  const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
+  subjectTab = subjectsInList.includes(subjectTab) ? subjectTab : subjectsInList[0];
+  const subjectButtons = new Map();
+  function showCourses() {
+    for (const [label, control] of subjectButtons) control.setAttribute("aria-pressed", subjectTab === label);
+    list.replaceChildren();
+    courseList.forEach((course, index) => {
+      const subject = course.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認";
+      if (subject !== subjectTab) return;
+      const li = element("li", undefined, list);
+      li.className = "course-row";
+      const description = element("div", undefined, li);
+      element("h3", course.label, description);
+      element("p", (study ? studyFormat(course) : courseMode(course.label, course.versioned)) + " · " + courseFacts(course), description).className = "course-facts";
+      if (course.note) element("p", course.note, description).className = "secondary";
+      if (study && course.available === false) element("span", "保留・開始不可", li);
+      else button(li, "開始", () => startConfirmation(index), true).setAttribute("aria-label", course.label + " 開始");
+    });
+  }
+  for (const label of subjectsInList) {
+    const control = button(tabs, label, () => {subjectTab = label; showCourses();});
+    subjectButtons.set(label, control);
+  }
+  showCourses();
+}
+
+function historyPanel(history, before) {
+  historyRows(app, history.filter(s => s.result || s.available === false), "受験履歴");
+  if (before) {
+    const more = button(app, "以前の履歴を表示", async () => {
+      more.disabled = true;
+      try {
+        const page = await api("history?before=" + encodeURIComponent(before));
+        if (!more.isConnected) return;
+        historyRows(app, page.history, "以前の受験履歴");
+        before = page.before;
+        if (before) app.append(more);
+        else more.remove();
+      } catch {
+        showMessage("以前の履歴を読み込めません。");
+      } finally {
+        more.disabled = false;
+      }
+    });
+  }
+  if (!offline && before !== undefined) historyRecovery();
 }
 
 function historyRecovery() {
@@ -548,7 +574,14 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
     renderFrame(state.result ? "result" : "exam");
   } catch {
     if (restoreRoute) await home();
-    showMessage("受験を開始または再開できませんでした。");
+    showMessage("受験を開始または再開できませんでした。通信状態と教材の利用可否を確認してください。");
+    if (study && start && value?.planId) {
+      // A lost response must replay the same plan and nonce, never start a second attempt.
+      createDialog("受験状態を確認", "sheet", (inner, dialog) => {
+        element("p", "開始済みの場合は時間が進んでいます。再送で同じ受験を開きます。", inner);
+        button(inner, "開始を再送", () => {dialog.close(); open(value, true);}, true);
+      });
+    }
   } finally {
     busy = false;
     if (current && !current.result) updateCountdown();
@@ -593,6 +626,8 @@ function queueSave({finalizing = false} = {}) {
       payload.write_version = s.write_version;
       const saved = await api("save", payload);
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
+      if (saveError && (message.textContent.startsWith("回答の保存に失敗") ||
+          message.textContent.startsWith("未保存の回答"))) showMessage();
       saveError = false;
     } catch {
       saveError = true;
@@ -695,7 +730,7 @@ async function finish(expired) {
   }
 }
 
-async function leave(fromBack = false) {
+async function leave(fromBack = false, destination = null) {
   if (busy) {
     if (fromBack && current) setRoute(current.id);
     return;
@@ -707,6 +742,9 @@ async function leave(fromBack = false) {
       if (fromBack && current) setRoute(current.id);
       showMessage("未保存の回答があります。ページを離れる前に保存を再試行してください。");
       return;
+    }
+    if (study && !fromBack && (destination || location.pathname !== "/")) {
+      window.history.replaceState({practiceHome:true}, "", destination || "/history");
     }
     await home({syncRoute:!fromBack});
   } finally {
@@ -1131,6 +1169,7 @@ function renderResult() {
     button(actions, current.selected ? "別の選択Bで再受験へ" : "選択Bを選んで再受験へ",
       () => startConfirmation(index, {question:alternate.number}));
   }
+  if (study) button(actions,"成績分析へ",() => leave(false, "/analysis"));
   button(actions,"受験一覧・履歴へ",() => leave());
 }
 
@@ -1224,6 +1263,7 @@ window.addEventListener("popstate", event => {
       else setRoute(current.id);
     } else leave(true);
   } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true});
+  else if (study) home({syncRoute:false});
 });
 document.addEventListener("visibilitychange", () => {if (!document.hidden) updateCountdown();});
 if (offline) loadLocal();
@@ -1232,7 +1272,10 @@ if (resumeRoute) {
   if (offline) {
     courseList = offline.courses.map(courseMeta);
     open(resumeRoute,false,{restoreRoute:true});
-  } else api("courses").then(data => {courseList = data.courses;}).catch(() => {})
+  } else api("courses").then(data => {
+    courseList = data.courses;
+    study = Boolean(studyNav && data.study);
+  }).catch(() => {})
     .then(() => open(resumeRoute,false,{restoreRoute:true}));
 } else {
   home({keepMessage:true});
