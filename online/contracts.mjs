@@ -9,10 +9,28 @@ const hex128 = value => typeof value === "string" && /^[0-9a-f]{128}$/.test(valu
 const date = d => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) &&
   Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 
+// Python sort_keys uses Unicode scalar values. JS default sort compares UTF-16
+// units and JSON.stringify reorders integer-like keys even after a sort.
+function compareKeys(a,b) {
+  const left = Array.from(a), right = Array.from(b);
+  for (let i=0;i<Math.min(left.length,right.length);i++) {
+    const delta = left[i].codePointAt(0)-right[i].codePointAt(0);
+    if (delta) return delta;
+  }
+  return left.length-right.length;
+}
+
+function canonical(v) {
+  if (Array.isArray(v)) return "["+v.map(canonical).join(",")+"]";
+  if (v && typeof v === "object")
+    return "{"+Object.keys(v).sort(compareKeys).map(k=>canonical(k)+":"+canonical(v[k])).join(",")+"}";
+  assert(v===null || typeof v==="boolean" || Number.isSafeInteger(v) ||
+    (typeof v==="string" && !/[\uD800-\uDFFF]/u.test(v)),"non-portable JSON");
+  return JSON.stringify(v);
+}
+
 export function canonicalBytes(value) {
-  return new TextEncoder().encode(JSON.stringify(value, (_,v) =>
-    v && typeof v === "object" && !Array.isArray(v) ?
-      Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v));
+  return new TextEncoder().encode(canonical(value));
 }
 
 export async function fingerprint(value) {
@@ -55,7 +73,8 @@ export async function verifyReleaseSignature(catalog,trustPem) {
         !Array.isArray(catalog.retained) || !Array.isArray(catalog.enemies) ||
         !catalog.members || typeof catalog.members !== "object" || Array.isArray(catalog.members))
       return false;
-    if (Object.hasOwn(catalog,"publicKey") || Object.hasOwn(catalog,"trust"))
+    if (!same(Object.keys(catalog).sort(),["courses","drills","enemies","members","release","retained","schema"]) ||
+        !same(catalog.drills,{}))
       return false;
     const rel = catalog.release;
     if (!rel || typeof rel !== "object" || Array.isArray(rel) ||
@@ -86,6 +105,11 @@ export async function authorizeCatalog(catalog,trustPem) {
 export function summary(course) {
   const {rules,keys,choices} = course;
   const {profile:p,slots,year,term,sitting} = rules;
+  assert(Array.isArray(slots) && Array.isArray(keys) && Array.isArray(choices) &&
+    [p.a,p.required_b,p.optional_b].every(Array.isArray) && p.minutes<=100 && p.maximum<=100 &&
+    year>=1900 && year<=2200 && date(p.session) &&
+    Number(p.session.slice(0,4))-Number(p.session.slice(5,7)<4)===year &&
+    (!p.id?.endsWith("-upper") || term==="first") && (!p.id?.endsWith("-lower") || term==="second"),"rules");
   assert(["theory","power","law"].includes(p.subject) && positive(year) &&
     ["first","second","annual"].includes(term) && sitting === [p.subject,year,term].join(":") &&
     text(p.id) && positive(p.revision) && date(p.session) && text(p.paper_url) && text(p.answers_url) &&
@@ -127,8 +151,8 @@ export function provenance(meta,rules,slot,mode,auth) {
     assert(Object.keys(origin).length === 1,"original");
     return null;
   }
-  const validStatus = auth?.mode === "signed" ? ["approved-match","official-match"].includes(origin.status)
-    : origin.status === "synthetic-match";
+  // Signed A/C require an official catalog join. Status strings alone cannot attest one.
+  const validStatus = auth?.mode !== "signed" && origin.status === "synthetic-match";
   assert(origin.sitting === rules.sitting && origin.position === slot.section+slot.number &&
     validStatus && text(origin.item),"source");
   if (kind === "modified")
@@ -164,7 +188,7 @@ function allowedSynthetic(m,key) {
 function allowedSigned(m,key) {
   const audit = m?.audit;
   if (m?.state !== "approved" || !audit || typeof audit !== "object" || Array.isArray(audit) ||
-      !text(audit.checkerVersion) || !audit.candidateRef || !text(audit.candidateRef.id) ||
+      audit.checkerVersion !== "3" || !audit.candidateRef || !text(audit.candidateRef.id) ||
       !positive(audit.candidateRef.revision) || !hex64(audit.candidateSha256) ||
       !hex64(audit.dependencySha256) || !hex64(audit.auditInputHash) ||
       !audit.localHashes || !components.every(c => hex64(audit.localHashes[c])))
@@ -174,9 +198,11 @@ function allowedSigned(m,key) {
       const r = m[gate]?.[component];
       if (!r || r.decision !== "approved" || r.gate !== gate || r.component !== component ||
           r.target !== key || r.version !== m.versions?.[component] ||
-          r.sourceHash !== audit.localHashes[component] || !text(r.evidence))
+          r.sourceHash !== audit.localHashes[component] || !text(r.evidence) ||
+          r.evidence.trim().toLowerCase()==="publication rights unconfirmed")
         return false;
-      return gate !== "specialist" || hex64(r.reviewSha256);
+      return gate !== "specialist" || (hex64(r.reviewSha256) &&
+        r.reviewSha256===m.specialist.body.reviewSha256 && r.reviewSha256!=="0".repeat(64));
     }));
 }
 
@@ -190,7 +216,8 @@ function allowed(m,key,auth) {
 export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
   const resolved = effectiveAuth(catalog,auth);
-  return catalog.schema === 2 && resolved.ok && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
+  return catalog.schema === 2 && resolved.ok && resolved.mode===plan.authorization &&
+    !catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k))) && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
     plan.keys.every((k,i)=>{
       const m = catalog.members[k];
       return allowed(m,k,resolved) && same(m.versions,plan.entries[i].versions) &&
@@ -232,6 +259,6 @@ export async function prepare(catalog,course,hash,load,auth) {
   for (const field of ["id","family"])
     assert(new Set(entries.map(e=>e[field])).size===entries.length,"duplicate");
   assert(!catalog.enemies.some(pair=>pair.every(k=>course.keys.includes(k))),"enemy");
-  return {edition:course,catalog:hash,entries,objects:entries.map(e=>e.binding.object),
+  return {authorization:resolved.mode,edition:course,catalog:hash,entries,objects:entries.map(e=>e.binding.object),
     keys:course.keys,choices:course.choices,label:course.label,note:course.note,...facts};
 }

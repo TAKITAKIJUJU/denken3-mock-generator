@@ -75,3 +75,19 @@ def test_competing_candidates_unmatched_and_missing_law_years_are_not_inferred()
     missing_year = law_sitting.model_copy(update={"year": 2012}).ledger(db)
     assert all(slot["status"] == "missing" for slot in missing_year["coverage"])
 
+
+
+def test_wrong_sitting_or_partial_occurrence_cannot_match():
+    db = sqlite3.connect(":memory:")
+    db.executescript(DDL)
+    db.executescript("""
+        INSERT INTO documents VALUES('doc','theory','topic','test','{}','input',1);
+        INSERT INTO items VALUES('q','doc','1',1,1);
+        INSERT INTO versions VALUES('q',1,'hash','{}',0,0);
+        INSERT INTO reviews VALUES('q',1,'official','hash','test','synthetic');
+        INSERT INTO occurrences VALUES('q',1,1,'test',2025,'first',15,'{"category":"B","part":"a"}');
+        INSERT INTO targets VALUES('q',1,'a','{}'),('q',1,'b','{}');
+    """)
+    assert Sitting(year=2025, term="first", profile=THEORY).ledger(db)["coverage"][14]["status"] == "unverified"
+    db.execute("""UPDATE occurrences SET session='second',data='{"category":"B"}'""")
+    assert Sitting(year=2025, term="second", profile=THEORY).ledger(db)["coverage"][14]["status"] == "unverified"

@@ -3,6 +3,8 @@
 from datetime import date
 from hashlib import sha256
 import json
+import os
+import signal
 from pathlib import Path
 import shutil
 import subprocess
@@ -172,15 +174,23 @@ def _run_node(script, payload):
         handle.write(textwrap.dedent(script))
         entry = Path(handle.name)
     try:
-        res = subprocess.run(
+        proc = subprocess.Popen(
             ["node", str(entry)],
-            input=json.dumps(payload),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True,
-            capture_output=True,
+            start_new_session=True,
             cwd=ROOT / "online",
-            check=False,
-            timeout=240,
         )
+        try:
+            stdout, stderr = proc.communicate(json.dumps(payload), timeout=240)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise
+        res = subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
     finally:
         entry.unlink(missing_ok=True)
     assert res.returncode == 0, f"node failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
@@ -191,7 +201,8 @@ def test_python_and_node_canonical_bytes_match():
     payload = {
         "schema": 2,
         "z": [1, 2, {"b": "日本語テスト", "a": True, "n": None}],
-        "a": {"inner": 0, "empty": []},
+        "a": {"inner": 0, "empty": [], "10": -1, "2": 9007199254740991,
+              "𐀀": "e\u0301", "Ａ": "改行\n\x00\t\\\""},
     }
     py_bytes = canonical(payload)
     py_hash = digest(payload)
@@ -224,6 +235,26 @@ def test_signed_schema2_release_end_to_end_and_refusals(tmp_path, monkeypatch):
     rights = _full_rights(order)
     rules_dict = RULES_V4.model_dump()
 
+    # A clearance must address a specific preview, never the next revision by default.
+    _, preview, _, _ = build_signed_catalog(
+        registry, sitting, items_with_refs, rules_dict, {}, label="preview", note="", require_all_approved=False)
+    for name, key in zip(order, preview["courses"][0]["keys"], strict=True):
+        m = preview["members"][key]
+        assert m["state"] == "HOLD"
+        for component, record in rights[name].items():
+            record.update(target=key, version=m["versions"][component], sourceHash=m["audit"]["localHashes"][component])
+    from copy import deepcopy
+    for invalid in ({"evidence": None}, {"evidence": "  "}, {"evidence": "publication rights unconfirmed"},
+                    {"target": "a"*64}, {"version": "b"*64}, {"sourceHash": "c"*64}):
+        broken = deepcopy(rights)
+        broken[order[0]]["body"].update(invalid)
+        with pytest.raises(ValueError, match="HOLD"):
+            build_signed_catalog(registry, sitting, items_with_refs, rules_dict, broken, label="test", note="")
+    with pytest.raises(ValueError, match="routes"):
+        build_signed_catalog(registry, sitting, items_with_refs[::-1], rules_dict, rights, label="test", note="")
+    with pytest.raises(ValueError, match="extra members"):
+        build_signed_catalog(registry, sitting, items_with_refs, rules_dict, rights, label="test", note="",
+                             extra_members=preview["members"])
     # 1. Missing or wrong DENKEN3_RELEASE_TRUST must refuse signing verification.
     _, unsigned_cat, statement, _ = build_signed_catalog(
         registry, sitting, items_with_refs, rules_dict, rights,
@@ -244,7 +275,7 @@ def test_signed_schema2_release_end_to_end_and_refusals(tmp_path, monkeypatch):
         )
 
     # 2. Missing publication rights on any single component must fail closed.
-    bad_rights = _full_rights(order)
+    bad_rights = deepcopy(rights)
     bad_rights[order[0]]["explanation"] = {"decision": "unknown", "evidence": "unconfirmed"}
     with pytest.raises(ValueError, match="HOLD"):
         build_signed_catalog(

@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {paper} from "./phase1-fixture.mjs";
@@ -156,6 +156,19 @@ test("production boundary blocks Schema 2 outside ISOLATED mode and deploy rejec
     env:{PATH:process.env.PATH},
     stdio:"pipe",
   }),/Missing deployment prerequisites/);
+  const dir = await mkdtemp(join(tmpdir(),"reject-schema2-"));
+  t.after(()=>rm(dir,{recursive:true}));
+  const key = await put(dir,r.bank);
+  await writeFile(join(dir,"catalog.sha256"),key);
+  await writeFile(join(dir,"index.html"),"test");
+  await writeFile(join(dir,"csp.txt"),"connect-src 'self'");
+  // Never contact Cloudflare, even if the preflight ordering regresses.
+  const block = "data:text/javascript,"+encodeURIComponent('globalThis.fetch=()=>{throw Error("network disabled")}');
+  assert.throws(()=>execFileSync(process.execPath,["--import",block,"deploy.mjs","promote",dir],{
+    cwd:new URL("./",import.meta.url),stdio:"pipe",
+    env:{PATH:process.env.PATH,CF_ACCOUNT_ID:"0".repeat(32),CF_DEPLOY_TOKEN:"dummy",
+      CBT_FREE_CONFIRMED:"true",CBT_LIVE_SMOKE_VERIFIED:"true",CBT_PUBLIC_CATALOG_SHA256:key},
+  }),/Isolated editions cannot be deployed/);
   const deploySource = await readFile(new URL("./deploy.mjs",import.meta.url),"utf8");
   assert(deploySource.includes("if (manifest.schema !== 1) throw new Error"));
 });
@@ -219,6 +232,12 @@ test("Ed25519 signed Schema 2 release enforces independent signature, trust key,
   assert(!permitted(signed,plan));
   await assert.rejects(prepare(signed,signed.courses[0],"signed-hash",load),/HOLD/);
 
+  const drills = structuredClone(signed);
+  drills.drills.theory = {label:"unsigned",keys:[]};
+  assert.equal(await verifyReleaseSignature(drills,pem),false);
+  assert(!permitted(synth,plan));
+  for (const value of [0.25,2**53,NaN,"\ud800"]) assert.throws(()=>canonicalBytes(value));
+
   const forged = structuredClone(signed);
   forged.release.signature = ("0"===forged.release.signature[0]?"1":"0")+forged.release.signature.slice(1);
   assert.equal(await verifyReleaseSignature(forged,pem),false);
@@ -243,6 +262,9 @@ test("Ed25519 signed Schema 2 release enforces independent signature, trust key,
     c=>{c.members[firstKey].rights.body.sourceHash="b".repeat(64);},
     c=>{delete c.members[firstKey].specialist.scoring.reviewSha256;},
     c=>{c.members[firstKey].rights.figures.decision="unknown";},
+    c=>{c.members[firstKey].rights.body.evidence="publication rights unconfirmed";},
+    c=>{c.members[firstKey].specialist.scoring.reviewSha256="1".repeat(64);},
+    c=>{c.members[firstKey].audit.checkerVersion="2";},
   ]) {
     const mutated = structuredClone(signed);
     delete mutated.release;

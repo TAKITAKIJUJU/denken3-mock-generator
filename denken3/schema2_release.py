@@ -14,6 +14,9 @@ Deferred to Phase 2+:
 """
 
 from datetime import date
+import re
+
+from .knowledge.models import ProblemReview
 from pathlib import Path
 
 from .audit import audit_key
@@ -34,8 +37,24 @@ _LOCAL_HASH_KEY = {
 RELEASE_PURPOSE = "denken3-schema2-release-v1"
 
 
+def _portable(value):
+    """Restrict signed input to the integer-only interoperable JSON domain."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise ValueError("non-string key")
+            _portable(child)
+    elif isinstance(value, list):
+        for child in value:
+            _portable(child)
+    elif value is not None and not isinstance(value, (str, bool)):
+        if type(value) is not int or abs(value) > 2**53 - 1:
+            raise ValueError("expected safe integer")
+
+
 def release_statement(catalog):
     """Canonical Schema 2 statement signed independently under DENKEN3_RELEASE_TRUST."""
+    _portable(catalog)
     return {
         "courses": catalog["courses"],
         "enemies": catalog["enemies"],
@@ -115,7 +134,7 @@ def _specialist_status(registry, db, item, item_rules, ref, sitting_rules):
     except ValueError as exc:
         return fail("stale", str(exc)), entry
 
-    has_legal_ctx = candidate.legal_context is not None
+    has_legal_ctx = getattr(candidate, "legal_context", None) is not None
     base_audit["candidateSha256"] = row["sha256"]
     if row["kind"] != "problem":
         return fail("hold", "reference is not a problem candidate", has_legal_ctx), entry
@@ -137,6 +156,8 @@ def _specialist_status(registry, db, item, item_rules, ref, sitting_rules):
 
     profile = sitting_rules["profile"]
     legal_required = item.kind == "law" or has_legal_ctx or profile["subject"] == "law"
+    if item.kind == "law" and not has_legal_ctx:
+        return fail("hold", "missing approved legal context"), entry
     if legal_required:
         ref_day = profile.get("legal_reference_day")
         if not ref_day or ref_day > profile["session"]:
@@ -162,14 +183,18 @@ def _specialist_status(registry, db, item, item_rules, ref, sitting_rules):
     if review_row is None:
         return fail("hold", "missing independent approval event", has_legal_ctx), entry
 
-    import json
-    review_payload = json.loads(review_row["payload"])
-    review_sha = digest(review_payload)
+    try:
+        review = ProblemReview.model_validate_json(review_row["payload"])
+        if (review.decision != "pass" or review.subject_sha256 != row["sha256"]
+                or candidate.author.strip().casefold() == review.reviewer.casefold()):
+            raise ValueError("mismatched approval")
+        registry._check_problem_review(db, ref, candidate, review)
+    except ValueError:
+        return fail("hold", "invalid independent review", has_legal_ctx), entry
+    review_sha = digest(review.model_dump(mode="json"))
     evidences = {
-        "body": review_payload.get("evidence") or "specialist review",
-        "figures": review_payload.get("evidence") or "specialist review",
-        "explanation": review_payload.get("explanation_evidence") or "specialist explanation review",
-        "scoring": review_payload.get("scoring_evidence") or "specialist scoring review",
+        "body": review.evidence, "figures": review.evidence,
+        "explanation": review.explanation_evidence, "scoring": review.scoring_evidence,
     }
     return ("approved", base_audit, review_sha, evidences, candidate.legal_context is not None), entry
 
@@ -211,7 +236,14 @@ def build_member(registry, db, item, item_rules, ref, slot, sitting_rules, right
     for comp in COMPONENTS:
         r_entry = (rights_spec or {}).get(comp) or {}
         r_dec = r_entry.get("decision") or "unknown"
-        r_ev = r_entry.get("evidence") or "publication rights unconfirmed"
+        r_ev = r_entry.get("evidence")
+        if (not isinstance(r_ev, str) or not r_ev.strip()
+                or r_ev.strip().casefold() == "publication rights unconfirmed"
+                or r_entry.get("target") != member_key or r_entry.get("version") != comp_versions[comp]
+                or r_entry.get("sourceHash") != audit["localHashes"][comp]):
+            if r_dec == "approved":
+                r_dec = "unknown"
+            r_ev = ""
         rights[comp] = {
             "component": comp,
             "gate": "rights",
@@ -264,11 +296,31 @@ def build_signed_catalog(registry: object, sitting: Sitting, items_with_refs, it
     if len(items_with_refs) != len(slots):
         raise ValueError("items_with_refs count must match Sitting slots")
 
-    members = dict(extra_members or {})
+    profile = sitting.profile
+    if profile.subject == "law" and not profile.legal_reference_day:
+        raise ValueError("HOLD: missing legal_reference_day")
+    if profile.rules_state == "provisional" or not sitting.matches_profile():
+        raise ValueError("HOLD: unconfirmed or mismatched sitting")
+    # The current Registry bridge verifies authored items only. Source evidence
+    # needs an independent catalog join before signed A/C can be enabled.
+    if mode != "D" or origins:
+        raise ValueError("HOLD: unsupported signed provenance")
+    mandatory = len(profile.a) + len(profile.required_b)
+    ids = [item.id for item, _ in items_with_refs]
+    if (ids[:mandatory] != item_rules["mandatory"] or ids[mandatory:] != item_rules["select_one"]
+            or item_rules["total_points"] != profile.maximum
+            or len(set(ids)) != len(ids) or len({item.family for item, _ in items_with_refs}) != len(ids)):
+        raise ValueError("HOLD: approved scoring routes differ")
+    if extra_members:
+        raise ValueError("HOLD: extra members require live Registry revalidation")
+    members = {}
     objects = {}
     keys = []
     with registry.transaction(write=False) as db:
         for slot, (item, ref) in zip(slots, items_with_refs, strict=True):
+            if (item.subject != profile.subject or item.section != slot["section"]
+                    or [p.points for p in item.parts] != slot["points"]):
+                raise ValueError("HOLD: subject or scoring slot differs")
             key, member, obj_hash, q_bytes = build_member(
                 registry, db, item, item_rules, ref, slot, sitting_rules,
                 rights_by_item.get(item.id), mode=mode,
@@ -280,47 +332,51 @@ def build_signed_catalog(registry: object, sitting: Sitting, items_with_refs, it
             objects[obj_hash] = q_bytes
             keys.append(key)
 
-    p = sitting.profile
-    required = len(p.a) + len(p.required_b)
-    choices = [required + i for i in range(len(p.optional_b))]
-    listed = sum(len(s["points"]) for s in slots)
-    excluded = max(0, len(choices) - 1)
-    course = {
-        "label": label,
-        "note": note,
-        "rules": sitting_rules,
-        "mode": mode,
-        "keys": keys,
-        "choices": choices,
-        "shuffled": False,
-        "seconds": p.minutes * 60,
-        "maximum": p.maximum,
-        "count": len(slots),
-        "listed": listed,
-        "graded": listed - 2 * excluded,
-        "gradedQuestions": len(slots) - excluded,
-        "optional": len(choices),
-        "select": 1 if choices else 0,
-    }
-    catalog = {
-        "schema": 2,
-        "members": members,
-        "courses": [course],
-        "retained": list(retained),
-        "drills": {},
-        "enemies": [list(pair) for pair in enemies],
-    }
-    statement = release_statement(catalog)
-    if signature is not None:
-        _verify_signature(statement, signature)
-        catalog["release"] = {"purpose": RELEASE_PURPOSE, "signature": signature}
-        cat_bytes = canonical(catalog)
-        cat_hash = digest(catalog)
-        objects[cat_hash] = cat_bytes
-        if out_dir is not None:
-            out_path = Path(out_dir)
-            for obj_key, raw in objects.items():
-                write_atomic(out_path / "objects" / obj_key, raw, immutable=True)
-            write_atomic(out_path / "catalog.sha256", (cat_hash + "\n").encode())
-        return cat_hash, catalog, statement, objects
-    return None, catalog, statement, objects
+        p = sitting.profile
+        required = len(p.a) + len(p.required_b)
+        choices = [required + i for i in range(len(p.optional_b))]
+        listed = sum(len(s["points"]) for s in slots)
+        excluded = max(0, len(choices) - 1)
+        course = {
+            "label": label,
+            "note": note,
+            "rules": sitting_rules,
+            "mode": mode,
+            "keys": keys,
+            "choices": choices,
+            "shuffled": False,
+            "seconds": p.minutes * 60,
+            "maximum": p.maximum,
+            "count": len(slots),
+            "listed": listed,
+            "graded": listed - 2 * excluded,
+            "gradedQuestions": len(slots) - excluded,
+            "optional": len(choices),
+            "select": 1 if choices else 0,
+        }
+        catalog = {
+            "schema": 2,
+            "members": members,
+            "courses": [course],
+            "retained": list(retained),
+            "drills": {},
+            "enemies": [list(pair) for pair in enemies],
+        }
+        if any(c["keys"] != keys or c["rules"] != sitting_rules for c in retained):
+            raise ValueError("HOLD: retained members require live revalidation")
+        statement = release_statement(catalog)
+        if signature is not None:
+            if not re.fullmatch("[0-9a-f]{128}", signature):
+                raise ValueError("invalid signature format")
+            _verify_signature(statement, signature)
+            catalog["release"] = {"purpose": RELEASE_PURPOSE, "signature": signature}
+            cat_bytes = canonical(catalog)
+            cat_hash = digest(catalog)
+            objects[cat_hash] = cat_bytes
+            if out_dir is not None:
+                out_path = Path(out_dir)
+                for obj_key, raw in objects.items():
+                    write_atomic(out_path / "objects" / obj_key, raw, immutable=True)
+                write_atomic(out_path / "catalog.sha256", (cat_hash + "\n").encode())
+            return cat_hash, catalog, statement, objects
+        return None, catalog, statement, objects

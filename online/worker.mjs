@@ -224,7 +224,7 @@ async function api(request, env, path) {
     if (path === "/api/history") return reply(200,packet);
     const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned}));
     const response = reply(200,{...packet,courses,
-      assembly:Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
+      assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }

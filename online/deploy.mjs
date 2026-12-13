@@ -34,6 +34,17 @@ async function api(path, {method="GET",body, raw=false, allowed=[]} = {}) {
   return envelope.result;
 }
 
+const page = await readFile(join(dir,"index.html"),"utf8");
+const csp = await readFile(join(dir,"csp.txt"),"utf8");
+if (page.includes('id="offline"') || !csp.includes("connect-src 'self'")) throw new Error("Provide the keyless online shell.");
+const catalog = mode === "synthetic" ? await fixture(dir) : mode === "empty" ? await emptyCatalog(dir)
+  : (await readFile(join(dir,"catalog.sha256"),"utf8")).trim();
+if (!/^[0-9a-f]{64}$/.test(catalog)) throw new Error("Invalid catalog hash.");
+if (mode === "promote" && catalog !== CBT_PUBLIC_CATALOG_SHA256)
+  throw new Error("Public distribution approval must name this exact catalog hash.");
+const manifest = JSON.parse(await readFile(join(dir,"objects",catalog),"utf8"));
+if (manifest.schema !== 1) throw new Error("Isolated editions cannot be deployed.");
+
 const zone = (await api("/zones?name=tshr-admin.com")).find(z => z.account.id===CF_ACCOUNT_ID && z.status==="active");
 if (!zone) throw new Error("Dedicated zone missing from selected account.");
 const domains = await api(account+"/workers/domains?hostname="+host);
@@ -49,16 +60,6 @@ const customDomains = custom.domains ?? custom;
 if (r2dev.enabled !== false || !Array.isArray(customDomains) || customDomains.length)
   throw new Error("R2 must stay private.");
 
-const page = await readFile(join(dir,"index.html"),"utf8");
-const csp = await readFile(join(dir,"csp.txt"),"utf8");
-if (page.includes('id="offline"') || !csp.includes("connect-src 'self'")) throw new Error("Provide the keyless online shell.");
-const catalog = mode === "synthetic" ? await fixture(dir) : mode === "empty" ? await emptyCatalog(dir)
-  : (await readFile(join(dir,"catalog.sha256"),"utf8")).trim();
-if (!/^[0-9a-f]{64}$/.test(catalog)) throw new Error("Invalid catalog hash.");
-if (mode === "promote" && catalog !== CBT_PUBLIC_CATALOG_SHA256)
-  throw new Error("Public distribution approval must name this exact catalog hash.");
-const manifest = JSON.parse(await readFile(join(dir,"objects",catalog),"utf8"));
-if (manifest.schema !== 1) throw new Error("Isolated editions cannot be deployed.");
 if (connected && mode === "synthetic") {
   const settings = await api(account+"/workers/scripts/"+name+"/settings");
   if (settings.bindings?.find(b=>b.name==="CATALOG")?.text !== catalog)

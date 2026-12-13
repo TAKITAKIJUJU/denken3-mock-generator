@@ -90,3 +90,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a
 ## 9. 独立監査開始（job/v4-phase1-audit）
 
 db4410e を別作業ツリーへ継承。上の第4節はCheckpoint 2当時の履歴。未判定。権利証跡欠落と正準化差の再現結果は[独立監査](v4-phase1-independent-audit.md)参照。
+
+### 署名・台帳の中間検証
+
+4171d1d から schema2_release、session_ledger、contracts、worker、deploy と試験を修正。テスト鍵による権利欠落再現を受け、部品別対象を必須化し承認イベントを再検証。外部通信禁止で deploy の Schema 2 拒否分岐を実行。pytest -q tests/test_schema2_release.py tests/test_session_ledger.py は5合格、追加後の台帳単独4合格、node --test online/contracts.test.mjs は5合格。未完了。次にDB・開始・露出の障害注入と最終回帰。
