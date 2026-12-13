@@ -1,0 +1,116 @@
+# 電験三種総合学習システム v4 工程2 進捗台帳
+
+- **現在の工程状態**: **進行中（Checkpoint 1：起点検証・棚卸し・工程2契約/分析算式/受入仕様の確定、実装着手）**
+  - **隔離機能受入**: 未完了（これから P2-A〜P2-F / P2-01〜P2-14 を実装・検証）
+  - **実教材供給判定**: **HOLD**（実原典DB/非公開R2未接続、独立専門承認・実公開権利証跡は0件。自己承認およびテスト鍵の実用流用は禁止）
+  - **本番稼働判定**: **未実施（対象外）**（`ISOLATED="yes"` 限定、`online/deploy.mjs` は `manifest.schema !== 1` を拒否のまま維持、`main` 未マージ）
+- **作業ブランチ**: `job/v4-phase2-antigravity`
+- **確定監査起点ブランチ / SHA**: `job/v4-phase1-audit` / `3bf3932c76b845ae864157b9d376f7e14f4bff92`
+  - **工程1最終試験対象コード SHA**: `7f562747bb3c5317f2d47934abed4924d97a1c96`（`7f56274..3bf3932` は `AGENTS.md`, `docs/design/v4-phase1-independent-audit.md`, `docs/design/v4-phase1-progress.md` の文書差分のみであることを検証済）
+  - **祖先検証**: `10c636d` (`job/source-catalog`) → `c4e9ec2` (`job/v4-phase1`) → `db4410e` (`job/v4-phase1-antigravity`) → `7f56274` → `3bf3932` (`job/v4-phase1-audit`) の全祖先関係を `git merge-base --is-ancestor` で確認済。`origin/main` は `9658c2a219265dd10b52f12072428373c888e24a` で不変。
+- **仕様正本**:
+  - [v4 正式要件・工程仕様](v4-requirements.md)
+  - [工程1 独立監査報告](v4-phase1-independent-audit.md)
+  - [工程1 進捗台帳](v4-phase1-progress.md)
+  - [v3.1 補足仕様](2026-12-11-v3.1-supplement.md)
+  - [正式仕様書 v3.0 研究監査補足版](../../電験三種_模試自動生成_Codex実装原本_v3.0_研究監査補足版.txt)（SHA-256 `5ad4dbf6125e7dc371cfce9475fa47ccfc804c9dbee286f91091c9a56097719b` 一致確認済）
+
+---
+
+## 1. 実行環境と監査環境との比較・健全性確認
+
+| 項目 | 工程1独立監査環境（Codex） | 本工程2実装環境（Antigravity VM） | 差異の影響と対処 |
+|---|---|---|---|
+| OS / Arch | Debian 13 `x86_64` | Ubuntu 24.04 `x86_64` (glibc 2.39) | 問題なし |
+| Python / SQLite | Python 3.12.14 / SQLite 3.53.1 | Python 3.12.16 / SQLite 3.45.1 (FTS5 trigram) | `requirements.lock` + `requirements-r2.lock` ハッシュ検証済、`pip check` 正常 |
+| Node / npm | Node 24.22.3 / npm 11.19.1 | Node v22.23.5 / npm 12.2.2 | WebCrypto Ed25519・`node:test` 互換確認済。Miniflare 実行は `node -e` を避けファイル実行を維持 |
+| Workers 隔離基盤 | Miniflare 4.20260730.0 / workerd 1.20260730.1 | Miniflare 4.20260730.0 / workerd 1.20260730.1 | `online/package-lock.json` で同一版固定 |
+| Browser / Font | Playwright 1.65.3 / Chromium 156.0.8078.79 / `OpenAI Sans` | Playwright 1.65.3 / Chromium 159.0.8154.6 / `DejaVu Sans` | 旧 `~/.config/fontconfig/conf.d/99-denken3-sans.conf` を削除し `fc-cache -f` で OS 既定 `DejaVu Sans` に復帰。`7f56274` の `denken3/circuits.py` SVG viewBox 左右余白修正によりユーザー fontconfig 変更なしで合格することを確認 |
+| 非公開原典DB / R2 | 非接続（隔離検証） | `.catalog-data` 不在、R2/CF 環境変数なし | 実原典・実承認・実R2は未接続のため**実教材供給は HOLD**、隔離合成およびローカル検証済みレシピで機能検証を実施 |
+
+---
+
+## 2. 既存候補・エンジン・承認状態の棚卸し（P2-A / P2-E）
+
+1. **理論オリジナル作問器・検算器（ローカル利用可能）**:
+   - `denken3/theory/generate.py`（`NUMERIC`, `CONCEPTS`, `knowledge_formats.FORMATS`, `compose.RECIPES`, `KNOWLEDGE_B`）および `denken3/paper_two_theory.py`（`EXTRAS` 2種＋追加回路図3種）により、理論全9分野（静電気 `electrostatics`、電磁気 `electromagnetism`、直流回路 `dc`、単相交流 `ac`、三相交流 `three-phase`、過渡現象 `transient`、電気計測 `measurement`、電子理論 `semiconductor`、電子回路 `electronics`）を網羅。電子回路 B 問題（`opamp-inverting`, `summing-amplifier-limit`, `logic-gate-b`）および連動2小問 B 問題を含む。
+   - 検算器 `denken3/verify.py`（`CHECKER_VERSION = "3"`）: SymPy/Pint 別立式・MNA 回路検算、Z3 強Kleene論理検算、A1 表示丸め・最近傍誤差区間一意性、SVG 許可要素検証、4部品ハッシュ（`problem_core`, `figure`, `explanation`, `scoring_rule`）を実装済。
+   - 類似・需要評価: `denken3/theory/similarity.py`（`exact` / `variant` / `review` / `distinct`）、`denken3/theory/skills.py`（要求技能 `skills`、段階数 `stages`、難度帯 `foundation` / `standard` / `extended`、B両経路の正答位置偏り検査 `answer_position_warnings` / `predictable_positions`、実質同一操作重複検査 `repeated_operations`）。
+2. **固定オリジナル候補キャンペーンの状態**:
+   - 第1回候補 `RULES_V4` (`theory-r7-upper-r4`, `ACTIVE_REVISION = 4`) および第2回候補 `theory-practice-02` (`denken3/paper_two.py`) の各18大問・22解答欄が存在。
+   - **重要制約**: `7f56274` での `denken3/circuits.py` viewBox 修正により図・検証器ハッシュが更新されているため、過去の私有チェックポイント上の旧レビュー受領記録を自動流用することはできない。また本リポジトリ内に独立監査者の実承認署名鍵および実公開権利証跡は存在しない。したがって**実承認済み固定オリジナル模試の公開可能回数は 0 回（HOLD）**とし、工程2ではローカル検算・正答位置点検・監査待ちパック出力および隔離テスト鍵での Schema 2 署名検証を実施する。
+3. **旧非公開回帰資産・原典目標との分離**:
+   - 旧個人練習 81大問・107解答欄（`denken3/personal_practice.py`, `practice_assembly.py`）は非公開回帰資産として維持し、Schema 2 本番候補へ混入させない。
+   - 収録目標は理論31年・電力31年・法規15年（77科目年）。本環境に実原典 SQLite（`three-subjects-complete-2026-12-10`）はマウントされていないため、過去時点の件数を現在値として転用せず、実原典接続は**未測定・HOLD**と明記して A/B/C の隔離契約検証と C 代表変種検算を実施する。
+
+---
+
+## 3. 工程2 実装設計と検証契約
+
+### 3.1 Schema 2 署名付きプール編成契約（`pools` v1 — P2-B, P2-C, P2-03, P2-04, P2-06, P2-09）
+- **署名範囲と後方互換**:
+  - `catalog.drills` は引き続き `{}` 固定（署名外 `drills` による配信を禁止）。
+  - 任意のトップレベル配列 `catalog.pools`（および世代保持用 `catalog.retainedPools` が不要な設計として各 `pool` の `id` / `contractVersion: 1` と許容 `keys` を `pools` に含めるか、`retainedPools` も署名対象に含める）を導入し、存在する場合は `releaseStatement(catalog)` の正規化署名対象に必ず含める。Phase 1 形式（`pools` なし）の署名検証バイト列は完全に不変。
+  - Worker はその場で承認や署名を発行せず、署名済み `pool` に列挙された `keys` のうち現在も `allowed(member, key, auth)` と R2 ハッシュ・4部品ハッシュを満たす候補だけから決定論的に選択する。クライアント入力から候補リスト・配点・制限時間・制約を上書きすることはできない。
+- **プール種別**:
+  1. **`variable_mock`（可変フル模試: Mode `D` / 横断原典 Mode `B`）**:
+     - 硬い条件（絶対条件・緩和不可）: `SessionProfile` 公式枠順・A/B区分・小問配点・制限時間・選択B群、全候補の現行 `rights` & `specialist` 4部品承認、同一問題ID禁止、同一 `family` 禁止、同一 `source` 禁止（Mode B）、`catalog.enemies` 同時出題禁止、枠または全体の分野下限/上限（`slotTopics` / `topicBounds`）、難度・段階数上限（`levelBounds` / `maxTotalStages`）、必須要求技能（`requiredSkills`）。
+     - 選好（明示された優先順位のみ、不適格教材での穴埋め禁止）: `policy: "unseen"` 時は当該所有者の既見（`member` / `source` / `family` が既見、または未知 `null` を完全初見扱いしない優先順: 完全初見 > 原典位置未知 > 既見）で整列。`policy: "unseen_strict"` または候補不足時は `supply_insufficient` を返し、組合せ不能 `constraint_unsatisfiable`・探索上限到達 `search_exhausted`・承認保留 `hold` を `generation_jobs` と応答で明確に区別する。同一 `(catalog, poolId, owner exposure state, seed, policy)` から同一計画が再現される。
+     - **Mode B の由来検証**: `origin.kind === "source"` かつ `origin.sitting` が同一科目の有効試験回（例 `theory:2023:first`）、`origin.position` が元試験回の同一区分枠（`^A[1-9]\d*$` / `^B[1-9]\d*$`）であることを検証し、A の「同一試験回・同一番号固定」を誤流用しない。署名付き Mode B は独立原典照合接続まで `HOLD`（隔離合成 `synthetic-match` のみ許容）。
+  2. **`topic_drill`（分野別部分演習: Mode `E`）**:
+     - 指定項目: `subject`（工程2は `theory`）、`topic`（主分野または `"all"`）、`size`（希望大問数 `1..8`）、`policy`（`"unseen"` 初見優先 / `"random"` 既見込み）、任意の再現用 `seed`。
+     - 部分演習契約: B 問題の共通文と `(a)(b)` 小問は常に一体で出題・採点し、選択B除外（`optional`）を設けない。満点は選択された全小問の配点合計、制限時間は `max(minSeconds, secondsPerQuestion * count)` とし、100点90分フル模試に偽装しない。`unseen` は既見（`member`/`family`/`source`）で穴埋めせず、`0` 問なら `stage: "insufficient"`、希望未満なら実大問数・実解答欄数・不足大問数（`shortage`）を明示する。
+
+### 3.2 成績分析初版 算式・分母・期間・弱点基準（P2-D, P2-07, P2-10）
+- **API**: `GET /api/analysis?subject=theory&mode=all&days=all&sitting=&topic=&secondary=`（所有者分離、D1 `attempts_owner_graded` 部分索引を用いた上限付き取得、問題文・正答・解説・内部監査詳細は一切非含有）。
+- **追加マイグレーション**: `online/migrations/0003_phase2_analysis.sql`（既適用 `0002_plans.sql` は無改変。`0001 -> 0002 -> 0003` と `0001+0002 -> 0003` の両経路を検証）。
+- **集計定義**:
+  - **対象**: 当該 `owner` の採点確定済み受験（`result IS NOT NULL`）。現行 `CATALOG` で教材が失効しても `snapshot` / `result` から過去得点を保持する。
+  - **期間境界**: `days` が数値 $D \in \{30, 90\}$ のとき、基準時刻 `now`（秒）に対し `cutoff = now - D * 86400`、完了時刻 `finished = snapshot.finished ?? started` が `finished >= cutoff` の受験を対象とする（閉区間境界）。
+  - **小問区分と分母**:
+    - 採点対象欄（`activeGraded`）: `status` が `"correct"`, `"wrong"`, `"unanswered"` の小問。`maxPoints = Σ points`, `earnedPoints = Σ earned`, `lostPoints = maxPoints - earnedPoints`（未回答は採点対象のため `lostPoints` に含め `unansweredParts` に計上）。
+    - 選択除外欄（`"excluded"`）: 別の選択Bを選んだため採点対象外の欄。すべての正答率・満点・失点分母から除外し `excludedParts` に別計上。
+    - 選択未確定欄（`"unselected"`）: 締切時に選択B未確定だった候補群。受験全体の満点は `snapshot.maximum`（例: 理論100点 = 必須90点 + 未選択枠10点、`unselectedSlots = snapshot.unselected`）を維持し、主分野別集計では選ばれなかった両候補への二重失点計上（20点計上）を防ぐため主分野の `gradedParts` 分母には混ぜず `unselectedCandidateParts` として別表示する。
+  - **主分野と副分野**: 各採点対象欄は `part.topic`（主分野）に **1回だけ** 計上し、全主分野の `gradedParts` / `earnedPoints` / `maxPoints` / `lostPoints` 合計が全体集計と厳密一致する。`secondary` クエリ指定時は該当副分野を持つ小問への絞り込みのみに用いる。
+  - **初見 / 再受験 / 未知**: `part.first === true` → `firstSeen`、`part.first === false` → `repeat`、`part.first === null`（および `snapshot IS NULL` の旧履歴）→ `unknown`。未知を初見に合算しない。
+  - **公式基準点（60%目安）比較**: フル模試モード（`A`, `B`, `C`, `D`）かつ `sitting` と `ruleRevision` が記録された受験のみ `referencePoints = ceil(maximum * 0.6)` と比較し、Mode E 部分演習および旧履歴は比較対象外（`benchmarkEligible: false`）とする。
+  - **学習時間**: `elapsedSeconds = Σ snapshot.elapsed`（試験経過時間）と `activitySeconds: null`（学習活動時間：初版未計測）を分離表示する。
+  - **弱点候補初期案**: 対象科目の直近 **90日**（`finished >= now - 90 * 86400`）において、主分野ごとに **`gradedParts >= 10` かつ `attempts >= 2`** を満たす場合のみ判定対象とする（未満は `state: "insufficient_data"` として断定しない）。判定対象のうち `pointRatePermille = round(earnedPoints * 1000 / maxPoints) < 600`（得点率60%未満）または（`pointRatePermille < 750` かつ `lostPoints >= 15`）を弱点候補とし、`lossRatePermille = 1000 - pointRatePermille` 降順 → `lostPoints` 降順 → `topic` 昇順で並べ、分野別演習 E（`/practice`）への直接導線を返す。
+
+### 3.3 C 代表回・代表変種検証（P2-E, P2-05）
+- 対象試験回（例: `theory:2025:first` 18枠）に対し、枠対応の改変候補（元問題識別子・`sourceVersion`・`recipeVersion`・改変手法・条件変更）を `verify()`（別立式/MNA/Z3・表示丸め・図・全肢・解説・正答）で独立検算し、無改変穴埋めや別枠流用を拒否する。
+- **代表個別変種の成立枠数**と**試験回全18枠の完全成立**を別指標で出力し、未成立枠を可視化する。1枠でも未成立または独立原典照合・実専門承認が欠ける場合は実配信 `HOLD` とする。
+
+### 3.4 Android 向け 5 画面 UI/UX（P2-F, P2-08, P2-11）
+- `/`, `/mock`, `/practice`, `/analysis`, `/history` の5画面ルーティングと下部ナビ（受験中・結果・復習中は非表示）を接続。既存の `/` からの開始・中断再開・復旧コード・空バンク表示およびオフライン単一HTML回帰をすべて維持する。
+
+---
+
+## 4. 受入チェックリスト（P2-01〜P2-14）進行状況
+
+| ID | 項目 | 現在の状態 |
+|---|---|---|
+| P2-01 | 基準保全（`3bf3932` 祖先・文書差分確認・専用枝・C01〜C12維持） | **起点検証済**（最終回帰で再確認予定） |
+| P2-02 | 固定D（プロファイル・B両経路偏り点検・計画〜復習・実承認HOLD分離） | 実装予定（Step 2） |
+| P2-03 | 可変D（署名付きプール・複数seed・同seed再現・制約/選好・不足/不成立/打切り区別） | 実装予定（Step 2–3） |
+| P2-04 | A/B（公式回完全性・横断原典Bの元回/元枠保持・欠損/未照合拒否・実経路HOLD） | 実装予定（Step 2–3） |
+| P2-05 | C代表検証（元版/レシピ版・条件変更・数式/図/全肢/解説検算・未成立枠可視化） | 実装予定（Step 5） |
+| P2-06 | 分野別演習E（主分野・大問数・初見優先/ランダム・共通文保持・不足表示・別集計） | 実装予定（Step 2–3） |
+| P2-07 | 成績分析初版（手計算一致・主分野非重複・副分野絞込・初見/既見/未知・90日弱点基準） | 実装予定（Step 4） |
+| P2-08 | 学習導線（5画面接続・分析からEへの導線・F未実装明示・再開/復旧） | 実装予定（Step 5） |
+| P2-09 | 拒否・原子性（計画後失効・R2破損・版不一致・署名改ざん・並行/再送・得点保持） | 実装予定（Step 2–4） |
+| P2-10 | DB互換（`0001 -> 0002 -> 0003` / `0002 -> 0003`・トリガー/索引/旧履歴保全） | 実装予定（Step 4） |
+| P2-11 | UI（320/390/412px・選択B両経路・固定/可変/E/分析・オフライン・Android実機チェックリスト） | 実装予定（Step 5） |
+| P2-12 | 最終全回帰（旧421件相当＋工程2追加全件、直接ファイルログ・終了コード・SHA記録） | 未実施（Step 6） |
+| P2-13 | 隔離境界（通信禁止 `deploy.mjs` 拒否到達・`ISOLATED="yes"`・空バンク・旧資産非公開） | 既存維持＋追加確認予定（Step 6） |
+| P2-14 | 引継ぎ・独立監査指示（最終台帳・リモート一致・後任Codex監査手順） | 未実施（Step 6） |
+
+---
+
+## 5. 再開コマンド（Checkpoint 1 時点）
+
+```bash
+git checkout job/v4-phase2-antigravity
+npm test --prefix online
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -q -r a
+```
