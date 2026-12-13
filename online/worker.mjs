@@ -228,10 +228,12 @@ async function api(request, env, path) {
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
-  let row;
+  let row, loaded;
   if (path === "/api/start") {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
-    row = versioned ? await startPlan(db,catalog,owner,doc,auth) : await start(db,catalog,doc,owner);
+    if (versioned) {
+      ({row,questions:loaded} = await startPlan(db,catalog,owner,doc,auth,p=>questions(env,p)));
+    } else row = await start(db,catalog,doc,owner);
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
@@ -245,11 +247,12 @@ async function api(request, env, path) {
     await viewed(db,row,doc,nowSeconds());
     return reply(200,{received:true});
   }
-  const {view,keys} = projection(plan,await questions(env,plan));
+  const {view,keys} = projection(plan,loaded ?? await questions(env,plan));
   const change = path === "/api/save" || path === "/api/submit";
   const now = nowSeconds();
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;
   let result = JSON.parse(row.result);
+  if (change && Object.keys(doc).length!==5) throw new RangeError();
   const same = change && selected === doc.selected && JSON.stringify(answers) === JSON.stringify(doc.answers)
     && JSON.stringify(flags) === JSON.stringify(doc.flags);
   const replay = same && (doc.write_version === row.version - 1) && (path === "/api/save" || result !== null);
@@ -267,7 +270,7 @@ async function api(request, env, path) {
       const winner = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(row.id,owner).first();
       if (!winner || winner.version!==row.version+1 || winner.answers!==JSON.stringify(answers) ||
           winner.flags!==JSON.stringify(flags) || winner.selected!==selected ||
-          winner.result!==JSON.stringify(result) && !(winner.result===null && result===null))
+          winner.result!==(result && JSON.stringify(result)))
         throw new RangeError();
     }
     row.version++;

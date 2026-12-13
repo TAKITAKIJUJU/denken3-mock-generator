@@ -217,3 +217,52 @@ test("Workerd signed Schema 2 enforces RELEASE_TRUST, preserves history on revoc
   assert(histForged.every(h=>h.available===false && h.result.score===100));
 });
 
+
+test("R2 integrity is a precondition for starting the clock and recording exposure", async t=>{
+  const {r,call,query} = await setup(t);
+  const {planId} = await call("plans",{index:0,request:crypto.randomUUID()});
+  const path = "cbt/v1/"+Object.values(r.bank.members)[0].binding.object;
+  const bucket = await r.bucket();
+  const original = await (await bucket.get(path)).arrayBuffer();
+  await bucket.put(path,"{}");
+  const req = {planId,request:crypto.randomUUID()};
+  await call("start",req,503);
+  assert.equal((await query("SELECT count(*) n FROM attempts")).n,0);
+  assert.equal((await query("SELECT count(*) n FROM question_exposures")).n,0);
+  await bucket.put(path,original);
+  const started = await call("start",req);
+  assert.equal((await call("start",req)).started,started.started);
+});
+
+test("owner, ready plan, job retry, snapshot and exposure invariants", async t=>{
+  const {r,call,query} = await setup(t);
+  const {planId} = await call("plans",{index:0,request:crypto.randomUUID()});
+  const db = await r.db();
+  const run = (sql,...args)=>db.prepare(sql).bind(...args).run();
+  await assert.rejects(run(`INSERT INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
+    SELECT 'orphan','other','x','{}',frozen,'test',1,2,id FROM plans WHERE id=?`,planId));
+  const job = (id,owner,stage,reason,retry=null,plan=null)=>run(
+    "INSERT INTO generation_jobs VALUES(?,?,?,'authoring',?,?,?,?,1)",id,owner,id,stage,reason,retry,plan);
+  await job("a","owner","insufficient","supply");
+  await job("b","owner","accepted",null,"a");
+  await assert.rejects(job("c","other","accepted",null,"a"));
+  await assert.rejects(job("d","other","ready",null,null,planId));
+  await assert.rejects(job("e","other","failed",null));
+  const req = {planId,request:crypto.randomUUID()};
+  const {id} = await call("start",req);
+  const p2 = await call("plans",{index:0,request:crypto.randomUUID()});
+  await call("start",{...req,planId:p2.planId},409);
+  for (const position of [0,19,"1",1.5]) await call("viewed",{id,position},409);
+  const form1 = {...form(id,"17"),answers:{"1.1":"1","2.1":"1"}};
+  const res = await call("submit",form1);
+  assert.deepEqual(res.result,{score:5,maximum:100,unanswered:18});
+  const metrics = JSON.parse((await query("SELECT snapshot FROM attempts")).snapshot);
+  assert.deepEqual(metrics.parts.slice(0,3).map(p=>[p.status,p.earned,p.choice]),
+    [["correct",5,"c0"],["wrong",0,"c0"],["unanswered",0,null]]);
+  assert.equal(metrics.parts.reduce((n,p)=>n+p.earned,0),5);
+  await call("viewed",{id,position:1});
+  assert.equal((await query("SELECT count(viewed) n FROM question_exposures")).n,0);
+  assert.equal((await query(`SELECT count(*) n FROM attempts a JOIN plans p ON p.id=a.plan_id AND p.owner=a.owner
+    JOIN generation_jobs j ON j.plan_id=p.id JOIN question_exposures e ON e.attempt=a.id`)).n,18);
+  assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
+});

@@ -53,3 +53,24 @@ CREATE INDEX prior_member ON question_exposures(owner,member);
 CREATE INDEX prior_family ON question_exposures(owner,family);
 CREATE INDEX prior_source ON question_exposures(owner,source);
 CREATE INDEX legacy_family ON exposures(owner,family);
+
+-- The nullable column preserves 0001 rows. A single-column FK alone does not
+-- guarantee that the frozen plan was created by this attempt's owner.
+CREATE TRIGGER attempt_plan_owner BEFORE INSERT ON attempts
+WHEN NEW.plan_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM plans WHERE id=NEW.plan_id AND owner=NEW.owner AND frozen=NEW.plan
+)
+BEGIN
+  SELECT RAISE(ABORT,'attempt plan mismatch');
+END;
+
+CREATE TRIGGER immutable_attempt_plan BEFORE UPDATE OF owner,plan_id,plan ON attempts
+WHEN NEW.plan_id IS NOT OLD.plan_id OR NEW.owner<>OLD.owner OR NEW.plan<>OLD.plan
+BEGIN
+  SELECT RAISE(ABORT,'immutable attempt plan');
+END;
+
+CREATE TRIGGER immutable_plan BEFORE UPDATE OF owner,id,frozen ON plans
+BEGIN
+  SELECT RAISE(ABORT,'immutable plan');
+END;

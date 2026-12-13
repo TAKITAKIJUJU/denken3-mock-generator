@@ -31,12 +31,16 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc,auth) {
+export async function startPlan(db,catalog,owner,doc,auth,load) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
   const row = await db.prepare("SELECT frozen FROM plans WHERE owner=? AND id=?").bind(owner,planId).first();
-  if (!row || !permitted(catalog,JSON.parse(row.frozen),auth)) throw new RangeError();
+  if (!row) throw new RangeError();
+  const plan = JSON.parse(row.frozen);
+  if (!permitted(catalog,plan,auth)) throw new RangeError();
+  // Read once. A missing or damaged object must not consume a plan or its time.
+  const questions = await load(plan);
   const id = crypto.randomUUID(), now = seconds();
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
@@ -53,13 +57,15 @@ export async function startPlan(db,catalog,owner,doc,auth) {
           OR EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND member=mid AND attempt<>e.id),
         EXISTS(SELECT 1 FROM exposures WHERE owner=e.owner AND family=fam)
           OR EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND family=fam AND attempt<>e.id),
-        CASE WHEN src IS NOT NULL THEN EXISTS(
-          SELECT 1 FROM question_exposures WHERE owner=e.owner AND source=src AND attempt<>e.id) END,
+        CASE WHEN src IS NULL THEN NULL
+          WHEN EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND source=src AND attempt<>e.id) THEN 1
+          WHEN EXISTS(SELECT 1 FROM exposures WHERE owner=e.owner) THEN NULL
+          ELSE 0 END,
         started,NULL FROM entries e`).bind(id,owner),
     db.prepare("SELECT * FROM attempts WHERE owner=? AND nonce=? AND plan_id=?").bind(owner,request,planId),
   ]);
   if (!read.results.length) throw new RangeError();
-  return read.results[0];
+  return {row:read.results[0],questions};
 }
 
 export async function viewed(db,row,doc,now) {
@@ -84,7 +90,8 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
         : !chosen?"unanswered":chosen===String(keys[p.slot].correct)?"correct":"wrong";
       return {slot:p.slot,id:meta.id,revision:meta.revision,family:meta.family,source,
         topic:meta.topic,secondary:meta.secondary,prior:{member,family,source:original},
-        first:!(member||family||original),choice:chosen?order[j][Number(chosen)-1]:null,
+        first:member||family||original ? false : source && original===null ? null : true,
+        choice:chosen?order[j][Number(chosen)-1]:null,
         status,points:p.points,earned:status==="correct"?p.points:0};
     });
   });

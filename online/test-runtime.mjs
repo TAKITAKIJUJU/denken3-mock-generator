@@ -42,8 +42,9 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   });
   let mf = new Miniflare(options(digest));
   const applyMigration = async (db, file) => {
-    for (const sql of (await read("migrations/"+file)).split(";").map(s=>s.trim()).filter(Boolean))
-      await db.prepare(sql).run();
+    // Keep the single-statement trigger bodies in 0002 intact.
+    const sql = (await read("migrations/"+file)).split(/;(?!\s*END;)/).map(s=>s.trim()).filter(Boolean);
+    await db.batch(sql.map(statement=>db.prepare(statement)));
   };
   const db = await mf.getD1Database("DB");
   const initialMigrations = config.migrations ?? (await readdir(join(url.pathname,"migrations"))).sort();
@@ -55,6 +56,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   return {
     bank,
     db:()=>mf.getD1Database("DB"),
+    bucket:()=>mf.getR2Bucket("BANK"),
     async migrate(file = "0002_plans.sql") {
       const storage = await mf.getD1Database("DB");
       await applyMigration(storage, file);
