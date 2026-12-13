@@ -82,6 +82,11 @@ def test_private_exit_codes_never_serialize_work_or_raw_errors(draft, monkeypatc
     for error, status in ((runner.InputChanged("private"), 3),
                           (runner.PacketMismatch("private"), 4),
                           (ValueError("timeout"), 5), (ValueError("resource_limit"), 6),
+                          (ValueError("equipment HOLD: timeout"), 5),
+                          (ValueError("wire HOLD: timeout"), 5),
+                          (ValueError("equipment HOLD: resource_limit"), 6),
+                          (ValueError("wire HOLD: resource_limit"), 6),
+                          (ValueError("unrelated timeout"), 1),
                           (OSError("private"), 7), (RuntimeError("private"), 1)):
         def fail(*_, cause=error):
             raise cause

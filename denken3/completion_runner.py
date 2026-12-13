@@ -194,10 +194,14 @@ def main():
             code = 3
         elif isinstance(exc, PacketMismatch):
             code = 4
-        elif isinstance(exc, ValueError) and exc.args == ("timeout",):
-            code = 5
-        elif isinstance(exc, ValueError) and exc.args == ("resource_limit",):
-            code = 6
+        elif isinstance(exc, ValueError):
+            # The Law verifier emits a bare diagnostic, Power wraps it.
+            # Match only the known closed vocabulary, never arbitrary text.
+            for prefix in ("", "equipment HOLD: ", "wire HOLD: "):
+                if exc.args == (prefix + "timeout",):
+                    code = 5
+                elif exc.args == (prefix + "resource_limit",):
+                    code = 6
         elif isinstance(exc, OSError):
             code = 7
         cli.exit(code, '{"error":"review_unavailable"}\n')

@@ -184,6 +184,11 @@ def power_packs(seed=0):
 
 
 def power_summary(seed=0):
+    return _power_summary(seed, {m:verify_power_frame(power_frame(m,seed)) for m in SLOTS})
+
+
+def _power_summary(seed, reports):
+    """Projection only. Display details stay in the private pack itself."""
     return {"status":"HOLD","subject":"power","seed":seed,
-            "reports":{m:verify_power_frame(power_frame(m,seed)) for m in SLOTS},
+            "reports":{m:{k:v for k,v in reports[m].items() if k != "display_checks"} for m in SLOTS},
             "synthetic_complete":2,"real_complete":0,"approved":0,"released":0}

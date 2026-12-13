@@ -14,6 +14,7 @@ def test_seeded_transistor_model_and_display_bind(name):
     for seed in (0,1,2,3,2187,2**31-1):
         blind, opened=generate_probe(name,seed)
         assert (blind,opened)==generate_probe(name,seed)
+        assert blind["prompt"].count("最も近い")==1 and "［mA］" in blind["prompt"]
         assert set(blind)=={"stem","figure","prompt","options"}
         assert opened["input"]==sha256(canonical(blind)).hexdigest()
         opts=[Fraction(x) for x in blind["options"]]

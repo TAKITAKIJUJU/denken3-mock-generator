@@ -113,7 +113,7 @@ export async function claim(db,owner,job,catalog,code) {
 // by the adapter caller. Crashed operators must reclaim and re-read both phases.
 const evidence = new WeakMap();
 export async function runnerCode(report) {
-  const {code} = await python("version",null,undefined,report);
+  const {code} = await python("version",null,undefined,report ?? diagnostics(null));
   check(sha(code));
   return code;
 }
@@ -129,7 +129,7 @@ export async function reviewStep(db,ticket,action,deadline,report) {
       .bind(lease,owner,job,pin,work.code,inspect?"verifying":"running",+inspect).first();
   check(prior);
   let result;
-  try { result=await python(action,work,deadline,report); }
+  try { result=await python(action,work,deadline,report ?? diagnostics(job)); }
   catch (error) {
     if (error instanceof AdapterFault && error.fault==="dependency_changed")
       evidence.set(error,{ticket,action,drift:true});

@@ -98,13 +98,18 @@ def _payload(request, catalog):
     # Adapters return only genuinely generated synthetic artifacts. A catalog
     # used for Theory similarity cannot be copied into a packet.
     if request.scope == "power":
-        from .phase3b_power import power_packs, power_summary
+        # Both packers already run the complete verifier. Project the
+        # summary from that exact verified pair, not a second solver run.
+        # Nothing is cached across requests or from prepare to inspect.
+        from .phase3b_power import power_packs, _power_summary
         blind, expert = power_packs(request.seed)
-        return blind, expert, power_summary(request.seed)
+        reports = {mode: expert[mode]["report"] for mode in ("C", "D")}
+        return blind, expert, _power_summary(request.seed, reports)
     if request.scope == "law":
-        from .phase3b_law import law_html, law_packs, law_summary
+        from .phase3b_law import law_html, law_packs, _law_summary
         blind, expert = law_packs(request.seed, ordered=True)
-        return {key: law_html(blind, key) for key in ("C", "D")}, expert, law_summary(request.seed, ordered=True)
+        summary = _law_summary(request.seed, blind, expert)
+        return {key: law_html(blind, key) for key in ("C", "D")}, expert, summary
     from .phase3b_theory import theory_packs
     blind, expert = theory_packs(request.seed, catalog=catalog)
     return blind, expert, expert["summary"]

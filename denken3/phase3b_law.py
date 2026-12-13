@@ -268,6 +268,11 @@ def law_html(blind, mode):
 
 def law_summary(seed=0, *, ordered=False):
     blind, expert = law_packs(seed, ordered=ordered)
+    return _law_summary(seed, blind, expert)
+
+
+def _law_summary(seed, blind, expert):
+    """Project a just-verified pack without regenerating it."""
     return {"subject": "law", "seed": seed, "synthetic": True, "only_fictional_rules": True,
             "minutes": 65, "complete_papers": 2, "domains": list(TOPICS.values()),
             "frames": {mode: {"slots": len(paper["items"]), "targets": paper["score_path"]["mandatory"],
