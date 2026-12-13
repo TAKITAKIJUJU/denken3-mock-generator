@@ -2,7 +2,12 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {existsSync} from "node:fs";
+import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {fileURLToPath} from "node:url";
+import {assemblePoolPlan} from "./assembly.mjs";
+import {poolFixture} from "./phase2-fixture.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {authorizeCatalog,canonicalBytes,releaseStatement} from "./contracts.mjs";
 
@@ -21,7 +26,7 @@ async function setup(t, options) {
   };
   const query=async(sql,...args)=>(await r.db()).prepare(sql).bind(...args).first();
   const counter=async table=>(await query("SELECT count(*) n FROM "+table)).n;
-  return {r,cat,req,query,counter,getCookie};
+  return {r,cat,req,query,counter,getCookie,cookie};
 }
 const nonce=()=>crypto.randomUUID();
 const intent=(poolId,fields={})=>({poolId,request:nonce(),seed:123,...fields});
@@ -144,4 +149,100 @@ test("Python and JS use the same pool statement; signature changes when bound po
   assert((await authorizeCatalog(c,pem)).ok);
   c.pools[0].constraints.maxTotalStages++;
   assert(!(await authorizeCatalog(c,pem)).ok);
+});
+
+test("Unstarted plans cannot use a superseded pool contract, but a frozen attempt can resume",async t=>{
+  const {r,cat,req,counter}=await setup(t,{includeB:false});
+  const p=await req("plans",intent("pool-D"));
+  const start={planId:p.planId,request:nonce()};
+  const active=await req("start",start);
+  const pending=await req("plans",intent("pool-D"));
+  cat.pools[0].constraints.requiredSkills=["new-policy"];
+  await r.replace(cat);
+  await req("start",{planId:pending.planId,request:nonce()},409);
+  assert.equal(await counter("attempts"),1);
+  assert.equal(await counter("question_exposures"),18);
+  assert.equal((await req("session",{id:active.id})).id,active.id);
+  assert.equal((await req("start",start)).id,active.id);
+});
+
+test("E distinguishes a bounded search from a proven shortfall",async t=>{
+  const {r,cat,req,counter}=await setup(t,{includeB:false});
+  const e=cat.pools.find(p=>p.mode==="E");
+  for (let i=0;i<e.keys.length;i++) {
+    for (let j=0;j<i;j++) {
+      if (i%4===j%4) cat.enemies.push([e.keys[i],e.keys[j]]);
+    }
+  }
+  await r.replace(cat);
+  const response=await req("plans",intent(e.id,{topic:"all",size:8,policy:"random"}));
+  assert.equal(response.reasonCode,"search_exhausted");
+  assert.equal(await counter("plans"),0);
+  assert.equal(await counter("attempts"),0);
+  assert.equal(await counter("generation_jobs"),1);
+});
+
+test("Pool job quota bounds mixed outcomes and permits exact replays",async t=>{
+  const {r,req,query,counter,cookie}=await setup(t,{includeB:false});
+  const original=intent("pool-D");
+  const first=await req("plans",original);
+  const {owner}=await query("SELECT owner FROM plans WHERE id=?",first.planId);
+  const db=await r.db();
+  await db.batch(Array.from({length:46},(_,i)=>db.prepare(
+    `INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,reason,updated)
+     VALUES(?,?,?,'assembly','insufficient','fixture',unixepoch())`).bind(nonce(),owner,"quota-fixture-"+i)));
+  const results=await Promise.all(Array.from({length:3},async()=>{
+    const response=await r.request("/api/plans",intent("pool-D"),{cookie});
+    return response.status;
+  }));
+  assert.deepEqual(results.sort(),[200,409,409]);
+  assert.equal(await counter("generation_jobs"),48);
+  assert.equal(await counter("plans"),2);
+  assert.deepEqual(await req("plans",original),first);
+});
+
+test("Small D and B pools agree with a Cartesian-product oracle for novelty and hard constraints",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"denken3-assembly-audit-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const catalog=await poolFixture(root);
+  const load=async key=>JSON.parse(await readFile(join(root,"objects",key),"utf8"));
+  for (const pool of catalog.pools.filter(p=>p.mode!=="E")) {
+    const keys=pool.keys.slice(0,8);
+    pool.keys=keys;
+    pool.rules=structuredClone(pool.rules);
+    pool.rules.slots=pool.rules.slots.slice(0,3);
+    Object.assign(pool.rules.profile,{a:[5,5,5],required_b:[],optional_b:[],maximum:15});
+    const meta=key=>catalog.members[key].binding.meta;
+    const dc=keys.filter(key=>meta(key).topic==="dc");
+    const ac=keys.filter(key=>meta(key).topic==="ac");
+    catalog.enemies=[[dc[0],dc[2]],[ac[0],dc[1]]];
+    pool.constraints.slotTopics=[["dc"],["ac"],["dc"]];
+    pool.constraints.topicBounds={ac:{min:1,max:1},dc:{min:2,max:2}};
+    const legal=[];
+    for (const a of dc) for (const b of ac) for (const c of dc) {
+      const triplet=[a,b,c];
+      if (meta(a).family===meta(c).family) continue;
+      if (catalog.enemies.some(pair=>pair.every(key=>triplet.includes(key)))) continue;
+      legal.push(triplet);
+    }
+    assert(legal.length > 0);
+    for (const seen of [[],[meta(keys[0]).id],[...dc.map(key=>meta(key).id)]]) {
+      for (const hasLegacy of [false,true]) {
+        const exposure={members:new Set(seen),families:new Set(),sources:new Set(),hasLegacy};
+        const tier=triplet=>Math.max(...triplet.map(key=>seen.includes(meta(key).id) ? 2 :
+          hasLegacy && pool.mode==="B" ? 1 : 0));
+        const best=Math.min(...legal.map(tier));
+        for (const seed of [0,1,0xffffffff]) {
+          const run=policy=>assemblePoolPlan(catalog,pool,"fixture",{seed,policy},exposure,load);
+          const result=await run("unseen");
+          assert.equal(result.stage,"ready");
+          assert(legal.some(triplet=>triplet.every((key,i)=>key===result.plan.keys[i])));
+          assert.equal(tier(result.plan.keys),best);
+          const strict=await run("unseen_strict");
+          if (best===0) assert.equal(tier(strict.plan.keys),0);
+          else assert.equal(strict.reasonCode,"supply_insufficient");
+        }
+      }
+    }
+  }
 });

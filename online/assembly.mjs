@@ -176,6 +176,8 @@ async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resol
   const m = /^([AB]):(\d+(?:\+\d+)?)$/.exec(binding.slot);
   if (!m) return {ok:false,key,reason:"slot"};
   const section = m[1], points = m[2].split("+").map(Number);
+  if (!points.every(positive) || !positive(points.reduce((sum,point)=>sum+point,0)))
+    return {ok:false,key,reason:"slot"};
   if (meta.demand !== undefined && !validDemand(meta.demand))
     return {ok:false,key,reason:"demand"};
   const q = await load(object);
@@ -295,13 +297,13 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
         reason:"supply_insufficient: 条件に合う未見の承認済み問題が残っていません。既見問題での穴埋めは行いません。"};
     }
     const candidates = deterministicShuffle(filtered, seed);
-    let best = [], budget = 4000;
+    let best = [], budget = 4000, exhausted = false;
     function visitDrill(offset, picked) {
-      if (--budget < 0) return false;
       if (picked.length > best.length) best = picked;
       if (picked.length === size) return true;
       if (picked.length + candidates.length - offset <= best.length) return false;
-      for (let i = offset; i < candidates.length && budget > 0; i++) {
+      for (let i = offset; i < candidates.length; i++) {
+        if (budget-- === 0) { exhausted = true; return false; }
         const cand = candidates[i];
         const ok = picked.every(p =>
           p.meta.id !== cand.meta.id &&
@@ -309,10 +311,15 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
           (!cand.source || p.source !== cand.source) &&
           !enemySet.has([p.key,cand.key].sort().join(":")));
         if (ok && visitDrill(i + 1, [...picked, cand])) return true;
+        if (exhausted) return false;
       }
       return false;
     }
     visitDrill(0, []);
+    if (exhausted) {
+      return {ok:false,stage:"failed",reasonCode:"search_exhausted",
+        reason:"search_exhausted: 探索上限内に希望大問数の編成が完了しませんでした。"};
+    }
     if (!best.length) {
       return {ok:false,stage:"insufficient",reasonCode:"supply_insufficient",
         reason:"supply_insufficient: 重複・敵対制約を満たす問題集合を構成できません。"};

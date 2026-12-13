@@ -3,6 +3,30 @@ import {fingerprint,prepare,permitted,summary} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
+const recentJobs = "(SELECT count(*) FROM generation_jobs WHERE owner=? AND updated>?)<48";
+
+async function checkJobQuota(db, owner, now) {
+  const {available} = await db.prepare(`SELECT ${recentJobs} AS available`).bind(owner,now-3600).first();
+  if (!available) throw new RangeError("job quota");
+}
+
+async function storeReadyPlan(db, owner, request, index, plan, kind, now) {
+  const id = crypto.randomUUID();
+  await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
+      SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24
+        AND ${recentJobs} AND NOT EXISTS(SELECT 1 FROM generation_jobs WHERE owner=? AND dedupe=?)`)
+      .bind(id,owner,request,index,now,JSON.stringify(plan),owner,now-3600,owner,now-3600,owner,request),
+    db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
+      SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
+      .bind(crypto.randomUUID(),kind,id,owner),
+  ]);
+}
+
+async function currentAssemblyContract(catalog, plan) {
+  const pool = catalog.pools?.find(p => p.id === plan.assembly.poolId && p.active);
+  return pool && await fingerprint(pool) === plan.assembly.poolDigest;
+}
 
 async function loadOwnerExposure(db, owner) {
   const [qe, leg] = await db.batch([
@@ -80,17 +104,12 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
       ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
     let row = await find();
     if (!row) {
+      const now = seconds();
+      await checkJobQuota(db,owner,now);
       const course = catalog.courses[index];
       const plan = await prepare(catalog,course,hash,load,auth);
-      const id = crypto.randomUUID(), now = seconds();
-      await db.batch([
-        db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
-          SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24`)
-          .bind(id,owner,request,index,now,JSON.stringify(plan),owner,now-3600),
-        db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
-          SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
-          .bind(crypto.randomUUID(),course.mode==="A"?"source":course.mode==="C"?"variant":"assembly",id,owner),
-      ]);
+      const kind = course.mode==="A" ? "source" : course.mode==="C" ? "variant" : "assembly";
+      await storeReadyPlan(db,owner,request,index,plan,kind,seconds());
       row = await find();
     }
     if (!row || row.course_index!==index) throw new RangeError();
@@ -107,6 +126,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
     WHERE j.owner=? AND j.dedupe=?`).bind(owner,request).first();
   let existing = await findJob();
   if (!existing) {
+    await checkJobQuota(db,owner,seconds());
     const exposure = await loadOwnerExposure(db, owner);
     const outcome = await assemblePoolPlan(
       catalog, parsed.pool, hash,
@@ -117,20 +137,12 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
     const courseIdx = -(parsed.poolIndex + 1);
     if (outcome.ok) {
       outcome.plan.assembly.intentSig = intentSig;
-      const id = crypto.randomUUID();
-      await db.batch([
-        db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
-          SELECT ?,?,?,?,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND created>?)<24`)
-          .bind(id,owner,request,courseIdx,now,JSON.stringify(outcome.plan),owner,now-3600),
-        db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
-          SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE id=? AND owner=?`)
-          .bind(crypto.randomUUID(),outcome.kind,id,owner),
-      ]);
+      await storeReadyPlan(db,owner,request,courseIdx,outcome.plan,outcome.kind,now);
     } else {
       const jobId = crypto.randomUUID();
       const storedReason = `[${intentSig}] ${outcome.reason}`;
       await db.prepare(`INSERT OR IGNORE INTO generation_jobs(id,owner,dedupe,kind,stage,reason,plan_id,updated)
-        SELECT ?,?,?,?, ?,?,NULL,? WHERE (SELECT count(*) FROM generation_jobs WHERE owner=? AND updated>?)<48`)
+        SELECT ?,?,?,?, ?,?,NULL,? WHERE ${recentJobs}`)
         .bind(jobId,owner,request,parsed.pool.mode==="B"?"source":"assembly",outcome.stage,storedReason,now,owner,now-3600).run();
     }
     existing = await findJob();
@@ -139,7 +151,8 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth) {
   if (existing.stage === "ready") {
     if (existing.course_index !== -(parsed.poolIndex + 1) || !existing.frozen) throw new RangeError();
     const plan = JSON.parse(existing.frozen);
-    if (plan.assembly?.intentSig !== intentSig || !permitted(catalog,plan,auth)) throw new RangeError();
+    if (plan.assembly?.intentSig !== intentSig || !permitted(catalog,plan,auth) ||
+        !await currentAssemblyContract(catalog,plan)) throw new RangeError();
     return {planId:existing.plan_id,jobId:existing.id,stage:"ready",...planSummaryResponse(plan)};
   }
   if (!existing.reason?.startsWith(`[${intentSig}] `)) throw new RangeError();
@@ -158,6 +171,12 @@ export async function startPlan(db,catalog,owner,doc,auth,load) {
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
+  if (plan.assembly && !await currentAssemblyContract(catalog,plan)) {
+    // An already-started attempt may be replayed while its members remain permitted.
+    const started = await db.prepare("SELECT 1 FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
+      .bind(owner,planId,request).first();
+    if (!started) throw new RangeError("assembly contract changed");
+  }
   // Read once. A missing or damaged object must not consume a plan or its time.
   const questions = await load(plan);
   const id = crypto.randomUUID(), now = seconds();
