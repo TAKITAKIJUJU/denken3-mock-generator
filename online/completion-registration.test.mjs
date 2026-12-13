@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {runtime} from "./test-runtime.mjs";
 import {fixtureIssuer,installSignedFixture} from "./completion-multi-fixture.mjs";
 import {fingerprint} from "./contracts.mjs";
-import {registerApprovedVariant} from "./completion-registration.mjs";
+import {previewVariantApproval,registerApprovedVariant} from "./completion-registration.mjs";
 import {importSignedEdition} from "./completion-import.mjs";
 
 test("an independently signed C decision can register only its exact checked, owned job",async t=>{
@@ -33,6 +33,9 @@ test("an independently signed C decision can register only its exact checked, ow
   const operator={isolated:true,db,bucket,checkpoint:signed.checkpoint,releaseTrust:signed.trustPem,
     reviewTrust:reviewer.trustPem};
   const act=async (receipt,options)=>registerApprovedVariant({...operator,receipt:receipt??await seal(),...options});
+  const preview=(options={})=>previewVariantApproval({...operator,owner:s.owner,job:s.job,
+    edition:s.edition,expires:s.expires,...options});
+  await assert.rejects(preview()); // no checked job to preview
   await assert.rejects(act()); // no completed independent candidate evidence
   // This fixture seeds the finished local review boundary; the actual local
   // runner and its one-use lease are verified by the existing runtime tests.
@@ -48,7 +51,13 @@ test("an independently signed C decision can register only its exact checked, ow
     await assert.rejects(act(await reviewer.seal({...s,...change})));
   await assert.rejects(act(await signed.issuer.seal(s),{reviewTrust:signed.trustPem+"\n"}));
   assert.equal((await db.prepare("SELECT count(*) n FROM plans").first()).n,0);
-  const receipt=await seal();
+  for(const input of [{isolated:false},{owner:"b".repeat(64)},{edition:"b".repeat(64)},{expires:0}])
+    await assert.rejects(preview(input));
+  const unsigned=await preview();
+  assert.deepEqual(unsigned,{statement:s,subject:"theory",delivery:"HOLD",signatureStatus:"unsigned"});
+  assert.equal((await db.prepare("SELECT count(*) n FROM plans").first()).n,0);
+  assert.equal((await db.prepare("SELECT stage FROM generation_jobs WHERE id=?").bind(s.job).first()).stage,"awaiting_approval");
+  const receipt=await reviewer.seal(unsigned.statement);
   const results=await Promise.all([act(receipt),act(receipt)]);
   assert.deepEqual(results[0],results[1]);
   const id=results[0].planId;
@@ -62,5 +71,6 @@ test("an independently signed C decision can register only its exact checked, ow
     withdrawn:[release.edition,release.registry]});
   assert.equal((await importSignedEdition({...signed,db,bucket,receipt:revoked})).state,"revoked");
   await assert.rejects(act(receipt));
+  await assert.rejects(preview());
   await api("session",{id:attempt.id},409);
 });

@@ -39,30 +39,67 @@ async function reader(bucket,digest,limit=524288) {
 }
 const json=bytes=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
 
-// Registry and legal gates are never set here. The separately activated
-// catalog must already contain the exact approved edition. The second signer
-// explicitly ties that edition to the audited job output (not a caller's label).
-export async function registerApprovedVariant({isolated,bucket,db,releaseTrust,reviewTrust,checkpoint,receipt}) {
+// The activated catalog and independent reviewer are separate sources of
+// evidence. Preparing a statement below neither signs nor registers anything.
+async function resolveEdition({bucket,db,releaseTrust,checkpoint},s) {
+  const head=await readAuthority(db,bucket,releaseTrust,checkpoint);
+  const active=head?.receipt.statement;
+  expect(head?.digest===s.release && active?.catalog===s.catalog &&
+    active?.purpose===multiPurpose && active?.state==="prepared" && s.expires<=active.expires);
+  let bank=json(await reader(bucket,s.catalog,2*1024*1024));
+  if (bank.schema===3) bank=await readShards(bank,k=>reader(bucket,k),active);
+  const auth=await authorizeCatalog(bank,releaseTrust);
+  expect(auth.ok && auth.mode==="signed" && await matches(active,bank,s.catalog));
+  auth.multi=true;
+  const indexes=[];
+  for (const [i,course] of bank.courses.entries())
+    if (course.mode==="C" && await fingerprint(course)===s.edition) indexes.push(i);
+  expect(indexes.length===1);
+  const index=indexes[0], course=bank.courses[index];
+  const plan=await prepare(bank,course,s.catalog,async key=>json(await reader(bucket,key)),auth);
+  expect(permitted(bank,plan,auth));
+  return {head,index,course,plan};
+}
+
+// Metadata-only preview for an offline operator. The operator must provide
+// the job and owner explicitly; the original job contents stay in the
+// separately reviewed private package. No signing, no write, no web route.
+export async function previewVariantApproval(options) {
   try {
+    const {isolated,bucket,db,releaseTrust,checkpoint,owner,job,edition,expires}=options;
+    expect(isolated===true && bucket && db && sha(owner) && uuid(job) && sha(edition) &&
+      Number.isSafeInteger(expires) && expires>now());
+    const head=await readAuthority(db,bucket,releaseTrust,checkpoint);
+    expect(head?.receipt.statement.state==="prepared");
+    const sql=db.withSession ? db.withSession("first-primary") : db;
+    const decision=admissionBindings(head);
+    const {results}=await sql.prepare(`SELECT w.subject,l.input_sha AS input,l.output_sha AS output
+      FROM generation_jobs j JOIN generation_work w ON w.owner=j.owner AND w.job=j.id
+      JOIN generation_leases l ON l.owner=j.owner AND l.job=j.id
+      WHERE j.owner=? AND j.id=? AND j.kind='variant' AND j.stage='awaiting_approval'
+        AND j.reason='review_pending' AND j.plan_id IS NULL AND l.checked IS NOT NULL
+        AND l.finished IS NOT NULL AND ? > unixepoch() AND ${activeAdmissionSQL}
+      LIMIT 2`).bind(owner,job,expires,...decision).all();
+    expect(results.length===1);
+    const {subject,input,output}=results[0];
+    expect(sha(input) && sha(output));
+    const statement={purpose,owner,job,edition,expires,input,output,
+      catalog:head.receipt.statement.catalog,release:head.digest};
+    const {course}=await resolveEdition(options,statement);
+    expect(course.rules.profile.subject===subject);
+    return {statement,subject,delivery:"HOLD",signatureStatus:"unsigned"};
+  } catch { throw new RangeError("approved job unavailable"); }
+}
+
+// Revalidate both exact version and checked job under current D1 authority
+// at registration. No prior preview is required or trusted as authorization.
+export async function registerApprovedVariant(options) {
+  try {
+    const {isolated,bucket,db,releaseTrust,reviewTrust,receipt}=options;
     expect(isolated===true && bucket && db);
     const copy=structuredClone(receipt), s=await approval(copy,releaseTrust,reviewTrust);
     const proof=await fingerprint(copy);
-    const head=await readAuthority(db,bucket,releaseTrust,checkpoint);
-    const active=head?.receipt.statement;
-    expect(head?.digest===s.release && active?.catalog===s.catalog &&
-      active?.purpose===multiPurpose && active?.state==="prepared" && s.expires<=active.expires);
-    let bank=json(await reader(bucket,s.catalog,2*1024*1024));
-    if (bank.schema===3) bank=await readShards(bank,k=>reader(bucket,k),active);
-    const auth=await authorizeCatalog(bank,releaseTrust);
-    expect(auth.ok && auth.mode==="signed" && await matches(active,bank,s.catalog));
-    auth.multi=true;
-    const indexes=[];
-    for (const [i,course] of bank.courses.entries())
-      if (course.mode==="C" && await fingerprint(course)===s.edition) indexes.push(i);
-    expect(indexes.length===1);
-    const index=indexes[0], course=bank.courses[index];
-    const plan=await prepare(bank,course,s.catalog,async key=>json(await reader(bucket,key)),auth);
-    expect(permitted(bank,plan,auth));
+    const {head,index,course,plan}=await resolveEdition(options,s);
     plan.admission=head.digest;
     plan.jobApproval=proof;
     const sql=db.withSession ? db.withSession("first-primary") : db;

@@ -331,3 +331,24 @@ test("the last plan slot and the global operator budget are independent and atom
   }
   assert.equal((await db.prepare("SELECT count(*) n FROM generation_leases").first()).n,12);
 });
+
+test("an awaiting-review request suppresses duplicates on the same catalog only",async t=>{
+  const {api,db,work,r,second}=await setup(t);
+  const original=submit("theory"), first=await api("jobs",original);
+  const {owner}=await work(first.jobId);
+  await db.prepare("UPDATE generation_jobs SET stage='awaiting_approval',reason='review_pending' WHERE id=?")
+    .bind(first.jobId).run();
+  assert.equal((await api("jobs",original)).jobId,first.jobId);
+  await api("jobs",submit("theory"),409);
+  const other=await api("jobs",submit("theory"),200,second);
+  assert.notEqual(other.jobId,first.jobId);
+  const view=await api("jobs");
+  assert.equal(view.jobs.length,1);
+  assert.equal(view.jobs[0].stage,"awaiting_approval");
+  await r.replace({...r.bank,courses:r.bank.courses.map((c,i)=>i?c:{...c,label:c.label+" (revision)"})});
+  const replacement=await api("jobs",submit("theory"));
+  assert.notEqual(replacement.jobId,first.jobId);
+  const retired=await (await r.db()).prepare("SELECT stage,reason FROM generation_jobs WHERE owner=? AND id=?")
+    .bind(owner,first.jobId).first();
+  assert.deepEqual(retired,{stage:"hold",reason:"input_changed"});
+});

@@ -83,7 +83,7 @@ export async function requestJob(db,catalog,hash,owner,doc,auth) {
       SELECT ?,?,?,?,'accepted',?,? WHERE
       (SELECT count(*) FROM generation_jobs WHERE owner=? AND updated>?)<48
       AND NOT EXISTS(SELECT 1 FROM generation_jobs j JOIN generation_work w ON j.id=w.job
-        WHERE j.owner=? AND j.kind=? AND w.subject=? AND w.catalog=? AND j.stage IN ('accepted','running','verifying'))
+        WHERE j.owner=? AND j.kind=? AND w.subject=? AND w.catalog=? AND j.stage IN ('accepted','running','verifying','awaiting_approval'))
       AND (? IS NULL OR EXISTS(
         SELECT 1 FROM generation_jobs j JOIN generation_work w ON j.id=w.job
         WHERE j.owner=? AND j.id=? AND j.kind=? AND w.subject=?
