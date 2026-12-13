@@ -75,7 +75,11 @@ test("local operator runs the real Python adapter twice, never releases a draft"
   const {api,db,work}=await setup(t);
   const {jobId}=await api("jobs",submit("law"));
   const {owner,catalog}=await work(jobId);
-  const status=await runLocal(db,owner,jobId,catalog);
+  const events=[];
+  const status=await runLocal(db,owner,jobId,catalog,50000,event=>events.push(event));
+  t.diagnostic(JSON.stringify(events));
+  assert.deepEqual(events.map(e=>e.phase),["version","prepare","inspect"]);
+  assert(events.every(e=>e.exitCode===0 && !e.fault && !e.timedOut && e.correlationId===jobId));
   assert.equal(status.claimed,true);
   assert.equal(status.compared,2,JSON.stringify(status));
   assert(["awaiting_approval","hold"].includes(status.stage));
@@ -303,7 +307,11 @@ test("operator deadline, changed code after interruption and an incomplete packe
   await mkdir(partial,{mode:0o700});
   t.after(()=>rm(partial,{force:true,recursive:true}));
   await writeFile(new URL("manifest.json",partial),"{",{mode:0o600});
-  assert.deepEqual(await runLocal(db,owner,c,catalog),failed);
+  const trace=[];
+  assert.deepEqual(await runLocal(db,owner,c,catalog,50000,e=>trace.push(e)),failed);
+  t.diagnostic(JSON.stringify(trace));
+  assert(trace.at(-1).phase==="prepare" && trace.at(-1).exitCode===4 &&
+    trace.at(-1).fault==="packet_mismatch" && !trace.at(-1).timedOut);
   const list=await api("jobs");
   assert.deepEqual(list.jobs.map(j=>j.reasonCode),["generation_failed","input_changed","generation_failed"]);
   assert(list.jobs.every(j=>!j.startable && !j.planId));
@@ -351,4 +359,52 @@ test("an awaiting-review request suppresses duplicates on the same catalog only"
   const retired=await (await r.db()).prepare("SELECT stage,reason FROM generation_jobs WHERE owner=? AND id=?")
     .bind(owner,first.jobId).first();
   assert.deepEqual(retired,{stage:"hold",reason:"input_changed"});
+});
+
+test("a stale runner pin yields one bound HOLD event, not a draft or reusable receipt",async t=>{
+  const {api,db,work,second}=await setup(t);
+  const {jobId}=await api("jobs",submit("law"));
+  const {owner,catalog}=await work(jobId);
+  const ticket=await claim(db,owner,jobId,catalog,version);
+  const error=await reviewStep(db,ticket,"prepare").catch(e=>e);
+  assert.equal(error.fault,"dependency_changed");
+  await assert.rejects(transition(db,ticket,"hold","input_changed",{...error}));
+  await assert.rejects(transition(db,{...ticket},"hold","input_changed",error));
+  await assert.rejects(transition(db,ticket,"verifying",null,error));
+  await transition(db,ticket,"hold","input_changed",error);
+  await assert.rejects(transition(db,ticket,"hold","input_changed",error));
+  const {jobs:[row]}=await api("jobs");
+  assert.equal(row.stage,"hold");
+  assert.equal(row.reasonCode,"input_changed");
+  assert(row.retryable && row.jobId===jobId && !row.startable && !row.planId);
+  assert.deepEqual((await api("jobs",undefined,200,second)).jobs,[]);
+  assert.deepEqual(await db.prepare(`SELECT output_sha, checked, finished IS NOT NULL as complete
+    FROM generation_leases WHERE job=?`).bind(jobId).first(),{output_sha:null,checked:null,complete:1});
+});
+
+test("operator diagnostics record deadline and signal without leaking either",async t=>{
+  const {api,db,work}=await setup(t);
+  const {jobId}=await api("jobs",submit("law"));
+  const {owner,catalog}=await work(jobId);
+  const events=[];
+  const result=await runLocal(db,owner,jobId,catalog,1,event=>{
+    events.push(event);
+    throw new Error("log writer unavailable");
+  });
+  assert.deepEqual(result,{claimed:true,stage:"failed",reason:"generation_failed"});
+  assert.deepEqual(events.map(e=>e.phase),["version","prepare"]);
+  const [v,d]=events;
+  assert.equal(v.exitCode,0);
+  assert.equal(d.fault,"deadline");
+  assert(d.timedOut && d.deadlineMs===1 && d.signal==="SIGKILL" && d.exitCode===null);
+  for (const e of events) {
+    assert.equal(e.correlationId,jobId);
+    assert(Number.isSafeInteger(e.elapsedMs) && e.elapsedMs>=0);
+    assert.deepEqual(Object.keys(e).sort(),["correlationId","deadlineMs","elapsedMs","exitCode",
+      "fault","phase","signal","timedOut"]);
+    assert(JSON.stringify(e).length<320);
+  }
+  const {jobs:[row]}=await api("jobs");
+  assert(row.jobId===d.correlationId && row.reasonCode==="generation_failed" && row.retryable);
+  assert(!/deadline|diagnostic|exitCode|stderr|signal|timedOut|input_sha|seed|lease(?!Expired)/.test(JSON.stringify(row)));
 });

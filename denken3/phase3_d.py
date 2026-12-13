@@ -25,6 +25,7 @@ from . import paper_two, phase2_review
 from .choices import normalized, numeric_issue, shown_number
 from .circuits import MATH, SVG, diagram, quantity_label, solve, validate_markup
 from .exam import VerifiedItem, public_item
+from .display_choices import numeric_draft, projection_checks
 from .exam_session import THEORY
 from .job import save_json
 from .models import Circuit, Item, digest, hashes
@@ -243,6 +244,7 @@ class Probe:
     def blind(self):
         # Internal option IDs such as "correct" must never cross this boundary.
         visible = public_item(VerifiedItem(self.item, {"figure": self.figure}))
+        projection_checks(self.item, visible, "D")
         return {"stem": visible["stem"], "figure": str(visible["figure"]), "parts": [
             {"number": p["number"], "prompt": p["prompt"],
              "choices": [c["text"] for c in p["choices"]]} for p in visible["parts"]]}
@@ -274,7 +276,7 @@ def build_probe(name, seed):
             raise ValueError(error)
     if any(skills.quality_flags(item).values()):
         raise ValueError("editorial_outlier")
-    return Probe(item, figure, solution, tuple(formula))
+    return Probe(numeric_draft(item), figure, solution, tuple(formula))
 
 
 def _read(name, blind):

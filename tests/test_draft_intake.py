@@ -53,3 +53,9 @@ def test_non_reconciled_blind_choice_rejected(tmp_path):
     def change(p,r): del r["17b"]
     with pytest.raises(ValueError,match="review_shape"):
         prepare(*_inputs(tmp_path,change=change))
+
+
+def test_blind_numeric_disorder_blocks_intake_without_repair(tmp_path):
+    def change(p,r): p["questions"][0]["parts"][0]["options"]=["1","2","4","5","3"]
+    with pytest.raises(ValueError,match="display_quality_gate"):
+        prepare(*_inputs(tmp_path,change=change))

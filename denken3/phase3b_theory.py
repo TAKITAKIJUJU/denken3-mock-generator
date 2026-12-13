@@ -16,6 +16,7 @@ import sympy as sp
 
 from . import phase2_review, phase3_d as prior
 from .choices import normalized, numeric_issue, shown_number
+from .display_choices import numeric_draft
 from .circuits import MATH, SVG, validate_markup
 from .models import Item, digest, hashes
 from .paper_two_theory import EXTRAS
@@ -212,7 +213,7 @@ def _assemble(name, d, seed):
         raise ValueError(err)
     if skills.quality_flags(item):
         raise ValueError("editorial_outlier")
-    return prior.Probe(item, _figure(name, d), _figure(name, d, True), (convert(LATEX[name]),))
+    return prior.Probe(numeric_draft(item), _figure(name, d), _figure(name, d, True), (convert(LATEX[name]),))
 
 
 def build_probe(name, seed):

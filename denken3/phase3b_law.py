@@ -17,6 +17,7 @@ from .circuits import SVG
 from .exam import ENV, VerifiedItem, public_item, trusted
 from .law_fixed import PROFILE as RECORDED
 from .models import Item, digest, duplicate_signature, hashes
+from .display_choices import numeric_draft, position_review, projection_checks
 from .phase3_law import (PROFILE, Hold, _require, fixture, generate, verify_fragment)
 from .phase3b_law_cases import CASES, authority, check_case, generate_case
 from .phase3b_law_numeric import REG, check_numeric, diagram, numeric, read_parameters
@@ -214,16 +215,36 @@ def score(mode, blocks, selections, seed=0):
     return sum(expected[k].points for k,v in selections.items() if v == expected[k].answer)
 
 
-def law_packs(seed=0):
+def law_packs(seed=0, *, ordered=False):
+    # Raw stage()/check_frame() remain reproducible seed-control fixtures.
+    # The job adapter requests a new display revision, not a mutation of
+    # those previously measured fixtures or of any source/registry object.
     blind = {"papers": {}, "synthetic": True}
     expert = {"papers": {}, "status": "HOLD", "synthetic": True, "approvals": 0}
     for mode in MODES:
         blocks = stage(mode, seed)
         review = check_frame(mode, blocks, seed)
-        blind["papers"][mode] = [
-            {**public_item(VerifiedItem(b.item, {"figure": b.svg})), "number": str(b.number),
-             "hash": r["receipt"], "points": [p.points for p in b.item.parts]}
-            for b, r in zip(blocks, review["reviews"], strict=True)]
+        rows, positions, diagnostics = [], [], []
+        for b, r in zip(blocks, review["reviews"], strict=True):
+            item = numeric_draft(b.item) if ordered and mode == "D" else b.item
+            view = public_item(VerifiedItem(item, {"figure": b.svg}))
+            if ordered:
+                diagnostics.extend(projection_checks(item, view, mode))
+                positions.extend(next(i for i, c in enumerate(p.choices, 1) if c.id == p.answer)
+                                 for p in item.parts)
+            if ordered and mode == "D":
+                # Underlying solve proofs are keyed by stable ID, never ordinal.
+                review["items"][b.number-1] = item.model_dump(mode="json")
+                pins = hashes(item, [b.svg, ""], review["rules"])
+                r["inputs"].update(pre_order_receipt=r["receipt"], display_policy="numeric-asc-v1",
+                                   components=pins, audit_key=audit_key(pins), rendered=digest(view))
+                r["receipt"] = digest(r["inputs"])
+            rows.append({**view, "number": str(b.number), "hash": r["receipt"],
+                         "points": [p.points for p in item.parts]})
+        if ordered:
+            review["display_checks"] = diagnostics
+            review["warnings"] = position_review(positions)["warnings"]
+        blind["papers"][mode] = rows
         expert["papers"][mode] = review
     return blind, expert
 
@@ -245,8 +266,8 @@ def law_html(blind, mode):
                      "tr>:first-child{width:2.3rem}svg{display:block;margin:auto}</style>"))
 
 
-def law_summary(seed=0):
-    blind, expert = law_packs(seed)
+def law_summary(seed=0, *, ordered=False):
+    blind, expert = law_packs(seed, ordered=ordered)
     return {"subject": "law", "seed": seed, "synthetic": True, "only_fictional_rules": True,
             "minutes": 65, "complete_papers": 2, "domains": list(TOPICS.values()),
             "frames": {mode: {"slots": len(paper["items"]), "targets": paper["score_path"]["mandatory"],

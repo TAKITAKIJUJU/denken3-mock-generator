@@ -21,6 +21,14 @@ from . import phase3, phase3b
 from .models import Model, canonical, digest
 
 
+class InputChanged(ValueError):
+    """A generator dependency no longer matches the reservation."""
+
+
+class PacketMismatch(ValueError):
+    """An existing packet is incomplete, changed or from a different run."""
+
+
 class Work(Model):
     job: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     kind: Literal["variant", "authoring"]
@@ -126,13 +134,13 @@ def _render(work):
 
 def execute(work: Work, action: str):
     if action not in ("prepare", "inspect") or work.code != version():
-        raise ValueError("input changed")
+        raise InputChanged("input changed")
     payload = work.model_dump()
     key = digest(payload)
     path = _location(key)
     expected, reason = _render(work)
     if version() != work.code:
-        raise ValueError("inputs changed during evaluation")
+        raise InputChanged("inputs changed during evaluation")
     from hashlib import sha256
     manifest = {"schema": "completion-review-v1", "request": payload, "reason": reason,
                 "outputs": {k: sha256(v).hexdigest() for k, v in expected.items()}}
@@ -150,10 +158,16 @@ def execute(work: Work, action: str):
                 shutil.rmtree(stack)
     # Rebuild both candidates from the pinned input in a fresh process on
     # inspect, instead of trusting claims made in a local manifest.
-    if (not path.is_dir() or path.is_symlink()
-            or canonical(phase3._json(path / "manifest.json")) != canonical(manifest)
-            or phase3.private_files(path) != manifest["outputs"]):
-        raise ValueError("review readback mismatch")
+    try:
+        matches = (path.is_dir() and not path.is_symlink()
+                   and canonical(phase3._json(path / "manifest.json")) == canonical(manifest)
+                   and phase3.private_files(path) == manifest["outputs"])
+    except (ValueError, OSError) as exc:
+        raise PacketMismatch("review readback mismatch") from exc
+    if not matches:
+        raise PacketMismatch("review readback mismatch")
+    if version() != work.code:
+        raise InputChanged("inputs changed during readback")
     return {"input": key, "output": digest(manifest), "reason": reason, "compared": 2,
             "approval": "pending", "delivery": "HOLD"}
 
@@ -172,8 +186,21 @@ def main():
                 raise ValueError("input size")
             work = Work.model_validate(json.loads(raw))
             result = execute(work, action)
-    except Exception:
-        cli.exit(1, '{"error":"review_unavailable"}\n')
+    except Exception as exc:
+        # The private Node adapter branches only on fixed exit codes. Never
+        # serialize a traceback, a path, a solver expression or a work packet.
+        code = 1
+        if isinstance(exc, InputChanged):
+            code = 3
+        elif isinstance(exc, PacketMismatch):
+            code = 4
+        elif isinstance(exc, ValueError) and exc.args == ("timeout",):
+            code = 5
+        elif isinstance(exc, ValueError) and exc.args == ("resource_limit",):
+            code = 6
+        elif isinstance(exc, OSError):
+            code = 7
+        cli.exit(code, '{"error":"review_unavailable"}\n')
     print(canonical(result).decode())
 
 

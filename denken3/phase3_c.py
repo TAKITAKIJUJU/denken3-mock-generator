@@ -17,6 +17,7 @@ from xml.etree.ElementTree import fromstring
 from . import phase2_review as p2
 from .audit import audit_key
 from .choices import numeric_issue
+from .display_choices import projection_checks
 from .exam import ROOT, blind_review, check_fixed
 from .job import file_digest
 from .knowledge.workflow import artifact, recipe_sha256
@@ -378,6 +379,7 @@ def _slot(contract, blueprint, recipe, slot):
                   "explanation": "pinned-not-expert-approved", "ruleVersion": digest(contract["shape"]),
                   "demand": _demand(recipe, item), "components": schema2_versions(after, contract["shape"]),
                   "auditInput": audit_key(entry.result["hashes"]), "localHashes": entry.result["hashes"]}
+        checks["display"] = projection_checks(item, after, "C")
         if readback:
             checks["readback"] = readback
         return row, entry, {"sourceQuestion": before, "checks": checks}

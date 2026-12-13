@@ -80,7 +80,9 @@ function projection(plan, rows) {
     parts:q.parts.map((p,j) => {
       const slot = `${i+1}.${j+1}`;
       keys[slot] = {...pick(p,["correct","lines","rationales","formula"]), figure:q.solution_figure};
-      return {...pick(p,["number","prompt","columns","choices","points"]),slot};
+      // The display position (not a stable/private choice ID) is the radio value.
+      return {...pick(p,["number","prompt","columns","points"]),
+        choices:p.choices.map(c=>pick(c,["text","cells","math"])),slot};
     }),
   }));
   const points = q => q.parts.reduce((n,p) => n+p.points,0);

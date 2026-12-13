@@ -1,5 +1,5 @@
 // Deterministic bounded assembly for signed/synthetic Schema 2 pools (Modes D, B, E).
-import {allowedMember,components,effectiveAuth,fingerprint,provenance,summary,versions} from "./contracts.mjs";
+import {allowedMember,components,effectiveAuth,fingerprint,provenance,requireDisplay,summary,versions} from "./contracts.mjs";
 
 const assert = (ok,reason) => { if (!ok) throw new RangeError(reason); };
 const text = v => typeof v === "string" && v.trim().length > 0;
@@ -189,7 +189,7 @@ async function inspectMetadata(catalog, key, pool, memberRulesHash, resolved) {
   return {ok:true,key,member,meta,section,points,source,demand:meta.demand ?? null};
 }
 
-async function checkQuestion({member,section,points},pool,load) {
+async function checkQuestion({member,section,points},pool,load,resolved) {
   const {binding:{object},versions:parts}=member;
   const q = await load(object);
   if (!text(q.stem) || q.number !== "" || q.parts.length !== (section==="A"?1:2) ||
@@ -200,6 +200,7 @@ async function checkQuestion({member,section,points},pool,load) {
   const computed = await versions(q, pool.memberRules);
   if (!components.every(k=>parts[k]===computed[k]))
     throw new RangeError("component");
+  requireDisplay(q,member.binding.meta.origin.kind,resolved);
   return q.parts.map(p=>p.choices.map(c=>c.id));
 }
 
@@ -207,7 +208,7 @@ async function checkQuestion({member,section,points},pool,load) {
 // Never select the lazy path here, even when the issuer signs a whole pool.
 export async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
   const item=await inspectMetadata(catalog,key,pool,memberRulesHash,resolved);
-  if (item.ok) item.order=await checkQuestion(item,pool,load);
+  if (item.ok) item.order=await checkQuestion(item,pool,load,resolved);
   return item;
 }
 
@@ -287,7 +288,7 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   const entriesFor = chosen => Promise.all(chosen.map(async item => ({
     binding:item.member.binding,versions:item.member.versions,source:item.source,
     id:item.meta.id,family:item.meta.family,
-    order:selective ? await checkQuestion(item,pool,load) : item.order,
+    order:selective ? await checkQuestion(item,pool,load,resolved) : item.order,
     ...(resolved.mode==="signed" ? {audit:item.member.audit} : {}),
   })));
   const approved = inspected.filter(x => x.ok);

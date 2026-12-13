@@ -103,8 +103,8 @@ def _payload(request, catalog):
         return blind, expert, power_summary(request.seed)
     if request.scope == "law":
         from .phase3b_law import law_html, law_packs, law_summary
-        blind, expert = law_packs(request.seed)
-        return {key: law_html(blind, key) for key in ("C", "D")}, expert, law_summary(request.seed)
+        blind, expert = law_packs(request.seed, ordered=True)
+        return {key: law_html(blind, key) for key in ("C", "D")}, expert, law_summary(request.seed, ordered=True)
     from .phase3b_theory import theory_packs
     blind, expert = theory_packs(request.seed, catalog=catalog)
     return blind, expert, expert["summary"]

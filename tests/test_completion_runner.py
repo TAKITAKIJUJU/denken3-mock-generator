@@ -58,3 +58,37 @@ def test_candidate_exhaustion_and_input_contract(draft, monkeypatch):
                    {"rights": "approved"}, {"source": "../private"}, {"kind": "assembly"}):
         with pytest.raises(ValueError):
             runner.Work.model_validate({**work.model_dump(), **values})
+
+
+@pytest.mark.parametrize("when", [0, 1, 2])
+def test_generator_drift_never_returns_a_receipt(draft, monkeypatch, when):
+    work, root = draft
+    calls = iter([work.code] * when + ["3" * 64])
+    monkeypatch.setattr(runner, "version", lambda: next(calls))
+    with pytest.raises(runner.InputChanged):
+        runner.execute(work, "prepare")
+    # A late change may leave a private packet but never a valid receipt.
+    assert len(list(root.iterdir())) == int(when == 2)
+    assert not list(root.glob(".working-*"))
+
+
+def test_private_exit_codes_never_serialize_work_or_raw_errors(draft, monkeypatch, capsys):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    work, _ = draft
+    monkeypatch.setattr(runner.sys, "argv", ["runner", "inspect"])
+    monkeypatch.setattr(runner.os, "umask", lambda _: None)
+    for error, status in ((runner.InputChanged("private"), 3),
+                          (runner.PacketMismatch("private"), 4),
+                          (ValueError("timeout"), 5), (ValueError("resource_limit"), 6),
+                          (OSError("private"), 7), (RuntimeError("private"), 1)):
+        def fail(*_, cause=error):
+            raise cause
+
+        monkeypatch.setattr(runner.sys, "stdin", SimpleNamespace(buffer=BytesIO(work.model_dump_json().encode())))
+        monkeypatch.setattr(runner, "execute", fail)
+        with pytest.raises(SystemExit) as exit_status:
+            runner.main()
+        out, err = capsys.readouterr()
+        assert exit_status.value.code == status and not out and err == '{"error":"review_unavailable"}\n'

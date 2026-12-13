@@ -311,6 +311,68 @@ export function permitted(catalog,plan,auth) {
     [...catalog.courses,...catalog.retained].some(c=>sameContract(c,plan.edition));
 }
 
+// Visible D labels are validated, never rewritten here. This guard only
+// rejects objective defects; speculative warnings belong in private review.
+// Keep unit grammar and arithmetic vectors in sync with display_choices.py.
+const foldLabel = s => s.normalize("NFKC").replaceAll("−","-").replaceAll("⁄","/").trim();
+const measure = new Map(["","回","倍","%","°","℃","台","個","m2","m3","m/s","m3/s"]
+  .map(u=>[u,[u,0]]));
+for (const base of "A V W Ω Hz C F H s m J N T Wb VA var Wh Pa S rad".split(" "))
+  for (const [p,n] of Object.entries({p:-12,n:-9,μ:-6,m:-3,"":0,k:3,M:6,G:9,T:12}))
+    measure.set(p+base,[base,n]);
+measure.set("turn",["回",0]).set("°C",["℃",0]);
+const decimal = "([+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+))";
+const scalar = new RegExp("^"+decimal+"(?:\\s*/\\s*"+decimal+")?"+
+  "(?:\\s*(?:[eE]|[×*]\\s*10\\s*\\^?)\\s*([+-]?[0-9]{1,3}))?"+
+  "\\s*(?:\\[([^\\[\\]]+)\\]|([a-zA-ZμΩ%°℃回倍台個0-9/]*))$");
+
+function decimalRatio(s) {
+  const [head,tail=""]=s.replaceAll(",","").split(".");
+  return [BigInt(head+tail),10n**BigInt(tail.length)];
+}
+
+function scalarRatio(label) {
+  if (label.length>128 || /[0-9][¼½¾⅐-⅞]/.test(label)) return null;
+  const hit=scalar.exec(foldLabel(label));
+  if (!hit) return null;
+  const [,num,den="1",exponent="0",bracket,unit]=hit;
+  const suffix=(bracket || unit || "").trim().replace(/^u/,"μ").replaceAll("ohm","Ω");
+  if (!measure.has(suffix)) return null;
+  const [base,scale]=measure.get(suffix);
+  const [a,b]=decimalRatio(num), [c,d]=decimalRatio(den);
+  assert(c!==0n && Math.abs(Number(exponent))<=36,"HOLD");
+  const power=Number(exponent)+scale, sign=c<0n ? -1n : 1n;
+  return {base,n:sign*a*d*10n**BigInt(Math.max(0,power)),d:sign*b*c*10n**BigInt(Math.max(0,-power))};
+}
+
+const explicitCue = /(?:正答|正解|正しい答え|正しい選択肢)\s*(?:は|:|=|[1-5])|\b(?:correct(?:_choice)?|answer_key)\b/i;
+export function requireDisplay(q,origin,auth) {
+  // Do not reinterpret old, directly signed archives. Operator admission
+  // opts in; A/B and source-expression C use their own evidence instead.
+  if (origin!=="original" || !(auth?.mode==="synthetic" || auth?.multi ||
+      auth?.enforceDisplay || auth?.admission)) return;
+  assert(!explicitCue.test(foldLabel(q.figure || "")),"HOLD");
+  for (const p of q.parts) {
+    const table=p.columns.length>0;
+    const labels=p.choices.map(c=>{
+      assert(typeof c.text==="string" && typeof c.math==="string" && Array.isArray(c.cells) &&
+        c.cells.length===p.columns.length && c.cells.every(text) && (table || text(c.text) || text(c.math)),"HOLD");
+      const shown=[...(table ? c.cells : [c.text]),c.math].map(foldLabel);
+      assert(!shown.some(x=>explicitCue.test(x)),"HOLD");
+      return JSON.stringify(shown);
+    });
+    assert(new Set(labels).size===5,"HOLD");
+    if (table || p.choices.some(c=>c.math.trim())) continue;
+    const values=p.choices.map(c=>scalarRatio(c.text));
+    if (values.every(Boolean)) {
+      for (let i=1;i<values.length;i++) {
+        const a=values[i-1], b=values[i];
+        assert(a.base===b.base && a.n*b.d < b.n*a.d,"HOLD");
+      }
+    }
+  }
+}
+
 export async function prepare(catalog,course,hash,load,auth) {
   const resolved = effectiveAuth(catalog,auth);
   assert(catalog.schema === 2 && resolved.ok,"HOLD");
@@ -339,6 +401,7 @@ export async function prepare(catalog,course,hash,load,auth) {
         p.choices.every(c=>text(c.id)) && new Set(p.choices.map(c=>c.id)).size===5),"question");
     const computed = await versions(q,course.rules);
     assert(components.every(k=>parts[k]===computed[k]),"component");
+    requireDisplay(q,meta.origin.kind,resolved);
     return {binding,versions:parts,source,id:meta.id,family:meta.family,order:q.parts.map(p=>p.choices.map(c=>c.id)),
       ...(resolved.mode === "signed" ? {audit:member.audit} : {})};
   }));

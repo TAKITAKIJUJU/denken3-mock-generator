@@ -13,6 +13,7 @@ import re
 from xml.etree import ElementTree
 
 from .models import canonical
+from .display_choices import inspect_choices
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX = 2_000_000
@@ -91,6 +92,7 @@ def prepare(paper_path: Path, opened_path: Path):
     wanted=set()
     observed=[]
     figures=0
+    review_flags={}
     for printed, q in zip(shape["slots"],questions,strict=True):
         n=int(printed["number"])
         _need(isinstance(q,dict) and type(q.get("number")) is int and q["number"]==n and q.get("section")==printed["section"]
@@ -112,12 +114,16 @@ def prepare(paper_path: Path, opened_path: Path):
             why=r.get("rationale")
             _need(type(r.get("choice")) is int and 1<=r["choice"]<=5 and type(why) is list and len(why)==5
                   and all(_text(v) for v in why),"review_shape")
+            rendering=inspect_choices(opts,mode="D",correct=r["choice"],figure=q.get("figure") or "")
+            _need(not rendering["errors"],"display_quality_gate")
+            if rendering["warnings"]:
+                review_flags[slot]=rendering["warnings"]
             observed.append({"unit":slot,"optionCount":5,"points":points})
     _need(wanted==set(keyed),"review_coverage")
     return {"schema":"private-fixed-d-readback-v1","id":paper["id"],"version":paper["version"],
             "subject":subject,"paper_sha256":body,"review_sha256":key_hash,
             "shape_sitting":shape["sitting"],"majors":len(questions),"units":len(observed),"figures":figures,
-            "unit_structure":observed,"formal_specialist":"not_granted","formal_rights":"not_granted",
+            "unit_structure":observed,"private_display_warnings":review_flags,"formal_specialist":"not_granted","formal_rights":"not_granted",
             "release":"HOLD","scope":"structure and byte binding only"}
 
 def main():

@@ -10,21 +10,60 @@ const sha = v=>typeof v==="string" && /^[0-9a-f]{64}$/.test(v);
 const check = v=>{ if (!v) throw new RangeError("review unavailable"); };
 const cwd = fileURLToPath(new URL("../",import.meta.url));
 
+// Operator-only diagnostics. The existing, owner-scoped public jobId serves
+// as correlation ID; never append diagnostics to a job reason or return them
+// to the browser. No stdout/stderr, paths, seed, lease or owner in events.
+const faults = new Map([[3,"dependency_changed"],[4,"packet_mismatch"],
+  [5,"solver_timeout"],[6,"solver_budget"],[7,"storage_failure"]]);
+class AdapterFault extends Error {
+  constructor(fault) { super("local inspection failed"); this.fault=fault; }
+}
+function diagnostics(job,sink) {
+  const correlationId = typeof job==="string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(job)
+    ? job : null;
+  return (phase,start,fault,details={})=>{
+    const event=Object.freeze({correlationId,phase,fault,
+      elapsedMs:Math.round(performance.now()-start),...details});
+    // A slow or broken log collector must not be an approval/transition gate.
+    try {
+      if (sink) Promise.resolve(sink(event)).catch(()=>{});
+      else if (fault) process.stderr.write(JSON.stringify(event)+"\n");
+    } catch { /* operator log sink unavailable */ }
+  };
+}
+
 // Only the operator process has this adapter. All values arrive as data over
 // stdin. No lease, owner, authentication key or configurable command is sent.
-async function python(action, input, deadline=50000) {
+async function python(action, input, deadline=50000, report) {
   check(Number.isSafeInteger(deadline) && deadline>0 && deadline<=50000);
   const py = existsSync(cwd+".venv/bin/python") ? cwd+".venv/bin/python" : "python3";
+  const deadlineMs=action==="version"?6000:deadline, start=performance.now();
   return new Promise((resolve,reject)=>{
-    const fail = ()=>reject(new Error("local inspection failed"));
+    let timedOut=false, writeFailed=false;
     const proc = execFile(py,["-B","-m","denken3.completion_runner",action],{
-      cwd,timeout:action==="version"?6000:deadline,maxBuffer:8192,killSignal:"SIGKILL",
+      cwd,maxBuffer:8192,killSignal:"SIGKILL",
       env:{PATH:process.env.PATH,LANG:"C.UTF-8",PYTHONDONTWRITEBYTECODE:"1"},
     },(error,stdout)=>{
-      if (error) return fail();
-      try { resolve(JSON.parse(stdout)); } catch { fail(); }
+      clearTimeout(timer);
+      const exitCode=error ? (Number.isSafeInteger(error.code)?error.code:null) : 0;
+      const signal=/^SIG[A-Z0-9]{1,12}$/.test(error?.signal) ? error.signal : null;
+      let fault=null, result;
+      if (timedOut) fault="deadline";
+      else if (error?.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER") fault="output_limit";
+      else if (signal) fault="signal";
+      else if (error) fault=faults.get(exitCode) ?? (exitCode===null?"spawn_failed":"child_failed");
+      else if (writeFailed) fault="stdin_failed";
+      else {
+        try {result=JSON.parse(stdout);} catch {fault="invalid_output";}
+      }
+      report?.(action,start,fault,{exitCode,signal,timedOut,deadlineMs});
+      if (fault) reject(new AdapterFault(fault));
+      else resolve(result);
     });
-    proc.stdin.on("error",fail);
+    // Record who issued the kill. An unrelated SIGKILL is not a timeout.
+    const timer=setTimeout(()=>{timedOut=proc.kill("SIGKILL");},deadlineMs);
+    // Wait for the bounded process result even if it closes stdin early.
+    proc.stdin.on("error",()=>{writeFailed=true;});
     proc.stdin.end(input ? JSON.stringify(input) : "");
   });
 }
@@ -73,13 +112,13 @@ export async function claim(db,owner,job,catalog,code) {
 // Receipts cannot be serialized, replayed from a previous claim or fabricated
 // by the adapter caller. Crashed operators must reclaim and re-read both phases.
 const evidence = new WeakMap();
-export async function runnerCode() {
-  const {code} = await python("version");
+export async function runnerCode(report) {
+  const {code} = await python("version",null,undefined,report);
   check(sha(code));
   return code;
 }
 
-export async function reviewStep(db,ticket,action,deadline) {
+export async function reviewStep(db,ticket,action,deadline,report) {
   const {owner,job,lease,work,pin}=ticket;
   const inspect=action==="inspect";
   check((inspect || action==="prepare") && work.job===job && await fingerprint(work)===pin);
@@ -89,8 +128,16 @@ export async function reviewStep(db,ticket,action,deadline) {
       AND l.expires>unixepoch() AND j.stage=? AND (l.checked IS NOT NULL)=?`)
       .bind(lease,owner,job,pin,work.code,inspect?"verifying":"running",+inspect).first();
   check(prior);
-  const result=await python(action,work,deadline);
-  check(result.input===pin && sha(result.output) && result.approval==="pending" &&
+  let result;
+  try { result=await python(action,work,deadline,report); }
+  catch (error) {
+    if (error instanceof AdapterFault && error.fault==="dependency_changed")
+      evidence.set(error,{ticket,action,drift:true});
+    throw error;
+  }
+  check(result && Object.keys(result).sort().join(" ")==="approval compared delivery input output reason" &&
+    (work.kind==="authoring" ? result.reason==="authoring_unavailable" :
+        ["editor_review","review_pending"].includes(result.reason)) && result.input===pin && sha(result.output) && result.approval==="pending" &&
     result.delivery==="HOLD" && result.compared===2 && (!inspect || prior.output_sha===result.output));
   const receipt=Object.freeze(result);
   evidence.set(receipt,{ticket,action});
@@ -103,14 +150,17 @@ export async function transition(db,ticket,stage,reason,receipt=null) {
   const {owner,job,lease,work,pin} = ticket;
   check(work.job===job && await fingerprint(work)===pin);
   const verifying=stage==="verifying", failed=stage==="failed";
-  const previous = verifying || reason==="generation_failed" ? "running" : "verifying";
+  const changed=stage==="hold" && reason==="input_changed";
+  const issued=evidence.get(receipt);
+  const previous = (verifying || reason==="generation_failed" || (changed && issued?.action==="prepare"))
+    ? "running" : "verifying";
   const output=receipt?.output??null;
-  if (!failed) {
-    const issued=evidence.get(receipt);
-    check(issued?.ticket===ticket && issued.action===(verifying?"prepare":"inspect")
+  if (!failed && !changed) {
+    check(issued?.ticket===ticket && !issued.drift && issued.action===(verifying?"prepare":"inspect")
       && (verifying || reason===receipt.reason));
   }
-  if (verifying) check(reason===null && sha(output));
+  if (changed) check(issued?.ticket===ticket && issued.drift);
+  else if (verifying) check(reason===null && sha(output));
   else if (failed) check(["generation_failed","inspection_failed"].includes(reason) && receipt===null);
   else if (stage==="awaiting_approval") check(work.kind==="variant" && reason==="review_pending" && sha(output));
   else check(stage==="hold" && sha(output) &&
@@ -125,10 +175,10 @@ export async function transition(db,ticket,stage,reason,receipt=null) {
       AND ${previous==="running"?"checked IS NULL":"checked IS NOT NULL"}
       ${verifying ? `AND NOT EXISTS(SELECT 1 FROM generation_leases prior
         WHERE prior.job=? AND prior.output_sha IS NOT NULL AND prior.output_sha<>?)`
-        : failed ? "" : "AND output_sha=?"}
+        : (failed || changed) ? "" : "AND output_sha=?"}
       AND EXISTS(SELECT 1 FROM generation_jobs WHERE id=? AND owner=? AND stage=?)`)
       .bind(event,...(verifying?[output]:[]),lease,owner,job,pin,work.code,
-        ...(verifying?[job,output]:failed?[]:[output]),job,owner,previous),
+        ...(verifying?[job,output]:(failed||changed)?[]:[output]),job,owner,previous),
     db.prepare(`UPDATE generation_jobs SET stage=?,reason=?,updated=unixepoch()
       WHERE owner=? AND id=? AND stage=?
       AND EXISTS (SELECT 1 FROM generation_leases WHERE lease=? AND event=?)`)
@@ -137,26 +187,42 @@ export async function transition(db,ticket,stage,reason,receipt=null) {
   check(reservation.meta.changes===1 && stageWrite.meta.changes===1);
 }
 
-export async function runLocal(db,owner,job,catalog,deadline=50000) {
+export async function runLocal(db,owner,job,catalog,deadline=50000,onDiagnostic) {
   check(Number.isSafeInteger(deadline) && deadline>0 && deadline<=50000);
-  const code = await runnerCode();
-  const ticket = await claim(db,owner,job,catalog,code);
-  if (!ticket) return {claimed:false};
-  let verifying=false;
+  const report=diagnostics(job,onDiagnostic);
+  let phase="version", start=performance.now(), ticket;
   try {
-    const candidate = await reviewStep(db,ticket,"prepare",deadline);
+    const code = await runnerCode(report);
+    phase="claim"; start=performance.now();
+    ticket=await claim(db,owner,job,catalog,code);
+    if (!ticket) return {claimed:false};
+    phase="prepare"; start=performance.now();
+    const candidate = await reviewStep(db,ticket,"prepare",deadline,report);
+    phase="commit_prepare"; start=performance.now();
     await transition(db,ticket,"verifying",null,candidate);
-    verifying=true;
-    const proof = await reviewStep(db,ticket,"inspect",deadline);
+    phase="inspect"; start=performance.now();
+    const proof = await reviewStep(db,ticket,"inspect",deadline,report);
     check(await fingerprint(proof)===await fingerprint(candidate));
     const stage = proof.reason==="review_pending"?"awaiting_approval":"hold";
+    phase="commit_inspect"; start=performance.now();
     await transition(db,ticket,stage,proof.reason,proof);
     return {claimed:true,stage,reason:proof.reason,compared:proof.compared};
-  } catch {
-    const reason = verifying?"inspection_failed":"generation_failed";
-    // Lease expiry/concurrent takeover must not alter the successor's row.
-    await transition(db,ticket,"failed",reason);
-    return {claimed:true,stage:"failed",reason};
+  } catch (error) {
+    if (!(error instanceof AdapterFault)) report(phase,start,"state_or_receipt_rejected");
+    if (!ticket) throw new Error("local reservation unavailable");
+    const changed=evidence.get(error)?.drift===true;
+    const stage=changed?"hold":"failed";
+    const reason=changed?"input_changed":
+      (phase==="inspect" || phase==="commit_inspect")?"inspection_failed":"generation_failed";
+    // Even a process error may not override a successor, a changed catalog
+    // or a transition that was committed before its reply was lost.
+    const stopped=performance.now();
+    try { await transition(db,ticket,stage,reason,changed?error:null); }
+    catch {
+      report("stop",stopped,"transition_not_confirmed");
+      throw new Error("local transition unavailable");
+    }
+    return {claimed:true,stage,reason};
   }
 }
 
@@ -176,7 +242,7 @@ export async function inspectSignedEdition(loadBytes,expected,trustPem,index) {
   check(auth.mode==="signed" && auth.ok && Number.isSafeInteger(index) && index>=0);
   const course=catalog.courses[index];
   check(course?.mode==="D");
-  const plan=await prepare(catalog,course,expected,read,auth);
+  const plan=await prepare(catalog,course,expected,read,{...auth,enforceDisplay:true});
   check(permitted(catalog,plan,auth));
   return {catalog:expected,edition:await fingerprint(course),count:plan.count,
     checked:"signature+rights+specialist+components",delivery:"HOLD"};

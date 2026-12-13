@@ -8,6 +8,7 @@ from . import phase3_power as previous
 from . import phase3b_power_numeric as calc
 from . import phase3b_power_knowledge as facts
 from .exam import ENV, VerifiedItem, public_item
+from .display_choices import numeric_draft, projection_checks
 from .job import file_digest
 from .models import Model, ID, Item, canonical, digest, hashes
 from .phase3_source import R7_POWER
@@ -79,6 +80,8 @@ def _audit(key,item,svg):
 
 def _block(mode,n,key,seed,dep):
     item,svg=_make(key,seed)
+    if mode == "D":
+        item = numeric_draft(item)
     proof=_audit(key,item,svg)
     route=proof.get("dependency","single")
     basis={"mode":mode,"kind":"synthetic-only","slot":n,"code":dep,"source":"unapproved"}
@@ -164,8 +167,10 @@ def score(frame,indices):
 def _pack(frame):
     report=verify_power_frame(frame)
     rows=[]
+    report["display_checks"] = []
     for b in frame.blocks:
         view=public_item(VerifiedItem(b.item,{"figure":b.svg}))
+        report["display_checks"].extend(projection_checks(b.item, view, frame.mode))
         rows.append({"number":f"Q{b.number}", "hash":digest(b.hashes),
                      **{k:view[k] for k in ("stem","figure","parts")}})
     html=ENV.get_template("blind.html.j2").render(questions=rows)

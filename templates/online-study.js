@@ -387,7 +387,7 @@ const stageReasons = new Map([
   ["search_exhausted","探索上限に達しました。"],
   ["incomplete_window","直近90日全体の採点履歴が集計上限を超えたため判定を保留しています。"],
   ["authoring_unavailable","完全新規作問の実行基盤は未接続です。"],
-  ["input_changed","依頼後に教材の版が変わったため実行できません。"],
+  ["input_changed","教材または生成処理の版が変わりました。条件を確認して再依頼してください。"],
   ["review_pending","独立専門承認と配信権利を別々に確認するまで利用できません。"],
   ["fixed_profiles","この科目には現在、新変種を作るための適格なレシピがありません。"],
   ["insufficient_data","弱点の判定に必要な採点済みデータが不足しています。"],
@@ -423,6 +423,11 @@ function studyJobs(allowRequest) {
         studyNote(row, (j.leaseExpired ? "処理中断・管理ランナーの再開待ち" : jobStages.get(j.stage) || "状態不明") + " · " + localStamp(j.updated));
         if (j.stage === "accepted") studyNote(row,"管理ランナーの処理待ち。受験は始まっていません。");
         if (j.reasonCode) studyNote(row,stageReasons.get(j.reasonCode) || "この状態では自動で受験を開始しません。");
+        if (j.stage === "failed" || j.reasonCode === "input_changed") {
+          const ref = element("p","問合せ用の依頼ID：" + j.jobId,row);
+          ref.className = "secondary";
+          ref.style.overflowWrap = "anywhere";
+        }
         if (j.stage === "ready" && j.startable && j.planId) button(row,"準備済み教材を開始",()=>open({planId:j.planId},true),true);
         if (j.attemptId && j.stage === "ready") button(row,"受験を開く",()=>open(j.attemptId,false));
         if (j.retryable && ["variant","authoring"].includes(j.kind))
