@@ -84,3 +84,10 @@ def test_independent_component_axes():
     shifted = {**blind, "C": blind["C"].replace("H10", "H9")}
     drawing = b._components(shifted, {"points": 3, "explanation": "why"}, "power")
     assert {k for k in old if old[k] != drawing[k]} == {"body", "figures"}
+
+
+def test_component_digests_do_not_depend_on_readback_key_order():
+    before = {"z": {"answer": 2, "explanation": "one"}, "a": {"answer": 4, "explanation": "two"}}
+    blind = {"D": fixture_html(), "C": fixture_html()}
+    after = json.loads(json.dumps(before, sort_keys=True))
+    assert b._components(blind, before, "power") == b._components(blind, after, "power")

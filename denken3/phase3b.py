@@ -112,7 +112,7 @@ def _payload(request, catalog):
 
 def _walk(value, prefix=()):
     if isinstance(value, dict):
-        for k, v in value.items():
+        for k, v in sorted(value.items(), key=lambda row: str(row[0])):
             yield prefix + (str(k),), v
             yield from _walk(v, prefix + (str(k),))
     elif isinstance(value, list):
