@@ -107,7 +107,7 @@ const bindings = [
 ];
 form.append("metadata",new Blob([JSON.stringify({main_module:"entry.mjs",
   compatibility_date:"2026-07-30",bindings,observability:{enabled:false}})],{type:"application/json"}));
-for (const file of ["browser-owner.mjs","contracts.mjs","plans.mjs","worker.mjs"])
+for (const file of ["browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs","worker.mjs"])
   form.append(file,new Blob([await read(file)],{type:"application/javascript+module"}),file);
 form.append("entry.mjs",new Blob([`import {handler} from "./worker.mjs";
 export default handler(${JSON.stringify(page)},${JSON.stringify(csp)});`],{type:"application/javascript+module"}),"entry.mjs");

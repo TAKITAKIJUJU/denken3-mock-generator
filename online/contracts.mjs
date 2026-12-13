@@ -100,6 +100,10 @@ export async function verifyReleaseSignature(catalog,trustPem) {
 export async function authorizeCatalog(catalog,trustPem) {
   if (!catalog || catalog.schema !== 2)
     return {mode:"legacy",ok:catalog?.schema === 1};
+  if (catalog.pools !== undefined && (!Array.isArray(catalog.pools) ||
+      catalog.pools.some(p=>!p || typeof p.id!=="string") ||
+      new Set(catalog.pools.map(p=>p.id)).size!==catalog.pools.length))
+    return {mode:trustPem!==undefined || catalog.release!==undefined ? "signed" : "synthetic",ok:false};
   if (trustPem !== undefined || catalog.release !== undefined) {
     const ok = Boolean(trustPem && catalog.release && await verifyReleaseSignature(catalog,trustPem));
     return {mode:"signed",ok};

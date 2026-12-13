@@ -427,6 +427,9 @@ def build_signed_pool_catalog(
     pools = []
     pool_keys_by_item = {}
 
+    # Materialize once: the caller may pass a generator, and later ordering
+    # must contain the exact same validated entries.
+    pool_candidates = tuple(pool_candidates)
     with registry.transaction(write=False) as db:
         if fixed_course is not None:
             fc_items = fixed_course["items_with_refs"]

@@ -162,22 +162,22 @@ function noveltyTier(meta, source, exposure) {
 async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
   const member = catalog.members[key];
   if (!member || !allowedMember(member, key, resolved))
-    return {ok:false,reason:"unapproved",state:member?.state ?? "missing"};
+    return {ok:false,key,reason:"unapproved",state:member?.state ?? "missing"};
   if (resolved.mode === "signed") {
     const expectedAudit = await fingerprint([member.audit.checkerVersion,
       member.audit.localHashes.body,member.audit.localHashes.figures]);
     if (member.audit.auditInputHash !== expectedAudit)
-      return {ok:false,reason:"audit"};
+      return {ok:false,key,reason:"audit"};
   }
   const {binding,versions:parts} = member;
   const {meta,object} = binding;
   if (binding.rules !== memberRulesHash || await fingerprint(binding) !== key)
-    return {ok:false,reason:"binding"};
+    return {ok:false,key,reason:"binding"};
   const m = /^([AB]):(\d+(?:\+\d+)?)$/.exec(binding.slot);
-  if (!m) return {ok:false,reason:"slot"};
+  if (!m) return {ok:false,key,reason:"slot"};
   const section = m[1], points = m[2].split("+").map(Number);
   if (meta.demand !== undefined && !validDemand(meta.demand))
-    return {ok:false,reason:"demand"};
+    return {ok:false,key,reason:"demand"};
   const q = await load(object);
   if (!text(q.stem) || q.number !== "" || q.parts.length !== (section==="A"?1:2) ||
       !same(q.parts.map(p=>p.points),points) ||
@@ -205,7 +205,7 @@ function verifyVariableSelection(chosen, pool, enemySet) {
   const c = pool.constraints ?? {};
   assert(chosen.length === slots.length,"count");
   const ids = new Set(), families = new Set(), sources = new Set();
-  const topicCounts = {}, levelCounts = {foundation:0,standard:0,extended:0};
+  const topicCounts = Object.create(null), levelCounts = {foundation:0,standard:0,extended:0};
   let stages = 0;
   chosen.forEach((cand,i)=>{
     const slot = slots[i];
@@ -266,7 +266,7 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   const unapproved = inspected.filter(x => !x.ok);
   const seed = req.seed;
   assert(Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xFFFFFFFF,"seed");
-  const policy = req.policy;
+  const policy = req.policy === "unseen_strict" ? "unseen_strict" : req.policy;
 
   if (pool.kind === "topic_drill") {
     assert(["unseen","random"].includes(policy),"policy");
@@ -276,8 +276,8 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
     assert(topic === "all" || pool.topics.some(t=>t.id===topic),"topic");
 
     const matchingAll = approved.filter(c => topic === "all" || c.meta.topic === topic);
-    const matchingUnapproved = unapproved.filter((_,idx) => {
-      const m = catalog.members[pool.keys[idx]];
+    const matchingUnapproved = unapproved.filter(({key}) => {
+      const m = catalog.members[key];
       return topic === "all" || m?.binding?.meta?.topic === topic;
     });
     if (!matchingAll.length) {
@@ -361,20 +361,16 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   }
 
   // variable_mock (Modes D and B)
-  assert(["unseen","unseen_only","random"].includes(policy),"policy");
+  assert(["unseen","unseen_strict","random"].includes(policy),"policy");
   const slots = pool.rules.slots;
   const c = pool.constraints ?? {};
-  if (c.requireDemand && approved.some(x=>!x.demand)) {
-    return {ok:false,stage:"failed",reasonCode:"constraint_unsatisfiable",
-      reason:"constraint_unsatisfiable: 要求技能・難度メタデータが欠落した候補が含まれています。"};
-  }
   const slotPools = slots.map((slot,i) => {
     const base = approved.filter(cand =>
       cand.section === slot.section &&
       same(cand.points, slot.points) &&
       (!c.slotTopics?.[i] || c.slotTopics[i].includes(cand.meta.topic)) &&
       (!c.requireDemand || cand.demand !== null));
-    const filtered = policy === "unseen_only"
+    const filtered = policy === "unseen_strict"
       ? base.filter(cand => noveltyTier(cand.meta, cand.source, exposure) === 0)
       : base;
     const shuffled = deterministicShuffle(filtered, (seed + Math.imul(i + 1, 0x9E3779B1)) >>> 0);
@@ -387,12 +383,12 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   for (let i = 0; i < slots.length; i++) {
     if (!slotPools[i].length) {
       const slot = slots[i];
-      const rawHasHeld = unapproved.some((_,idx) => {
-        const m = catalog.members[pool.keys[idx]];
+      const rawHasHeld = unapproved.some(({key}) => {
+        const m = catalog.members[key];
         return m?.binding?.slot === `${slot.section}:${slot.points.join("+")}` &&
           (!c.slotTopics?.[i] || c.slotTopics[i].includes(m?.binding?.meta?.topic));
       });
-      if (rawHasHeld && policy !== "unseen_only") {
+      if (rawHasHeld && policy !== "unseen_strict") {
         return {ok:false,stage:"hold",reasonCode:"approval_insufficient",
           reason:`approval_insufficient: 問${slot.number}（${slot.section}）の候補が承認保留または失効中です。`};
       }
@@ -406,14 +402,25 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
       reason:`supply_insufficient: 承認済み独立ファミリー数（${distinctFamilies.size}）が必要枠数（${slots.length}）に不足しています。`};
   }
 
+  if (c.requiredSkills?.length) {
+    const fixed = pool.rules.profile.a.length + pool.rules.profile.required_b.length;
+    const all = slotPools.map((_,i)=>i);
+    const routes = choices.length ? choices.map(k=>[...all.slice(0,fixed),k]) : [all];
+    if (routes.some(route=>{
+      const skills = new Set(route.flatMap(i=>slotPools[i].flatMap(cand=>cand.demand?.skills ?? [])));
+      return c.requiredSkills.some(skill=>!skills.has(skill));
+    })) return {ok:false,stage:"failed",reasonCode:"constraint_unsatisfiable",
+      reason:"constraint_unsatisfiable: 必須技能を含む候補が選択経路にありません。"};
+  }
+
   const order = Array.from({length:slots.length},(_,i)=>i)
     .sort((a,b)=>slotPools[a].length - slotPools[b].length || a - b);
   const selected = new Array(slots.length).fill(null);
   const usedIds = new Set(), usedFamilies = new Set(), usedSources = new Set();
-  const topicCounts = {}, levelCounts = {foundation:0,standard:0,extended:0};
+  const topicCounts = Object.create(null), levelCounts = {foundation:0,standard:0,extended:0};
   let totalStages = 0;
   const budget = c.searchBudget ?? 4000;
-  let visited = 0, budgetExhausted = false;
+  let visited = 0, budgetExhausted = false, preferredTier = 2;
 
   const topicBounds = c.topicBounds ?? {};
   const levelBounds = c.levelBounds ?? {};
@@ -457,6 +464,7 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
     }
     const slotIdx = order[depth];
     for (const cand of slotPools[slotIdx]) {
+      if (policy === "unseen" && noveltyTier(cand.meta,cand.source,exposure) > preferredTier) continue;
       if (++visited > budget) {
         budgetExhausted = true;
         return false;
@@ -496,7 +504,16 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
     return false;
   }
 
-  if (!search(0)) {
+  // Exhaust the strictly unseen feasible space before using unknown or seen entries.
+  // The same budget applies to all tiers, so an unresolved tier is never described as impossible.
+  let found = false;
+  for (const tier of policy==="unseen" ? [0,1,2] : [2]) {
+    if (budgetExhausted) break;
+    preferredTier = tier;
+    if (slotPools.every(list=>list.some(cand=>policy!=="unseen" ||
+          noveltyTier(cand.meta,cand.source,exposure)<=tier)) && search(0)) {found=true; break;}
+  }
+  if (!found) {
     return budgetExhausted
       ? {ok:false,stage:"failed",reasonCode:"search_exhausted",
          reason:`search_exhausted: 探索上限（${budget}ノード）内に制約充足編成が完了しませんでした。`}

@@ -446,3 +446,62 @@ def test_signed_schema2_release_end_to_end_and_refusals(tmp_path, monkeypatch):
         },
     )
     assert result == {"score17": 100, "score18": 100, "exposures": 36}
+
+
+def test_phase2_pool_registry_clearance_is_component_and_rule_bound(tmp_path, monkeypatch):
+    from denken3.exam_session import THEORY
+    from denken3.schema2_release import build_signed_pool_catalog
+
+    registry, items, order, refs, _ = _build_approved_theory_registry(tmp_path)
+    rules = RULES_V4.model_dump()
+    sitting = Sitting(year=2025, term="first", profile=THEORY)
+    pool = {"id":"fixture-signed-D","label":"隔離試験","note":"fixture",
+            "constraints":{"maxTotalStages":100}}
+    drill = {"id":"fixture-signed-E","label":"隔離部分演習","note":"fixture",
+             "topics":[{"id":items[order[0]].topic,"label":"科目別"}]}
+    records = [(items[n],refs[n],rules,{"level":"standard","skills":["isolated"],"stages":2}) for n in order]
+    opts = dict(sitting=sitting,variable_pool=pool,drill_pool=drill)
+    _, preview, _, _ = build_signed_pool_catalog(registry,pool_candidates=iter(records),
+          pool_rights={},require_all_approved=False,**opts)
+    assert all(m["state"] == "HOLD" for m in preview["members"].values())
+    assert all(len(p["keys"]) == len(order) for p in preview["pools"])
+    rights = _full_rights(order)
+    for key, m in preview["members"].items():
+        for c, r in rights[m["binding"]["meta"]["id"]].items():
+            r.update(target=key,version=m["versions"][c],sourceHash=m["audit"]["localHashes"][c])
+    _, _, stmt, _ = build_signed_pool_catalog(registry,pool_candidates=records,pool_rights=rights,**opts)
+    priv, pub = _make_ed25519_pair(tmp_path,"phase2")
+    monkeypatch.setenv("DENKEN3_RELEASE_TRUST",str(pub))
+    sig = _sign_statement(tmp_path,priv,stmt,"phase2.sig")
+    out = tmp_path / "pool"
+    sha, _, _, _ = build_signed_pool_catalog(registry,pool_candidates=records,pool_rights=rights,
+          signature=sig,out_dir=out,**opts)
+    assert sha and (out/"objects"/sha).is_file()
+    wrong = {**pool,"constraints":{"maxTotalStages":200}}
+    with pytest.raises(ValueError,match="signature"):
+        build_signed_pool_catalog(registry,pool_candidates=records,pool_rights=rights,
+             signature=sig,**(opts|{"variable_pool":wrong}))
+    with pytest.raises(ValueError,match="HOLD"):
+        build_signed_pool_catalog(registry,pool_candidates=records,pool_rights=rights,
+             **(opts|{"variable_pool":{**pool,"mode":"B"}}))
+    # Real workerd, ephemeral D1/R2, test-only key. No exported exam material.
+    payload = {"hash":sha,"out":str(out),"trust":pub.read_text()}
+    result = _run_node("""
+        import fs from "node:fs";
+        import {runtime} from "./test-runtime.mjs";
+        const input=JSON.parse(fs.readFileSync(0,"utf8"));
+        const r=await runtime("","",false,{releaseTrust:input.trust});
+        try {
+          await r.replace(input.hash,{objectDir:input.out+"/objects"});
+          const courses=await r.request("/api/courses");
+          const cookie=courses.headers.get("set-cookie").split(";")[0];
+          const doc=await courses.json();
+          const p=await r.request("/api/plans",{poolId:"fixture-signed-D",seed:4,request:crypto.randomUUID()},{cookie});
+          const pv=await p.json();
+          const e=await r.request("/api/plans",{poolId:"fixture-signed-E",topic:"all",size:2,seed:4,request:crypto.randomUUID()},{cookie});
+          const ev=await e.json();
+          console.log(JSON.stringify({catalog:doc.variableMocks.length, d:p.status, max:pv.maximum,
+            e:e.status, count:ev.count, hold:doc.hold}));
+        } finally {await r.dispose();}
+        """, payload)
+    assert result == {"catalog":1,"d":200,"max":100,"e":200,"count":2,"hold":False}

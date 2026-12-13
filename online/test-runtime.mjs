@@ -1,3 +1,4 @@
+import {poolFixture} from "./phase2-fixture.mjs";
 import {writeCatalog} from "./synthetic.mjs";
 import {paper} from "./phase1-fixture.mjs";
 import {Miniflare} from "miniflare";
@@ -27,7 +28,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {handler} from "./worker.mjs";
       export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs"].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,
@@ -81,6 +82,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
       mf = new Miniflare(options(key));
     },
     paper:(revision,mode)=>paper(path,revision,mode),
+    phase2:(options)=>poolFixture(path,options),
     async request(path, payload, {cookie, hostname = host, origin = "https://"+host} = {}) {
       const headers = cookie ? {Cookie:cookie} : {};
       if (payload !== undefined) Object.assign(headers,{"Content-Type":"application/json",origin});

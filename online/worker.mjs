@@ -1,5 +1,6 @@
+import {analysis} from "./analysis.mjs";
 import {describePools} from "./assembly.mjs";
-import {authorizeCatalog,permitted} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,permitted} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -164,7 +165,7 @@ async function start(db, catalog, input, owner) {
   throw new RangeError();
 }
 
-const reads = ["/api/courses","/api/history"];
+const reads = ["/api/courses","/api/history","/api/analysis"];
 const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
 async function api(request, env, path) {
@@ -200,6 +201,12 @@ async function api(request, env, path) {
     return reply(200,{code});
   }
   const owner = await ownerHash(code);
+  if (path === "/api/analysis") {
+    if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
+    const response = reply(200,await analysis(db,owner,new URL(request.url).searchParams,nowSeconds()));
+    if (!existing) response.headers.set("Set-Cookie",cookie(code));
+    return response;
+  }
   const catalog = await object(env,env.CATALOG);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
@@ -222,12 +229,23 @@ async function api(request, env, path) {
       : db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND rowid<(SELECT rowid FROM attempts WHERE owner=? AND id=?) ORDER BY rowid DESC LIMIT 101`).bind(owner,owner,cursor);
     const rows = (await recent.all()).results;
     const page = rows.slice(0,100);
-    const history = page.map(r => ({...pick(r,["id","label","started"]),result:JSON.parse(r.result),
-      available:permitted(catalog,JSON.parse(r.plan),auth)}));
+    const history = page.map(r => {
+      const plan = JSON.parse(r.plan);
+      const mode = plan.edition?.mode ?? null;
+      const result = JSON.parse(r.result);
+      return {...pick(r,["id","label","started"]),result,
+        ...(versioned ? {mode,format:plan.assembly?.kind ?? (mode?"fixed":null),
+          maximum:result?.maximum ?? plan.maximum ?? null} : {}),
+        available:permitted(catalog,plan,auth)};
+    });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned}));
+    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned,...(versioned ? {mode:c.mode,format:"fixed",
+        available: Array.isArray(c.keys) && c.keys.length>0 &&
+          (auth.mode!=="signed" || c.mode==="D") &&
+          c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
     const response = reply(200,{...packet,courses,
+      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
@@ -294,7 +312,8 @@ export function handler(page, csp) {
       return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain; charset=utf-8"}});
     if (request.method === "GET" && url.pathname === "/manifest.webmanifest")
       return reply(200,{name:"電験三種 CBT",short_name:"電験 CBT",start_url:"/",display:"standalone",scope:"/"});
-    if (request.method === "GET" && url.pathname === "/") {
+    if (request.method === "GET" && (url.pathname === "/" ||
+        (env.ISOLATED === "yes" && ["/mock","/practice","/analysis","/history"].includes(url.pathname)))) {
       return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8",
         "Content-Security-Policy":csp + "; frame-ancestors 'none'"}});
     }
