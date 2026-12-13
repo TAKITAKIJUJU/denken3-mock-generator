@@ -9,6 +9,9 @@ const known = new Set(["supply_insufficient","approval_insufficient","search_exh
   "lease_exhausted","input_changed","review_pending","editor_review","insufficient_data","incomplete_window","no_weakness"]);
 const projection = `SELECT j.id,j.kind,j.stage,j.reason,j.updated,j.retry_of,j.plan_id,
     w.subject,w.catalog,p.frozen,a.id AS attempt,
+    (j.stage IN ('running','verifying') AND NOT EXISTS(
+      SELECT 1 FROM generation_leases l WHERE l.owner=j.owner AND l.job=j.id AND l.finished IS NULL
+        AND l.claimed<=unixepoch() AND l.expires>unixepoch())) expired,
     EXISTS(SELECT 1 FROM generation_jobs r WHERE r.owner=j.owner AND r.retry_of=j.id) retried
     FROM generation_jobs j
     LEFT JOIN generation_work w ON w.owner=j.owner AND w.job=j.id
@@ -38,7 +41,7 @@ async function project(catalog,auth,row) {
   return {jobId:row.id,kind:row.kind,stage,subject,mode,label,updated:row.updated,
     planId:startable?row.plan_id:null,startable,attemptId:row.attempt??null,
     retryable:!!row.subject && !row.retried && ["hold","failed","insufficient"].includes(stage),
-    reasonCode,retryOf:row.retry_of};
+    reasonCode,leaseExpired:!!row.expired,retryOf:row.retry_of};
 }
 
 export async function listJobs(db,catalog,owner,auth,before=null) {

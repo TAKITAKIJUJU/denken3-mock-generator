@@ -392,6 +392,10 @@ const stageReasons = new Map([
   ["fixed_profiles","この科目には現在、新変種を作るための適格なレシピがありません。"],
   ["insufficient_data","弱点の判定に必要な採点済みデータが不足しています。"],
   ["no_weakness","編成対象となる弱点がありません。"],
+  ["generation_failed","候補の生成を完了できませんでした。"],
+  ["inspection_failed","検証結果の読戻しに失敗しました。"],
+  ["lease_exhausted","自動再開の上限に達しました。必要なら依頼を再試行してください。"],
+  ["editor_review","候補の品質警告が残り、編集確認のため保留しています。"],
   ["runner_unavailable","オンラインの自動実行基盤は未接続です。"],
 ]);
 
@@ -416,7 +420,7 @@ function studyJobs(allowRequest) {
         const row = element("section",undefined,listed);
         const mode = studyModes.get(j.mode);
         element("h3", j.label || [studySubjects.get(j.subject), mode].filter(Boolean).join(" ") || "教材の準備", row);
-        studyNote(row, (jobStages.get(j.stage) || "状態不明") + " · " + localStamp(j.updated));
+        studyNote(row, (j.leaseExpired ? "処理中断・管理ランナーの再開待ち" : jobStages.get(j.stage) || "状態不明") + " · " + localStamp(j.updated));
         if (j.stage === "accepted") studyNote(row,"管理ランナーの処理待ち。受験は始まっていません。");
         if (j.reasonCode) studyNote(row,stageReasons.get(j.reasonCode) || "この状態では自動で受験を開始しません。");
         if (j.stage === "ready" && j.startable && j.planId) button(row,"準備済み教材を開始",()=>open({planId:j.planId},true),true);

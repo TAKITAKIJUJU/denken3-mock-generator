@@ -1,0 +1,181 @@
+"""Bounded local review bridge; subprocess stdin is a closed, non-secret job schema.
+
+No URL, credentials, release signature, Cloudflare binding, exam DB or source path
+is accepted. Only synthetic candidates are made. Stdout is a commitment, never
+the blind or expert packet. The D1 adapter records it before a second invocation.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+from tempfile import mkdtemp
+from typing import Literal
+
+from pydantic import Field
+
+from . import phase3, phase3b
+from .models import Model, canonical, digest
+
+
+class Work(Model):
+    job: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+    kind: Literal["variant", "authoring"]
+    subject: Literal["theory", "power", "law"]
+    catalog: str = Field(pattern=r"^[a-f0-9]{64}$")
+    seed: int = Field(ge=0, le=2**31 - 1)
+    code: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def version():
+    dependencies = phase3.snapshot_dependencies()
+    for name in ("completion-admin.mjs", "completion-jobs.mjs", "contracts.mjs",
+                 "migrations/0004_generation.sql"):
+        dependencies["online/" + name] = phase3._hash(phase3.ROOT / "online" / name)
+    return digest(dependencies)
+
+
+def _location(key):
+    here = phase3.ROOT
+    for name in (".catalog-data", "completion-review"):
+        here = here / name
+        if here.is_symlink():
+            raise ValueError("unsafe directory")
+        here.mkdir(mode=0o700, exist_ok=True)
+    return here / key
+
+
+def _candidate(work, offset):
+    seed = (work.seed + offset) % (2**31)
+    mode = "C" if work.kind == "variant" else "D"
+    if (work.subject, mode) == ("theory", "C"):
+        # The old phase3 CLI is intentionally pinned to seed 0. Its profile
+        # adapter supports bounded new seeds; keep both optional routes gated.
+        from . import phase3_c as c
+        name = "theory-c-alpha"
+        frame = c.stage_frame(name, seed=seed)
+        try:
+            paper, expert = c.review_pack(name, frame)
+        except ValueError as error:
+            if str(error) != "frame_on_hold":
+                raise
+            return None, {"rejected": frame}, ["frame_on_hold"], name
+        return paper, expert, [], name
+    scope = "theory-d" if work.subject == "theory" else work.subject
+    request = phase3b.Request(request="local-" + work.job, scope=scope, seed=seed)
+    blind, expert, report = phase3b._payload(request, None)
+    components = phase3b._components(blind, expert, scope)
+    evidence = {"components": components, "report": report, "expert": expert}
+    if scope == "theory-d":
+        phase3b._assert_no_blind_keys(blind)
+        return blind, evidence, ["structure_probes_only"], scope
+    if scope == "power":
+        checked = report["reports"][mode]
+        if not checked["synthetic_complete"] or checked["choices_checked"] != 100:
+            raise ValueError("incomplete validation")
+        warnings = checked["position_warnings"]
+    else:
+        if report["complete_papers"] != 2 or not report["only_fictional_rules"]:
+            raise ValueError("law scope")
+        warnings = report["frames"][mode]["warnings"]
+    return blind[mode], evidence, warnings, scope
+
+
+def _render(work):
+    # Never mark a D comparison baseline as genuine new authorship. Position
+    # diagnostics are editorial signals; no choice permutation is attempted.
+    comparisons, outputs = [], {}
+    for i in range(2):
+        blind, expert, warnings, scope = _candidate(work, i)
+        row = {"ordinal": i, "seed": (work.seed + i) % (2**31),
+               "source": "synthetic/" + scope, "warnings": warnings,
+               "eligibleForReview": blind is not None, "expert": digest(expert)}
+        if blind is not None:
+            path = f"blind/{i}.html" if isinstance(blind, str) else f"blind/{i}.json"
+            outputs[path] = blind.encode() if isinstance(blind, str) else canonical(blind)
+            row["blind"] = digest(blind)
+        outputs[f"expert/{i}.json"] = canonical(expert)
+        comparisons.append(row)
+    candidates = [r for r in comparisons if r["eligibleForReview"]]
+    chosen = min(candidates, key=lambda r: (len(r["warnings"]), r["ordinal"]), default=None)
+    for r in comparisons:
+        if r is chosen:
+            r["reason"] = "fewest_flags_then_first"
+        elif not r["eligibleForReview"]:
+            r["reason"] = "incomplete_or_blocked"
+        elif len(r["warnings"]) > len(chosen["warnings"]):
+            r["reason"] = "more_flags"
+        else:
+            r["reason"] = "later_tie"
+    if not candidates:
+        # No blind packet is available. An empty index explicitly records
+        # this case; no source or unverified answer fills a missing frame.
+        outputs["blind/unavailable.json"] = canonical({"papers": []})
+    reason = ("authoring_unavailable" if work.kind == "authoring"
+              else "editor_review" if not chosen or chosen["warnings"] else "review_pending")
+    outputs["expert/comparison.json"] = canonical({
+        "candidates": comparisons, "selection": chosen["ordinal"] if chosen else None,
+        "mode": "variant" if work.kind == "variant" else "reference_only_not_new_authorship",
+        "reason": reason, "rights": "unknown", "specialist": "pending", "delivery": "HOLD",
+    })
+    return outputs, reason
+
+
+def execute(work: Work, action: str):
+    if action not in ("prepare", "inspect") or work.code != version():
+        raise ValueError("input changed")
+    payload = work.model_dump()
+    key = digest(payload)
+    path = _location(key)
+    expected, reason = _render(work)
+    if version() != work.code:
+        raise ValueError("inputs changed during evaluation")
+    from hashlib import sha256
+    manifest = {"schema": "completion-review-v1", "request": payload, "reason": reason,
+                "outputs": {k: sha256(v).hexdigest() for k, v in expected.items()}}
+    if action == "prepare" and not path.exists() and not path.is_symlink():
+        stack = Path(mkdtemp(prefix=".working-", dir=path.parent))
+        try:
+            for directory in ("blind", "expert"):
+                (stack / directory).mkdir(mode=0o700)
+            for name, content in expected.items():
+                phase3._store(stack / name, content)
+            phase3._store(stack / "manifest.json", manifest)
+            stack.rename(path)
+        finally:
+            if stack.exists():
+                shutil.rmtree(stack)
+    # Rebuild both candidates from the pinned input in a fresh process on
+    # inspect, instead of trusting claims made in a local manifest.
+    if (not path.is_dir() or path.is_symlink()
+            or canonical(phase3._json(path / "manifest.json")) != canonical(manifest)
+            or phase3.private_files(path) != manifest["outputs"]):
+        raise ValueError("review readback mismatch")
+    return {"input": key, "output": digest(manifest), "reason": reason, "compared": 2,
+            "approval": "pending", "delivery": "HOLD"}
+
+
+def main():
+    os.umask(0o077)
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("action", choices=["version", "prepare", "inspect"])
+    action = cli.parse_args().action
+    try:
+        if action == "version":
+            result = {"code": version()}
+        else:
+            raw = sys.stdin.buffer.read(2049)
+            if len(raw) > 2048:
+                raise ValueError("input size")
+            work = Work.model_validate(json.loads(raw))
+            result = execute(work, action)
+    except Exception:
+        cli.exit(1, '{"error":"review_unavailable"}\n')
+    print(canonical(result).decode())
+
+
+if __name__ == "__main__":
+    main()
