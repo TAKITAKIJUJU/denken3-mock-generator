@@ -167,6 +167,10 @@ def diagram(circuit: Circuit, *, solution=False):
         if circuit.ground_symbol:
             drawing += elements.Ground().at(nodes[circuit.ground_symbol])
     root = ET.fromstring(drawing.get_imagedata("svg"))
+    # Schemdraw estimates text width before the browser resolves its fonts.
+    # Reserve one label em on each edge, including in the blind review SVG.
+    left, top, width, height = map(float, root.attrib["viewBox"].split())
+    root.set("viewBox", f"{left - 17:g} {top:g} {width + 34:g} {height:g}")
     for element in root.iter():
         for pair in element.attrib.pop("style", "").rstrip(";").split(";"):
             if not pair or pair == "stroke-dasharray:-":

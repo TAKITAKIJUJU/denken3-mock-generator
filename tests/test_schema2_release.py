@@ -301,6 +301,22 @@ def test_signed_schema2_release_end_to_end_and_refusals(tmp_path, monkeypatch):
     )
     assert signed_cat["release"] == {"purpose": RELEASE_PURPOSE, "signature": sig}
 
+    # A structurally incomplete or cross-candidate event cannot stand in for a review.
+    from denken3.schema2_release import build_member
+    with registry.transaction() as db:
+        ref = references[order[0]]
+        where = "WHERE id=? AND revision=? AND to_status='approved'"
+        original, = db.execute("SELECT payload FROM events " + where, ref.key()).fetchone()
+        unrelated, = db.execute("SELECT payload FROM events " + where, references[order[1]].key()).fetchone()
+        broken = json.loads(original)
+        del broken["scoring_evidence"]
+        for payload in (json.dumps(broken), unrelated):
+            db.execute("UPDATE events SET payload=? " + where, (payload, *ref.key()))
+            _, m, _, _ = build_member(registry, db, items[order[0]], rules_dict, ref,
+                                      sitting.rules()["slots"][0], sitting.rules(), rights[order[0]])
+            assert m["state"] == "HOLD"
+        db.execute("UPDATE events SET payload=? " + where, (original, *ref.key()))
+
     # Build a post-revocation re-signed catalog where atom_first is revoked (slot 0 becomes stale).
     registry.revoke(atom_first, "Test fixture evidence superseded")
     assert registry.approval_status(references[order[0]]) == "stale"

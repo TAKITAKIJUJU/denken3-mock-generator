@@ -100,6 +100,8 @@ test("source then modified retains prior source, timeout and unselected status",
     const {id} = await call("start",{planId,request:crypto.randomUUID()});
     await call("submit",form(id,null),409);
     await r.expire(id);
+    await call("viewed",{id,position:1});
+    assert.equal((await query("SELECT count(viewed) n FROM question_exposures")).n,0);
     assert.equal((await call("session",{id})).result.unselected,2);
     const metrics = JSON.parse((await query("SELECT snapshot FROM attempts ORDER BY rowid DESC")).snapshot);
     assert.equal(metrics.parts.filter(p=>p.status==="unselected").length,4);
@@ -265,4 +267,29 @@ test("owner, ready plan, job retry, snapshot and exposure invariants", async t=>
   assert.equal((await query(`SELECT count(*) n FROM attempts a JOIN plans p ON p.id=a.plan_id AND p.owner=a.owner
     JOIN generation_jobs j ON j.plan_id=p.id JOIN question_exposures e ON e.attempt=a.id`)).n,18);
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
+});
+
+test("concurrent different plans serialize first exposure and competing submissions settle once", async t=>{
+  const {r,call,query} = await setup(t);
+  const plans = await Promise.all([0,1].map(()=>call("plans",{index:0,request:crypto.randomUUID()})));
+  const sessions = await Promise.all(plans.map(p=>call("start",{planId:p.planId,request:crypto.randomUUID()})));
+  const db = await r.db();
+  const counts = await db.prepare(`SELECT sum(prior_member) n FROM question_exposures GROUP BY attempt ORDER BY n`).all();
+  assert.deepEqual(counts.results,[{n:0},{n:18}]);
+  const {id} = sessions[0];
+  const cookie = "__Host-cbt_session="+(await call("recovery-code",{})).code;
+  const responses = await Promise.all(["1","2"].map(choice=>r.request("/api/submit",
+    {...form(id,"17"),answers:{"1.1":choice}},{cookie})));
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  const winner = await query("SELECT result,snapshot,version FROM attempts WHERE result IS NOT NULL");
+  assert.equal(winner.version,1);
+  assert.equal(JSON.parse(winner.snapshot).score,JSON.parse(winner.result).score);
+  const bank = structuredClone(r.bank);
+  bank.members[bank.courses[0].keys[0]].state="revoked";
+  await r.replace(bank);
+  const paused = sessions[1].id;
+  await call("session",{id:paused},409);
+  await call("submit",form(paused,"17"),409);
+  await call("save",form(paused,"17"),409);
+  assert.equal((await query("SELECT count(snapshot) n FROM attempts")).n,1);
 });

@@ -92,7 +92,8 @@ const schema = await api(query,{method:"POST",body:{sql:"PRAGMA table_info(attem
 if (!schema[0].results.some(c=>c.name==="plan_id"))
   await api(query,{method:"POST",body:{sql:await read("migrations/0002_plans.sql")}});
 const upgraded = await api(query,{method:"POST",body:{sql:"SELECT a.snapshot FROM attempts a JOIN plans p ON a.plan_id=p.id JOIN generation_jobs j ON j.plan_id=p.id JOIN question_exposures e ON e.attempt=a.id LIMIT 0"}});
-if (!upgraded[0].success) throw new Error("Incomplete plan migration.");
+const guards = await api(query,{method:"POST",body:{sql:"SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('attempt_plan_owner','immutable_attempt_plan','immutable_plan')"}});
+if (guards[0].results.length!==3 || !upgraded[0].success) throw new Error("Incomplete plan migration.");
 
 const scripts = account+"/workers/scripts/"+name;
 const form = new FormData();

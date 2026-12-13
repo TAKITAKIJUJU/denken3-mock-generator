@@ -105,7 +105,7 @@ export async function authorizeCatalog(catalog,trustPem) {
 export function summary(course) {
   const {rules,keys,choices} = course;
   const {profile:p,slots,year,term,sitting} = rules;
-  assert(Array.isArray(slots) && Array.isArray(keys) && Array.isArray(choices) &&
+  assert(text(p.id) && Array.isArray(slots) && Array.isArray(keys) && Array.isArray(choices) &&
     [p.a,p.required_b,p.optional_b].every(Array.isArray) && p.minutes<=100 && p.maximum<=100 &&
     year>=1900 && year<=2200 && date(p.session) &&
     Number(p.session.slice(0,4))-Number(p.session.slice(5,7)<4)===year &&
@@ -145,6 +145,7 @@ export function provenance(meta,rules,slot,mode,auth) {
   if (legal || rules.profile.subject === "law")
     assert(date(day) && day === rules.profile.legal_reference_day && day <= rules.profile.session,"legal");
   else assert(day === null,"unexpected legal date");
+  assert(typeof mode==="string" && origin && typeof origin==="object","origin");
   const kind = {A:"source",C:"modified",D:"original"}[mode];
   assert(typeof kind === "string" && origin.kind === kind,"origin");
   if (kind === "original") {
@@ -190,6 +191,7 @@ function allowedSigned(m,key) {
   if (m?.state !== "approved" || !audit || typeof audit !== "object" || Array.isArray(audit) ||
       audit.checkerVersion !== "3" || !audit.candidateRef || !text(audit.candidateRef.id) ||
       !positive(audit.candidateRef.revision) || !hex64(audit.candidateSha256) ||
+      [audit.candidateSha256,audit.dependencySha256].includes("0".repeat(64)) ||
       !hex64(audit.dependencySha256) || !hex64(audit.auditInputHash) ||
       !audit.localHashes || !components.every(c => hex64(audit.localHashes[c])))
     return false;
@@ -216,7 +218,10 @@ function allowed(m,key,auth) {
 export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
   const resolved = effectiveAuth(catalog,auth);
-  return catalog.schema === 2 && resolved.ok && resolved.mode===plan.authorization &&
+  // Pre-audit plans carried audit records only on the signed path.
+  const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
+  return catalog.schema === 2 && resolved.ok && resolved.mode===mode &&
+    (mode!=="signed" || plan.edition.mode==="D") &&
     !catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k))) && [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition)) &&
     plan.keys.every((k,i)=>{
       const m = catalog.members[k];
@@ -230,6 +235,7 @@ export async function prepare(catalog,course,hash,load,auth) {
   const resolved = effectiveAuth(catalog,auth);
   assert(catalog.schema === 2 && resolved.ok,"HOLD");
   assert(course && catalog.courses.includes(course),"course");
+  assert(text(course.label) && typeof course.note==="string","course");
   const facts = summary(course);
   assert(Object.entries(facts).every(([k,v])=>course[k]===v),"summary");
   const rules = await fingerprint(course.rules);
@@ -248,7 +254,7 @@ export async function prepare(catalog,course,hash,load,auth) {
     assert(binding.rules === rules && binding.slot === slot.number &&
       await fingerprint(binding) === key,"stale");
     const q = await load(object);
-    assert(q.number === slot.number && same(q.parts.map(p=>p.points),slot.points) &&
+    assert(text(q.stem) && q.number === slot.number && same(q.parts.map(p=>p.points),slot.points) &&
       q.parts.every(p=>p.choices.length===5 && positive(p.correct) && p.correct<=5 &&
         p.choices.every(c=>text(c.id)) && new Set(p.choices.map(c=>c.id)).size===5),"question");
     const computed = await versions(q,course.rules);

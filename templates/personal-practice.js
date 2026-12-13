@@ -222,7 +222,8 @@ function courseMeta(course) {
   return {...course, count: questions.length, listed, graded, optional: optional.length, seconds, maximum};
 }
 
-function courseMode(label) {
+function courseMode(label, versioned = false) {
+  if (versioned) return "隔離検証用模試";
   if (label.includes("基礎練習")) return "基礎練習";
   if (label.includes("固定模試")) return "固定模試";
   if (label.includes("シャッフル")) return "シャッフル演習";
@@ -272,7 +273,7 @@ function startConfirmation(value, {question = null} = {}) {
   createDialog("受験を始める", "sheet", (inner, dialog) => {
     if (fixed) {
       element("h3", fixed.label, inner);
-      element("p", courseMode(fixed.label) + " · " + courseFacts(fixed), inner);
+      element("p", courseMode(fixed.label, fixed.versioned) + " · " + courseFacts(fixed), inner);
       if (fixed.optional) element("p", "選択Bは表示された候補から1大問を選びます。", inner);
       if (question) element("p", "新しい受験を開始し、" + questionName({number:question}) + "を表示します。選択Bは受験画面で選べます。", inner);
     } else {
@@ -281,7 +282,7 @@ function startConfirmation(value, {question = null} = {}) {
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
     element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
-    element("p", document.querySelector('link[rel="manifest"]')
+    element("p", fixed?.versioned ? "動作検証専用です。学習用の承認はありません。" : document.querySelector('link[rel="manifest"]')
       ? "AI生成の学習用問題です。" : "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
     button(inner, "開始する", () => {
       if (!dialog.open) return;
@@ -368,7 +369,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
         li.className = "course-row";
         const description = element("div", undefined, li);
         element("h3", course.label, description);
-        element("p", courseMode(course.label) + " · " + courseFacts(course), description).className = "course-facts";
+        element("p", courseMode(course.label, course.versioned) + " · " + courseFacts(course), description).className = "course-facts";
         if (course.note) element("p", course.note, description).className = "secondary";
         button(li, "開始", () => startConfirmation(index), true).setAttribute("aria-label", course.label + " 開始");
       });
@@ -1101,7 +1102,7 @@ function renderResult() {
   const heading = element("h2", "採点結果", card);
   heading.id = "result";
   focusHeading(heading);
-  element("p", courseMode(view.label), card).className = "course-facts";
+  element("p", courseMode(view.label, current.versioned), card).className = "course-facts";
   element("p", result.score + " / " + result.maximum + "点", card).className = "result-score";
   const values = Object.values(review);
   const correct = values.filter(r => r.chosen === String(r.correct)).length;

@@ -23,26 +23,6 @@ if [ -f requirements-r2.lock ]; then
         --no-cache-dir --require-hashes --only-binary=:all: -r requirements-r2.lock
 fi
 "$phase0_target/bin/python" -m pip --disable-pip-version-check check
-if command -v fc-match >/dev/null 2>&1 && fc-match sans | grep -q "DejaVu"; then
-    conf_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d"
-    conf_file="$conf_dir/99-denken3-sans.conf"
-    if [ ! -e "$conf_file" ]; then
-        mkdir -p "$conf_dir"
-        cat <<'XML' > "$conf_file"
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <match target="pattern">
-    <test qual="any" name="family"><string>sans-serif</string></test>
-    <edit name="family" mode="prepend" binding="strong">
-      <string>Liberation Sans</string>
-      <string>Noto Sans CJK JP</string>
-    </edit>
-  </match>
-</fontconfig>
-XML
-    fi
-fi
 if ! command -v chromium >/dev/null 2>&1; then
     "$phase0_target/bin/python" - <<'PY'
 import os

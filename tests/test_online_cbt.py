@@ -21,7 +21,7 @@ def test_online_cbt_mobile(width, tmp_path):
     exercise_mobile(width, tmp_path)
 
 
-@pytest.mark.parametrize("width,selection", [(320, 17), (390, 18), (412, 17)])
+@pytest.mark.parametrize("width,selection", [(w, b) for w in (320, 390, 412) for b in (17, 18)])
 def test_phase1_mobile(width, selection, tmp_path):
     exercise_mobile(width, tmp_path, selection)
 
@@ -33,7 +33,7 @@ def exercise_mobile(width, tmp_path, selection=None):
     (tmp_path / "index.html").write_bytes(html)
     (tmp_path / "csp.txt").write_text(policy)
     proc = subprocess.Popen(
-        ["node", "online/mobile-fixture.mjs", str(tmp_path), "phase1" if selection else "legacy"], cwd=ROOT,
+        ["node", "online/mobile-fixture.mjs", str(tmp_path), "empty" if selection == "empty" else "phase1" if selection else "legacy"], cwd=ROOT,
         stdout=subprocess.PIPE, text=True,
     )
     try:
@@ -65,6 +65,11 @@ def exercise_mobile(width, tmp_path, selection=None):
                 page.get_by_role("button", name=name, exact=True).click()
 
             context, page = new_page()
+            if selection == "empty":
+                expect(page.get_by_text("現在、受験できる教材は登録されていません。")).to_be_visible()
+                expect(page.locator(".course-row")).to_have_count(0)
+                browser.close()
+                return
             if selection:
                 page.set_default_timeout(8000)
                 with page.expect_response("**/api/plans") as plan, page.expect_response("**/api/viewed") as seen:
@@ -97,6 +102,8 @@ def exercise_mobile(width, tmp_path, selection=None):
                 expect(page.locator(".result-score")).to_have_text("100 / 100点")
                 press(page, "問題別に復習")
                 expect(page.locator(".review-details").first).to_be_visible()
+                press(page, "受験一覧・履歴へ")
+                expect(page.get_by_text("100 / 100点", exact=False).first).to_be_visible()
                 context.close()
                 browser.close()
                 return
@@ -137,3 +144,7 @@ def exercise_mobile(width, tmp_path, selection=None):
     finally:
         proc.terminate()
         proc.wait(timeout=15)
+
+
+def test_empty_online_bank(tmp_path):
+    exercise_mobile(390, tmp_path, "empty")

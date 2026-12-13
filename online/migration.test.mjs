@@ -98,7 +98,7 @@ test("non-destructive 0001 -> 0002 D1 migration preserves history, paused attemp
   assert.equal(JSON.parse(pausedAfter.result).score,10);
 
   // Schema 2 plans/start inherit prior member & family exposures from the legacy exposures table.
-  const bank = await r.paper(1);
+  const bank = await r.paper(1,"A");
   const oldKey = bank.courses[0].keys[0];
   const member = bank.members[oldKey];
   member.binding.meta.id = "sample1";
@@ -118,6 +118,12 @@ test("non-destructive 0001 -> 0002 D1 migration preserves history, paused attemp
   assert.equal(exps.length,18);
   assert.deepEqual(exps[0],{position:1,member:"sample1",family:"sample1",prior_member:1,prior_family:1});
   assert(exps.slice(1).every(e=>e.prior_member===0 && e.prior_family===0));
+
+  await call("submit",{id:started.id,selected:"17",answers:{},flags:[],write_version:0},200,recoveredA);
+  const metrics = JSON.parse((await (await r.db()).prepare("SELECT snapshot FROM attempts WHERE id=?").bind(started.id).first()).snapshot);
+  assert.equal(metrics.parts[0].first,false);
+  assert.equal(metrics.parts[1].prior.source,null);
+  assert.equal(metrics.parts[1].first,null);
 
   // Plan-only owners (before any attempt exists) can also recover into a new browser and start their plan.
   const ownerC = await cookie();

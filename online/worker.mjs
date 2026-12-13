@@ -202,6 +202,9 @@ async function api(request, env, path) {
   const catalog = await object(env,env.CATALOG);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
+  if (!versioned && (catalog.release !== undefined || env.RELEASE_TRUST !== undefined ||
+      Object.values(catalog.members).some(m=>m.binding || m.audit)))
+    throw new Error("incompatible legacy catalog");
   const auth = versioned ? await authorizeCatalog(catalog,env.RELEASE_TRUST) : null;
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
