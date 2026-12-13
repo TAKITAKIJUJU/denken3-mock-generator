@@ -94,7 +94,7 @@ async function exercise({db,bucket,install,pack,root,seed,metadata,summary,measu
     const bytes=source.slice(); bytes[0]^=1;
     if (kind==="missing") await bucket.delete(path);
     else await bucket.put(path,kind==="oversize"?new Uint8Array(524289):bytes);
-    return ()=>bucket.put(path,source);
+    return ()=>bucket.put(path,source,{sha256:key});
   }
   const plan=await request("negative plan","plans",{index:0,request:nonce()});
   const pending={planId:plan.planId,request:nonce()};
@@ -159,7 +159,27 @@ async function exercise({db,bucket,install,pack,root,seed,metadata,summary,measu
       assert.equal(limited.reasonCode,"search_exhausted");
     }
   }
-  const operations=await instrument({db,bucket,pack,checkpoint:seed.checkpoint});
+  // Same packet, owners with identical starting exposure, and fixed seeds.
+  // No head() forces the unmodified full reader (including its warm signature check).
+  const opts={db,bucket,pack,checkpoint:seed.checkpoint,root,gradedOwner:getCookie()};
+  const old=await instrument({...opts,cache:false});
+  const warm=await instrument({...opts,cache:true});
+  assert.deepEqual(warm.selections,old.selections);
+  const operations=warm.calls,fullReads=old.calls;
+  assert.equal(operations[0].bytes,fullReads[0].bytes);
+  for (const [i,op] of operations.entries()) {
+    const ref=fullReads[i];
+    assert.equal(op.label,ref.label);
+    if (i) {
+      assert.equal(op.heads,root.shards.length+1);
+      assert.equal(op.bytesByKind.parts,0);
+      assert.equal(ref.bytesByKind.parts,root.shards.reduce((n,p)=>n+p.byteLength,root.index.byteLength));
+      assert.equal(ref.r2Calls,op.r2Calls);
+      if (op.label!=="F plan") assert.equal(ref.bytes-op.bytes,ref.bytesByKind.parts);
+      assert(op.bytes<1000000);
+    }
+  }
+  const keySetsMatched=Object.keys(warm.selections);
   const final=await counts();
   const withdrawn={...s,state:"revoked",generation:s.generation+1,previous:await fingerprint(pack.receipt),
     withdrawn:[...s.withdrawn,s.edition,s.registry]};
@@ -170,14 +190,15 @@ async function exercise({db,bucket,install,pack,root,seed,metadata,summary,measu
   const history=await request("revoked history","history",undefined,200,getCookie());
   assert(history.history.length===7 && history.history.every(h=>!h.available && h.result));
   assert.deepEqual(await counts(),final);
-  console.log(JSON.stringify({metadata,original,summary,flags,measured,operations,final},null,2));
+  console.log(JSON.stringify({metadata,original,summary,flags,measured,operations,fullReads,keySetsMatched,final},null,2));
 }
 
 // Sample the same local bindings through the Node handler. first() has no D1 row metadata.
 // Node CPU, RSS and latency are not workerd CPU or a cost claim.
-async function instrument({db,bucket,pack,checkpoint}) {
+async function instrument({db,bucket,pack,checkpoint,root,cache,gradedOwner}) {
   const host="scale.invalid", {fetch}=completionHandler("","");
-  const calls=[];
+  const calls=[],selections={};
+  const parts=new Set([root.index,...root.shards].map(p=>"cbt/v1/"+p.sha256));
   let meter, cookie;
   const statement=(sql)=>{
     const base=db.prepare(sql);
@@ -201,14 +222,19 @@ async function instrument({db,bucket,pack,checkpoint}) {
   const env={HOST:host,ISOLATED:"yes",RELEASE_TRUST:pack.trustPem,
     ADMISSION_CHECKPOINT:JSON.stringify(checkpoint),CATALOG:pack.receipt.statement.catalog,
     DB:{withSession:()=>session},
-    BANK:{async get(key) {
+    BANK:{...(cache?{head:key=>{meter.heads++;return bucket.head(key);}}:{}),
+      async get(key) {
       const object=await bucket.get(key);
       meter.gets++;meter.bytes+=object?.size??0;
+      const kind=key.startsWith("isolated/")?"receipt":
+        parts.has(key)?"parts":key==="cbt/v1/"+env.CATALOG?"root":"question";
+      meter.bytesByKind[kind]+=object?.size??0;
       return object;
     }},
     API_LIMIT:{limit:async()=>({success:true})},START_LIMIT:{limit:async()=>({success:true})}};
   async function measure(label,path,input) {
-    meter={label,gets:0,bytes:0,queries:0,firstNoMeta:0,rowsRead:0,rowsWritten:0};
+    meter={label,gets:0,heads:0,bytes:0,queries:0,firstNoMeta:0,rowsRead:0,rowsWritten:0,
+      bytesByKind:{receipt:0,root:0,parts:0,question:0}};
     const headers=new Headers(cookie?{Cookie:cookie}:{});
     if (input) {headers.set("origin","https://"+host);headers.set("content-type","application/json");}
     const start=performance.now(), cpu=process.cpuUsage();
@@ -218,22 +244,49 @@ async function instrument({db,bucket,pack,checkpoint}) {
     assert.equal(res.status,200,label);
     if (!cookie) cookie=res.headers.get("set-cookie").split(";")[0];
     const used=process.cpuUsage(cpu);
-    calls.push({...meter,ms:Math.round(performance.now()-start),nodeCpuMs:Math.round((used.system+used.user)/1000),
+    calls.push({...meter,r2Calls:meter.gets+meter.heads,ms:Math.round(performance.now()-start),nodeCpuMs:Math.round((used.system+used.user)/1000),
       nodeRssMiB:Math.round(process.memoryUsage().rss/(1024*1024))});
     return result;
   }
-  await measure("home","courses");
+  const cold=await measure("home cold","courses");
+  assert.deepEqual(await measure("home warm","courses"),cold);
+  const remember=async (label,plan)=>{
+    assert.equal(plan.stage,"ready");
+    const {frozen}=await db.prepare("SELECT frozen FROM plans WHERE id=?").bind(plan.planId).first();
+    const {keys,objects,entries,maximum,choices,assembly}=JSON.parse(frozen);
+    selections[label]=await fingerprint([keys,objects,entries,maximum,choices,assembly??null]);
+  };
   const nonce=()=>crypto.randomUUID();
   for (const mode of ["A","B","D","E"]) {
     const args=mode==="A"?{index:0}:{poolId:"theory-scale-"+mode,policy:"random",seed:8,
       ...(mode==="E"?{topic:"all",size:8}:{})};
     const plan=await measure(mode+" plan","plans",{...args,request:nonce()});
     assert.equal(plan.stage,"ready");
+    await remember(mode,plan);
     if (mode==="A") {
       const payload={request:nonce(),planId:plan.planId};
       const state=await measure("start","start",payload);
       assert.equal((await measure("start retry","start",payload)).id,state.id);
+      const values={id:state.id,selected:"17",answers:{"1.1":"1"},flags:[],write_version:0};
+      const saved=await measure("save","save",values);
+      assert.deepEqual((await measure("resume","session",{id:state.id})).answers,values.answers);
+      const scored=await measure("submit","submit",{...values,write_version:saved.write_version});
+      const review=await measure("review","session",{id:state.id});
+      assert.deepEqual(review.result,scored.result);
+      selections.grade=await fingerprint([scored.result,review.review]);
     }
   }
-  return calls;
+  for (const mode of ["C","D"]) {
+    const index=pack.bank.courses.findIndex(c=>c.mode===mode && c.rules.profile.subject==="theory");
+    const plan=await measure(mode+" fixed plan","plans",{index,request:nonce()});
+    await remember(mode+" fixed",plan);
+  }
+  assert.equal((await measure("history","history")).history.length,1);
+  // F chooses a fresh server seed. Measure an actual reinforcement from
+  // the already graded law owner but do not assert equality of the draw.
+  cookie=gradedOwner;
+  const f=await measure("F plan","reinforce",{
+    poolId:"law-scale-E",size:2,policy:"random",request:nonce()});
+  assert.equal(f.stage,"ready");
+  return {calls,selections};
 }
