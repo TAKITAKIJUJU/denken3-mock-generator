@@ -159,21 +159,21 @@ Web E2Eは非実教材の独立フィクスチャ。工程3の作問候補をWeb
 
 試験コードコミット `fe1739aa7878b97cfcf0735c5dc6a5c2f9496287`。リモート木の366 blobをテスト環境と照合。
 Dot固有クラウド、Python 3.12.16、Node 24.24.0、npm 11.21.3、Chromium 131.0.6778.0、
-Miniflare（従来lock）とローカル SQLite/D1/R2。作業担当4名相当のネイティブサブエージェントは実原典・電力法規の品質・
+Miniflare（従来lock）とローカル SQLite/D1/R2。ネイティブサブエージェント4体は実原典・電力法規の品質・
 生成管理・学習管理につき **GPT-6.3 Astra xHigh** を明示指定。親のモデル名・推論強度は独立に確認できない。
 外部有料API・別枠Codex/Work・本番サービス・GitHub Actionsは起動なし。
 
 |コマンド|開始→終了 UTC 2026-12-13|実測|終了|ログSHA-256|
 |---|---|---|---:|---|
-|\`.venv/bin/python -m pytest -q -r a\`|12:17:09→12:21:35|631件、264.49秒（Playwrightを含む）|0|\`81a3aa9026dd5fd76a6a0a1c5dc5a2d97ed5c4807fac22d10b0d708dd1edf8e5\`|
-|\`npm test --prefix online\`|12:17:09→12:17:44|44件、34.00秒|0|\`d1db130b8a0b267997a72d93788a4e8a505a29b0a94b3def419b132dbd7a3dea\`|
-|\`.venv/bin/python -m denken3.phase2_review\`|12:17:09→12:17:18|別CLI検算（加算しない）|0|\`1a3ee8fc362be26f7f4de9c12b90cac69c3c952b32c9aac1a7e359c384507262\`|
+|`.venv/bin/python -m pytest -q -r a`|12:17:09→12:21:35|631件、264.49秒（Playwrightを含む）|0|`81a3aa9026dd5fd76a6a0a1c5dc5a2d97ed5c4807fac22d10b0d708dd1edf8e5`|
+|`npm test --prefix online`|12:17:09→12:17:44|44件、34.00秒|0|`d1db130b8a0b267997a72d93788a4e8a505a29b0a94b3def419b132dbd7a3dea`|
+|`.venv/bin/python -m denken3.phase2_review`|12:17:09→12:17:18|別CLI検算（加算しない）|0|`1a3ee8fc362be26f7f4de9c12b90cac69c3c952b32c9aac1a7e359c384507262`|
 
 **合計675合格（従来650＋新規25）**、fail・skip・xfail・cancel 0。CLI・幅・候補seed・私有独立標本は総数に加算しない。
 `phase3b prepare / inspect` 理論D・電力・法規の各ペアは全てexit0かつログ一致：
-- 理論D: \`4acf799362d556e4d03c77247c62ce05d3f9445aa117557274d56885f584da93\`
-- 電力: \`10f348153ac121285c033d7512b72fe4209449b5ec873e9cf8edc3207e59b64f\`
-- 法規: \`187fcbf8f5052ed81da224d6142002c2684f0fbcaa087b91ecc7a5e775c5dd36\`
+- 理論D: `4acf799362d556e4d03c77247c62ce05d3f9445aa117557274d56885f584da93`
+- 電力: `10f348153ac121285c033d7512b72fe4209449b5ec873e9cf8edc3207e59b64f`
+- 法規: `187fcbf8f5052ed81da224d6142002c2684f0fbcaa087b91ecc7a5e775c5dd36`
 
 途中開発の実測欠陥：3科目を同時に積むと旧カタログのサイズ上限で入口が拒否されたため、隔離入口の
 マニフェストだけ2 MiBへ。法規の参照形式から空の法令基準日を流用したフィクスチャは法規の契約により拒否され、
