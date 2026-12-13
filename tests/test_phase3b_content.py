@@ -88,3 +88,68 @@ def test_wire_choices_are_comparable_and_require_two_consistent_quantities():
         chosen.text = area+"｜99"
         with pytest.raises(ValueError, match="wrong material"):
             knowledge.check("wire-materials",item,svg)
+
+
+def _error_models(part, prefix, wrong):
+    """A nearest-key check cannot catch two swapped wrong-option values."""
+    options = {c.model_id: c for c in part.choices}
+    assert len(options) == len({c.rationale.strip() for c in part.choices}) == 5
+    assert options[None].id == part.answer and len(wrong) == 4
+    for i, value in enumerate(wrong, 1):
+        c = options[f"{prefix}-{i}"]
+        assert c.unit == part.unit and c.rationale.strip() and F(c.value) == value
+
+
+def test_power_d_misconceptions_match_both_finite_b_rows():
+    for seed in (0, 1):
+        item, _ = power.make("steam-net", seed)
+        flow, a, b, eta, aux, fixed = map(int, item.parameters.values())
+        # Gross outputs of two pure fuels, then vary only the mixture.
+        x, y = flow*a*10*eta, flow*b*10000*eta
+        _error_models(item.parts[0], "error", (F(x+y, 2), x, y, F(2*x+y, 3)))
+        high = F(x+2*y, 3) * F(100-aux, 100)
+        low = high/2
+        day = (3*high + low)/4
+        _error_models(item.parts[1], "error",
+                      (high-fixed, day, (high+low)/2-fixed, day-4*fixed))
+
+        item, _ = power.make("loss-budget", seed)
+        iron, rated, copper = map(int, item.parameters.values())
+        # Average of wrong instantaneous losses, or loss at the average current.
+        def avg(early, late):
+            return F(early+3*late, 4)
+        full, half = copper+iron, F(copper, 4)+iron
+        _error_models(item.parts[0], "error",
+                      (avg(iron+F(copper, 2), full), iron+copper*avg(F(1, 2), 1)**2,
+                       avg(full, half), avg(F(full, 4), full)))
+        ratio = F(iron, copper)
+        both, = [i for i in range(1, rated+1) if F(i, rated)**2 == 2*ratio]
+        _error_models(item.parts[1], "error", (2*ratio*rated, rated, F(both, 2), ratio*rated))
+
+
+def test_law_d_misconceptions_include_binding_and_slack_boundary():
+    for seed in range(4):
+        item = law.numeric("D", 12, seed)
+        out, eff, off, other, eta, idle, cap = law.read_parameters("D", 12, item)
+        on, scale = F(100*out, eff), F(eta, 100)
+        _error_models(item.parts[0], "misread",
+                      (on, 2*on/3, (on+off)/2, F(40*out+20*off, 60)))
+        budget = 30*(cap-other)
+        _error_models(item.parts[1], "misread",
+                      (F(budget-10*idle, 20), scale*(cap-other), scale*budget/20,
+                       scale*(30*cap-10*idle)/20))
+
+        item = law.numeric("D", 13, seed)
+        x, y, z, derate, fixed, step = law.read_parameters("D", 13, item)
+        available = [F(x*derate, 100), y, z]
+        all_on = sum(available)
+        firm = all_on-max(available)
+        limit = firm * F(4, 5)
+        _error_models(item.parts[0], "misread",
+                      (all_on-min(available), y+z, all_on, limit))
+        def discrete(bound):
+            return max(i for i in range(0, int(all_on)+1, step) if fixed+i <= bound)
+        room = limit-fixed
+        _error_models(item.parts[1], "misread",
+                      (room if room % step else room-step, discrete(limit)+step,
+                       discrete(firm), discrete(all_on * F(4, 5))))
