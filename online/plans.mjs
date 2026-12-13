@@ -82,6 +82,9 @@ export function studyMode(plan) {
   return plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode;
 }
 
+const currentPin = (plan,hash,auth) => !auth?.admission ||
+  (plan.catalog===hash && plan.admission===auth.admission);
+
 function planSummaryResponse(plan) {
   if (!plan.assembly) return summary(plan.edition);
   if (["topic_drill","weakness_drill"].includes(plan.assembly.kind)) {
@@ -115,13 +118,14 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
       await checkJobQuota(db,owner,now);
       const course = catalog.courses[index];
       const plan = await prepare(catalog,course,hash,load,auth);
+      if (auth?.admission) plan.admission=auth.admission;
       const kind = course.mode==="A" ? "source" : course.mode==="C" ? "variant" : "assembly";
       await storeReadyPlan(db,owner,request,index,plan,kind,seconds());
       row = await find();
     }
     if (!row || row.course_index!==index) throw new RangeError();
     const plan = JSON.parse(row.frozen);
-    if (!permitted(catalog,plan,auth)) throw new RangeError();
+    if (!currentPin(plan,hash,auth) || !permitted(catalog,plan,auth)) throw new RangeError();
     return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
   }
 
@@ -157,6 +161,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
         outcome.plan.note = target.note + " " + outcome.plan.note;
       }
       outcome.plan.assembly.intentSig = intentSig;
+      if (auth?.admission) outcome.plan.admission=auth.admission;
       // B uses source content, but the operation is constrained assembly.
       await storeReadyPlan(db,owner,request,courseIdx,outcome.plan,"assembly",now);
     } else {
@@ -172,7 +177,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
   if (existing.stage === "ready") {
     if (existing.course_index !== -(parsed.poolIndex + 1) || !existing.frozen) throw new RangeError();
     const plan = JSON.parse(existing.frozen);
-    if (plan.assembly?.intentSig !== intentSig || !permitted(catalog,plan,auth) ||
+    if (plan.assembly?.intentSig !== intentSig || !currentPin(plan,hash,auth) || !permitted(catalog,plan,auth) ||
         !await currentAssemblyContract(catalog,plan)) throw new RangeError();
     return {planId:existing.plan_id,jobId:existing.id,stage:"ready",...planSummaryResponse(plan)};
   }
@@ -205,8 +210,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
-      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${guard ? " AND json_extract(frozen,'$.catalog')=? AND "+guard.sql : ""}`)
-      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(guard ? [guard.args[1],...guard.args] : [])),
+      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
+      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src

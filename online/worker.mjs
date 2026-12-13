@@ -18,13 +18,17 @@ const shuffle = a => {
   return a;
 };
 
-async function object(env, key, limit = 524288) {
+async function objectBytes(env, key, limit = 524288) {
   if (!hash.test(key)) throw new Error("invalid object key");
   const blob = await env.BANK.get("cbt/v1/" + key);
   if (!blob || blob.size > limit) throw new Error("missing or oversized bank object");
   const bytes = await blob.arrayBuffer();
   if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== key) throw new Error("bank hash differs");
-  return JSON.parse(new TextDecoder().decode(bytes));
+  return new Uint8Array(bytes);
+}
+
+async function object(env,key,limit) {
+  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await objectBytes(env,key,limit)));
 }
 
 
@@ -224,7 +228,23 @@ async function api(request, env, path, extension) {
   };
   const head = boundary ? await readHead() : null;
   const catalogPin = head?.receipt.statement.catalog ?? env.CATALOG;
-  const catalog = await object(env,catalogPin,jobs || study ? 2*1024*1024 : undefined);
+  let catalog;
+  const emptySigned = {schema:2,courses:[],pools:[],retained:[],members:{},enemies:[],drills:{}};
+  if (boundary) {
+    const s=head?.receipt.statement;
+    if (!s || s.state!=="prepared" || s.expires<=nowSeconds()) catalog=emptySigned;
+    else {
+      try {
+        catalog = await object(env,catalogPin,s.purpose===boundary.multiPurpose ? 2*1024*1024 : undefined);
+        if (catalog.schema===3 && s.purpose===boundary.multiPurpose)
+          catalog = await boundary.readShards(catalog,k=>objectBytes(env,k),s);
+      } catch (error) {
+        // Existing grades remain accessible even if release material is unavailable.
+        if (path!=="/api/history") throw error;
+        catalog=emptySigned;
+      }
+    }
+  } else catalog = await object(env,catalogPin,jobs || study ? 2*1024*1024 : undefined);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
   if (!versioned && (catalog.release !== undefined || env.RELEASE_TRUST !== undefined ||
@@ -237,6 +257,8 @@ async function api(request, env, path, extension) {
   if (jobs && auth?.ok && auth.mode==="signed") {
     if (!head || !await boundary.matches(head.receipt.statement,catalog,catalogPin)) auth.ok=false;
     else {
+      auth.multi=head.receipt.statement.purpose===boundary.multiPurpose;
+      auth.admission=head.digest;
       checkAdmission = async () => {
         const latest = await readHead();
         if (latest?.digest!==head.digest || latest.receipt.statement.expires<=nowSeconds())
@@ -292,7 +314,7 @@ async function api(request, env, path, extension) {
     if (path === "/api/history") return reply(200,packet);
     const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned,...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
-          (auth.mode!=="signed" || c.mode==="D") &&
+          (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
     const response = reply(200,{...packet,courses,
       ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(jobs ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),

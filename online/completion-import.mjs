@@ -2,29 +2,44 @@
 // upload command, production binding, public route or automatic job promotion.
 import {inspectSignedEdition} from "./completion-admin.mjs";
 import {readHead,matches,verifies} from "./completion-admission.mjs";
+import {createHash} from "node:crypto";
+import {inspectMulti,multiPurpose} from "./completion-multi.mjs";
+import {readShards} from "./completion-shards.mjs";
 import {fingerprint} from "./contracts.mjs";
 
 import {bootstrapAuthority,immutableReceipt,readAuthority,switchAuthority} from "./completion-authority.mjs";
 
 const requireOk = ok=>{ if (!ok) throw new RangeError("isolated admission unavailable"); };
 const keyFor=key=>"cbt/v1/"+key;
-async function stored(bucket,key) {
+const maxObject=524288, maxIsolated=2*1024*1024;
+async function stored(bucket,key,limit=maxObject) {
   const object=await bucket.get(keyFor(key));
-  requireOk(object && object.size<=524288);
+  requireOk(object && object.size<=limit);
   return new Uint8Array(await object.arrayBuffer());
 }
-
-async function checkPackage(load,s,pem) {
+async function checkPackage(load,s,pem,registry) {
   const objects=new Map();
-  const inspected=await inspectSignedEdition(async key=>{
-    const raw=await load(key);
-    requireOk(raw instanceof Uint8Array && raw.length<=524288);
-    const bytes=new Uint8Array(raw);
-    objects.set(key,bytes);
-    return bytes;
-  },s.catalog,pem,0);
-  const catalog=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(objects.get(s.catalog)));
-  requireOk(inspected.edition===s.edition && await matches(s,catalog,s.catalog));
+  const multi=s.purpose===multiPurpose;
+  const bytes=async key=>{
+    requireOk(typeof key==="string" && /^[a-f0-9]{64}$/.test(key));
+    if (objects.has(key)) return objects.get(key);
+    const limit=key===s.catalog && multi ? maxIsolated : maxObject;
+    const raw=await load(key,limit);
+    requireOk(raw instanceof Uint8Array && raw.length<=limit);
+    const copy=new Uint8Array(raw);
+    requireOk(createHash("sha256").update(copy).digest("hex")===key);
+    objects.set(key,copy);
+    return copy;
+  };
+  const decode=raw=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+  let catalog=decode(await bytes(s.catalog));
+  if (multi) {
+    if (catalog.schema===3) catalog=await readShards(catalog,bytes,s);
+    await inspectMulti(catalog,s.catalog,s,registry,async key=>decode(await bytes(key)),pem);
+  } else {
+    const inspected=await inspectSignedEdition(bytes,s.catalog,pem,0);
+    requireOk(inspected.edition===s.edition && await matches(s,catalog,s.catalog));
+  }
   return objects;
 }
 
@@ -42,8 +57,8 @@ export async function importSignedEdition({isolated,bucket,receipt,trustPem,prev
     if (!current && migrateLegacy) current=await bootstrapAuthority({
       db,bucket,trustPem:previousTrustPem,checkpoint,legacy:true,validate:async prior=>{
         if (prior.state==="prepared") {
-          requireOk(prior.registry===registry);
-          await checkPackage(key=>stored(bucket,key),prior,previousTrustPem);
+          requireOk(prior.purpose===multiPurpose || prior.registry===registry);
+          await checkPackage((key,limit)=>stored(bucket,key,limit),prior,previousTrustPem,registry);
         }
       }});
     if (!current) {
@@ -59,23 +74,23 @@ export async function importSignedEdition({isolated,bucket,receipt,trustPem,prev
       // catalog is repackaged or re-signed. No eviction at the size limit.
       const withdrawn=[...(prior?.withdrawn??[])];
       if (s.state==="revoked") {
-        requireOk(prior?.state==="prepared" && ["catalog","edition","registry"].every(k=>s[k]===prior[k]));
+        requireOk(prior?.state==="prepared" && ["purpose","catalog","edition","registry"].every(k=>s[k]===prior[k]));
         withdrawn.push(s.edition,s.registry);
       } else {
-        requireOk(withdrawn.length<32);
+        requireOk(withdrawn.length<32 && !(prior?.purpose===multiPurpose && s.purpose!==multiPurpose));
       }
       requireOk(JSON.stringify(s.withdrawn)===JSON.stringify(withdrawn));
     }
     if (s.state==="prepared") {
-      requireOk(s.registry===registry);
+      requireOk(s.purpose===multiPurpose || s.registry===registry);
       if (!repeated) {
         // Never overwrite an existing content-addressed object. A partial
         // copy can leave unreferenced bytes, not a new active admission.
-        const objects=await checkPackage(loadBytes,s,trustPem);
+        const objects=await checkPackage(loadBytes,s,trustPem,registry);
         for (const [key,bytes] of objects)
           await bucket.put(keyFor(key),bytes,{onlyIf:{etagDoesNotMatch:"*"}});
       }
-      await checkPackage(key=>stored(bucket,key),s,trustPem);
+      await checkPackage((key,limit)=>stored(bucket,key,limit),s,trustPem,registry);
     }
     if (!repeated) {
       await immutableReceipt(bucket,copy,token,trustPem);

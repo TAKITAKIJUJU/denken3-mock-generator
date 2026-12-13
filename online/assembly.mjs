@@ -69,7 +69,7 @@ export function validatePoolStructure(pool, auth) {
   if (auth?.mode === "signed") assert(pool.synthetic === false,"HOLD");
   if (pool.kind === "variable_mock") {
     assert(["D","B"].includes(pool.mode),"pool-mode");
-    if (auth?.mode === "signed") assert(pool.mode === "D","HOLD");
+    if (auth?.mode === "signed") assert(pool.mode === "D" || auth.multi===true,"HOLD");
     const slots = pool.rules?.slots;
     assert(Array.isArray(slots) && slots.length > 0 && pool.rules?.profile?.subject === pool.subject,"pool-rules");
     const required = pool.rules.profile.a.length + pool.rules.profile.required_b.length;
@@ -159,7 +159,7 @@ function noveltyTier(meta, source, exposure) {
   return 0; // strictly unseen in site history
 }
 
-async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
+export async function inspectCandidate(catalog, key, pool, memberRulesHash, load, resolved) {
   const member = catalog.members[key];
   if (!member || !allowedMember(member, key, resolved))
     return {ok:false,key,reason:"unapproved",state:member?.state ?? "missing"};

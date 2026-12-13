@@ -171,15 +171,18 @@ export function provenance(meta,rules,slot,mode,auth) {
     assert(date(day) && day === rules.profile.legal_reference_day && day <= rules.profile.session,"legal");
   else assert(day === null,"unexpected legal date");
   assert(typeof mode==="string" && origin && typeof origin==="object" && !Array.isArray(origin),"origin");
+  const joined = auth?.mode === "signed"
+    ? auth.ok && auth.multi===true && origin.status === "registry-linked"
+    : origin.status === "synthetic-match";
   if (mode === "E") {
     if (origin.kind === "original") {
       assert(Object.keys(origin).length === 1,"original");
       return null;
     }
-    assert(auth?.mode !== "signed" && ["source","modified"].includes(origin.kind) &&
+    assert(joined && ["source","modified"].includes(origin.kind) &&
       validSittingForSubject(origin.sitting,subject) &&
       new RegExp(`^${slot.section}[1-9]\\d*$`).test(origin.position || "") &&
-      origin.status === "synthetic-match" && text(origin.item),"source");
+      text(origin.item),"source");
     if (origin.kind === "modified")
       assert(text(origin.sourceVersion) && text(origin.recipeVersion),"modified");
     else assert(!Object.hasOwn(origin,"recipeVersion") && !Object.hasOwn(origin,"sourceVersion"),"source");
@@ -192,7 +195,7 @@ export function provenance(meta,rules,slot,mode,auth) {
     return null;
   }
   // Signed A/B/C require an official catalog join. Status strings alone cannot attest one.
-  const validStatus = auth?.mode !== "signed" && origin.status === "synthetic-match";
+  const validStatus = joined;
   if (mode === "B") {
     assert(validSittingForSubject(origin.sitting,subject) &&
       new RegExp(`^${slot.section}[1-9]\\d*$`).test(origin.position || "") &&
@@ -262,6 +265,13 @@ export function allowedMember(m,key,auth) {
 }
 const allowed = allowedMember;
 
+// Transport does not determine object-key order. Array order remains meaningful.
+function sameContract(a,b) {
+  if (same(a,b)) return true;
+  try { return canonical(a)===canonical(b); }
+  catch { return false; }
+}
+
 export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
   const resolved = effectiveAuth(catalog,auth);
@@ -272,17 +282,23 @@ export function permitted(catalog,plan,auth) {
   if (catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k)))) return false;
   const membersOk = plan.keys.every((k,i)=>{
     const m = catalog.members[k];
-    return allowed(m,k,resolved) && same(m.versions,plan.entries[i].versions) &&
-      same(m.binding,plan.entries[i].binding) &&
-      (resolved.mode !== "signed" || same(m.audit,plan.entries[i].audit));
+    return allowed(m,k,resolved) && sameContract(m.versions,plan.entries[i].versions) &&
+      sameContract(m.binding,plan.entries[i].binding) &&
+      (resolved.mode !== "signed" || sameContract(m.audit,plan.entries[i].audit));
   });
   if (!membersOk) return false;
   if (plan.assembly) {
-    if (mode === "signed" && !["D","E"].includes(plan.edition.mode)) return false;
-    if (mode === "signed" && !plan.entries.every(e=>e.binding?.meta?.origin?.kind==="original")) return false;
+    if (mode === "signed" && !(resolved.multi ? ["B","D","E"] : ["D","E"]).includes(plan.edition.mode)) return false;
+    if (mode === "signed" && !plan.entries.every(e=>{
+      const origin=e.binding?.meta?.origin;
+      if (resolved.multi && plan.edition.mode==="B") return origin?.kind==="source" && origin.status==="registry-linked";
+      if (resolved.multi && plan.edition.mode==="E" && ["source","modified"].includes(origin?.kind))
+        return origin.status==="registry-linked";
+      return origin?.kind==="original";
+    })) return false;
     const pool = Array.isArray(catalog.pools) && catalog.pools.find(p =>
       p?.id === plan.assembly.poolId && p?.contractVersion === 1 &&
-      p?.mode === plan.edition.mode && same(p?.rules,plan.edition.rules));
+      p?.mode === plan.edition.mode && sameContract(p?.rules,plan.edition.rules));
     if (!pool || !Array.isArray(pool.keys)) return false;
     const allowedSet = new Set(pool.keys);
     const ids = new Set(plan.entries.map(e=>e.id));
@@ -291,8 +307,8 @@ export function permitted(catalog,plan,auth) {
     return ids.size === plan.entries.length && families.size === plan.entries.length &&
       new Set(sources).size === sources.length && plan.keys.every(k=>allowedSet.has(k));
   }
-  return (mode!=="signed" || plan.edition.mode==="D") &&
-    [...catalog.courses,...catalog.retained].some(c=>same(c,plan.edition));
+  return (mode!=="signed" || plan.edition.mode==="D" || (resolved.multi && ["A","C"].includes(plan.edition.mode))) &&
+    [...catalog.courses,...catalog.retained].some(c=>sameContract(c,plan.edition));
 }
 
 export async function prepare(catalog,course,hash,load,auth) {

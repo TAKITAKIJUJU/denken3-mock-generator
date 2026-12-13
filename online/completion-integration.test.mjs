@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {runtime} from "./test-runtime.mjs";
+import {installSignedFixture} from "./completion-multi-fixture.mjs";
 
 const shapes={
   theory:{count:18,graded:20,optional:2,seconds:5400,select:["17","18"]},
@@ -15,10 +16,12 @@ function assertKeyless(value) {
   }
 }
 
-test("three subjects × A/B/C/D-fixed/D-variable/E/F: isolated API, graded routes and history",async t=>{
+for (const signed of [false,true]) test(
+    (signed?"signed multi: ":"")+"three subjects × A/B/C/D-fixed/D-variable/E/F: isolated API, graded routes and history",async t=>{
   const r=await runtime("","",true,{completion:true});
   t.after(()=>r.dispose());
-  await r.replace(await r.completion());
+  if (signed) await installSignedFixture(r);
+  else await r.replace(await r.completion());
   let ip=30, serial=0;
   const nonce = () => "completion-int-"+String(++serial).padStart(8,"0");
   for (const [subject,shape] of Object.entries(shapes)) {
@@ -28,6 +31,8 @@ test("three subjects × A/B/C/D-fixed/D-variable/E/F: isolated API, graded route
     const available=await opened.json();
     assert.equal(available.courses.filter(c=>c.subject===subject).length,3);
     assert(available.jobs && available.completionStudy);
+    assert(!available.hold && available.courses.every(c=>c.available));
+    assert(available.variableMocks.every(p=>p.synthetic===!signed && p.heldCount===0));
     let ownerCookie=cookie;
     async function request(path,values,status=200,headers={}) {
       const response=await r.request("/api/"+path,values,{cookie:ownerCookie,ip:"192.0.2."+(ip++),...headers});

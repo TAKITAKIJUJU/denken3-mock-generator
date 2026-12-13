@@ -15,12 +15,12 @@ SITE = "https://cbt.tshr-admin.com"
 
 
 @pytest.fixture(scope="module")
-def completion_mobile(tmp_path_factory):
+def completion_mobile(tmp_path_factory,request):
     directory = tmp_path_factory.mktemp("completion-mobile")
     html, csp = _page(public_online=True)
     (directory / "index.html").write_bytes(html)
     (directory / "csp.txt").write_text(csp)
-    proc = subprocess.Popen(["node","online/mobile-fixture.mjs",str(directory),"completion"],
+    proc = subprocess.Popen(["node","online/mobile-fixture.mjs",str(directory),"completion",getattr(request, "param", "unsigned")],
                             cwd=ROOT, stdout=subprocess.PIPE,text=True)
     try:
         yield int(proc.stdout.readline())
@@ -186,6 +186,7 @@ def test_completion_browser_entry(completion_mobile,width,subject,label,optional
         browser.close()
 
 
+@pytest.mark.parametrize("completion_mobile", ["unsigned", "signed-multi"], indirect=True, scope="module")
 @pytest.mark.parametrize("width,subject,label", [(390,"theory","理論"),(390,"power","電力"),(390,"law","法規")])
 def test_all_completion_routes_from_screen(completion_mobile,width,subject,label):
     """Every path starts from visible controls; API traffic is observed, never used to seed an attempt."""

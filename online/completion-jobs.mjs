@@ -34,6 +34,8 @@ async function project(catalog,auth,row,hash) {
   }
   if (stage==="ready") {
     let current = plan && permitted(catalog,plan,auth);
+    if (current && auth?.admission && !row.attempt)
+      current = plan.catalog===hash && plan.admission===auth.admission;
     if (current && plan.assembly && !row.attempt) {
       const pool = catalog.pools?.find(p=>p.active && p.id===plan.assembly.poolId);
       current = pool && await fingerprint(pool)===plan.assembly.poolDigest;

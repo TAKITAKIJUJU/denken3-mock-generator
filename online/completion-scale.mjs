@@ -14,7 +14,7 @@ const body = value => Buffer.from(JSON.stringify(value));
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const empty = () => ({schema:2,members:{},courses:[],retained:[],drills:{},enemies:[],pools:[]});
 
-async function scaleBank(objects) {
+export async function scaleBank(objects) {
   const shapes = {theory:await read("./theory-shape.json"),...await read("./completion-shapes.json")};
   const source = new Map(), pools = Object.create(null);
   const put = value => {

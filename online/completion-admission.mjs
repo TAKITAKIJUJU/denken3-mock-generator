@@ -5,6 +5,8 @@
 import {canonicalBytes,fingerprint,parseEd25519Spki} from "./contracts.mjs";
 
 export const headKey="isolated/fixed-d/admission-v1";
+import {multiPurpose,matchesMulti} from "./completion-multi.mjs";
+
 const digest=x=>typeof x==="string" && /^[a-f0-9]{64}$/.test(x);
 const fields=(x,keys)=>x && typeof x==="object" && !Array.isArray(x) &&
   Object.keys(x).sort().join(" ")===keys;
@@ -15,7 +17,7 @@ export async function verifies(receipt,pem) {
         || !/^[a-f0-9]{128}$/.test(receipt.signature)) return false;
     const s=receipt.statement;
     if (!fields(s,"catalog edition expires generation previous purpose registry state withdrawn")
-        || s.purpose!=="denken3-isolated-fixed-d-v1" || !["prepared","revoked"].includes(s.state)
+        || !["denken3-isolated-fixed-d-v1",multiPurpose].includes(s.purpose) || !["prepared","revoked"].includes(s.state)
         || ![s.registry,s.catalog,s.edition].every(digest)
         || !Array.isArray(s.withdrawn) || s.withdrawn.length>32 || !s.withdrawn.every(digest)
         || new Set(s.withdrawn).size!==s.withdrawn.length
@@ -42,6 +44,7 @@ export async function readHead(bucket,pem) {
 }
 
 export async function matches(statement,catalog,pin) {
+  if (statement.purpose===multiPurpose) return matchesMulti(statement,catalog,pin);
   if (statement.state!=="prepared" || statement.catalog!==pin ||
       statement.expires<=Math.floor(Date.now()/1000) ||
       catalog.courses.length!==1 || catalog.pools?.length || catalog.retained.length) return false;
