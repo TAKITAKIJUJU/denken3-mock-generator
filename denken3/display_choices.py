@@ -11,46 +11,66 @@ from itertools import groupby
 import re
 from unicodedata import normalize
 
-# The displayed grammar is deliberately bounded. Symbols, phasors, formulae,
-# multi-column rows and unfamiliar dimensions require a technical reviewer.
-_PREFIX = {"p": -12, "n": -9, "μ": -6, "m": -3, "": 0, "k": 3, "M": 6, "G": 9, "T": 12}
+# Only strip a separator after a *full match*. Never collapse "1 2", a newline,
+# an exponent or a two-column row into an integer. NFKC folds NBSP,
+# narrow NBSP and ideographic space into ASCII space; do not fold a table
+# delimiter (／) into a fraction slash or e.g. the exponent of 2² into 22.
+_PREFIX = {"p": -12, "n": -9, "μ": -6, "m": -3, "c": -2, "d": -1,
+           "": 0, "da": 1, "h": 2, "k": 3, "M": 6, "G": 9, "T": 12}
 _UNITS = "A V W Ω Hz C F H s m J N T Wb VA var Wh Pa S rad".split()
 _SCALES = {p + u: (u, e) for u in _UNITS for p, e in _PREFIX.items()}
-_SCALES.update({k: (k, 0) for k in ("", "回", "倍", "%", "°", "℃", "台", "個", "m2", "m3", "m/s", "m3/s")})
-_SCALES.update({"turn": ("回", 0), "kWh": ("Wh", 3), "°C": ("℃", 0)})
-_DECIMAL = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+"
+_SCALES.update({p + f"m{n}": (f"m{n}", e*n) for n in (2, 3) for p, e in _PREFIX.items()})
+_SCALES.update({k: (k, 0) for k in ("", "回", "倍", "%", "°", "℃", "台", "個", "m/s", "m3/s")})
+_SCALES.update({"turn": ("回", 0), "°C": ("℃", 0)})
+_DECIMAL = r"(?:[0-9]{1,3}(?:(?:,[0-9]{3})+|(?: [0-9]{3})+)|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+"
 _SCALAR = re.compile(
-    rf"([+-]?(?:{_DECIMAL}))(?:\s*/\s*([+-]?(?:{_DECIMAL})))?"
-    r"(?:\s*(?:[eE]|[×*]\s*10\s*\^?)\s*([+-]?[0-9]{1,3}))?"
-    r"\s*(?:\[([^\[\]]+)\]|([a-zA-ZμΩ%°℃回倍台個0-9/]*))\Z")
-_COMPOUND = re.compile(r"[|・、;→←]|,\s+")
-_EXPLICIT = re.compile(r"(?:正答|正解|正しい答え|正しい選択肢)\s*(?:は|:|=|[①-⑤])|\b(?:correct(?:_choice)?|answer_key)\b", re.I)
+    rf"([+-]?(?:{_DECIMAL}))(?: */ *([+-]?(?:{_DECIMAL})))?"
+    r"(?: *(?:[eE]|[×*] *10 *\^) *([+-]?[0-9]{1,3}))?"
+    r" *(?:\[([^\[\]]+)\]|([a-zA-ZμΩ%°℃回倍台個0-9/]*))\Z")
+_SUPER = re.compile(r"([×*] *10 *)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)")
+_COMPOUND = re.compile(r"[|・、;→←／]|, +")
+_FORMULA = re.compile(r"[∠√±π¬=<>≤≥≠≈∝∞∥]|[0-9)] *[+-] *[ij0-9(]|[0-9)] *[×*] *(?!10 *\^)[0-9(]|(?:^|[0-9]) *[ij](?:[0-9 A-Z]|$)|[A-Za-z)] *[+*/-] *[A-Za-z(]|(?:sin|cos|tan) *[θω(]")
+_SCALAR_LIKE = re.compile(r"[+-]?[.0-9][0-9., /+\-×*^a-zA-ZμΩ%°℃回倍台個\[\]]*\Z")
+_INVISIBLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ud800-\udfff]")
+_EXPLICIT = re.compile(r"(?:正答|正解|正しい答え|正しい選択肢)\s*(?:は|:|=|[1-5])|"
+                       r"(?:^|[^a-z0-9_])(?:correct(?:[_-]?choice)?|answer[_-]?key)(?![a-z0-9_])|"
+                       r"data-(?:answer|correct|solution|rationale)(?:[-_:]|\s*=)", re.I | re.ASCII)
 
 
 def _canonical(s):
-    # NFKC also converts ⁻³ to −3 and ㎃ to mA. Handle vulgar fractions
-    # before folding to avoid interpreting a mixed number 1½ as 11/2.
     return normalize("NFKC", s).replace("−", "-").replace("⁄", "/").strip()
 
 
+def _digits(s):
+    return s.replace(",", "").replace(" ", "")
+
+
 def _quantity(raw):
-    if len(raw) > 128 or re.search(r"[0-9][¼½¾⅐-⅞]", raw):
+    if len(raw) > 128 or _INVISIBLE.search(raw):
+        return None
+    # Mixed numbers, powers, and multiple columns need review in context.
+    if "／" in raw or re.search(r"[0-9０-９][¼½¾⅐-⅞]", raw):
+        return None
+    raw = _SUPER.sub(r"\1^\2", raw)
+    if re.search(r"[0-9０-９][⁰¹²³⁴⁵⁶⁷⁸⁹]", raw):
         return None
     m = _SCALAR.fullmatch(_canonical(raw))
     if not m:
         return None
     num, den, exp, bracket, unit = m.groups()
     suffix = (bracket or unit or "").strip().replace("ohm", "Ω")
+    if bracket is not None and not suffix:
+        return None
     if suffix.startswith("u"):
         suffix = "μ" + suffix[1:]
     if suffix not in _SCALES:
         return None
     base, scale = _SCALES[suffix]
     power = int(exp or 0)
-    divisor = Fraction((den or "1").replace(",", ""))
+    divisor = Fraction(_digits(den or "1"))
     if abs(power) > 36 or not divisor:
         raise ValueError("invalid_display_scalar")
-    x = Fraction(num.replace(",", "")) / divisor * Fraction(10)**(power + scale)
+    x = Fraction(_digits(num)) / divisor * Fraction(10)**(power + scale)
     return x, base, suffix, num
 
 
@@ -61,7 +81,7 @@ def inspect_choices(options, *, mode="D", correct=None, ids=None, expected_id=No
     Neither that check nor monotonicity proves the key is physically correct.
     """
     if (mode not in ("A", "B", "C", "D") or not isinstance(options, (list, tuple))
-            or len(options) != 5 or not all(isinstance(v, str) and v.strip() for v in options)
+            or len(options) != 5 or not all(isinstance(v, str) and len(v) <= 8000 and v.strip() for v in options)
             or (correct is not None and (type(correct) is not int or not 1 <= correct <= 5))
             or (ids is not None and (not isinstance(ids, (list, tuple)) or len(ids) != 5
                  or not all(isinstance(i, str) and i.strip() for i in ids) or len(set(ids)) != 5))
@@ -75,6 +95,8 @@ def inspect_choices(options, *, mode="D", correct=None, ids=None, expected_id=No
         err.append("E_DUPLICATE_LABEL")
     if any(_EXPLICIT.search(x) for x in [*texts, _canonical(figure)]):
         err.append("E_EXPLICIT_CUE")
+    if any(_INVISIBLE.search(x) for x in options):
+        err.append("E_CONTROL_LABEL")
     nums = []
     for x in options:
         try:
@@ -116,11 +138,20 @@ def inspect_choices(options, *, mode="D", correct=None, ids=None, expected_id=No
                     if seq.count(seq[j]) == 1 and len(set(seq)) == 2:
                         warn.append("W_KEY_" + name + "_CUE")
     else:
-        kind = ("compound" if all(_COMPOUND.search(x) for x in texts) else
-                "mixed" if any(nums) else "text")
+        # A mixed vector such as (+x,-x), (0,0), ... is not five numbers.
+        vector = all("," in x for x in texts) and any(re.search("[xyij]", x) for x in texts)
+        kind = ("compound" if vector or all(_COMPOUND.search(x) or "／" in raw
+                for x, raw in zip(texts, options)) else "mixed" if any(nums) else "text")
+        for x, raw, num in zip(texts, options, nums):
+            if re.fullmatch(r"[+-]?(?:nan|inf(?:inity)?)", x, re.I | re.ASCII):
+                err.append("E_INVALID_SCALAR")
+            if (num is None and not vector and "／" not in raw and not _FORMULA.search(x)
+                    and _SCALAR_LIKE.fullmatch(x)):
+                err.append("E_INVALID_SCALAR")
         if kind == "mixed":
             warn.append("W_MIXED_DISPLAY")
-        if any(re.match(r"^[+\-]?[.0-9]", x) for x in texts):
+        if kind in ("compound", "mixed") or any(
+                re.match(r"^[+\-]?[.0-9]", x) or _FORMULA.search(x) for x in texts):
             warn.append("W_NONSINGLE_REVIEW")
         if correct is not None:
             lengths = list(map(len, texts))
@@ -131,6 +162,7 @@ def inspect_choices(options, *, mode="D", correct=None, ids=None, expected_id=No
             if flags.count(flags[correct-1]) == 1:
                 warn.append("W_KEY_QUALIFIER_CUE")
     return {"kind":kind, "values":list(map(str, values)), "order":order, "permutation":perm,
+            "review_required":bool(err or "W_NONSINGLE_REVIEW" in warn or "W_SOURCE_ORDER_REVIEW" in warn),
             "errors":list(dict.fromkeys(err)), "warnings":warn}
 
 
@@ -191,9 +223,14 @@ def projection_checks(item, projection, mode):
     Does not solve the problem. Run the subject-specific verifier as well.
     """
     from .exam import option_id
-    from .choices import choice_label
+    from .choices import choice_label, numeric_issue
     reports = []
     for part, row in zip(item.parts, projection["parts"], strict=True):
+        if ("points" in row and (type(row["points"]) is not int or row["points"] != part.points)
+                or row.get("id", part.id) != part.id or list(row.get("columns") or []) != list(part.choice_columns or [])):
+            raise ValueError("display_part")
+        if item.kind == "numeric" and numeric_issue(part):
+            raise ValueError("display_verifier")
         ids = [c["id"] for c in row["choices"]]
         labels = [c["text"] for c in row["choices"]]
         if ids != [option_id(item.id, part.id, c.id) for c in part.choices]:
@@ -204,6 +241,8 @@ def projection_checks(item, projection, mode):
         # remain authoritative. Compare numbers after normalising Ω vs ohm etc.
         for original, projected in zip(part.choices, row["choices"], strict=True):
             if item.kind == "numeric":
+                if projected.get("math") or projected.get("cells"):
+                    raise ValueError("display_quantity")
                 source = choice_label(original, part.places, numeric=True, significant=part.significant)
                 a, b = _quantity(source), _quantity(projected["text"])
                 if a is None or b is None or a[:2] != b[:2]:

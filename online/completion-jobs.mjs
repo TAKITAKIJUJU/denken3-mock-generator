@@ -5,7 +5,7 @@ const ok = condition => { if (!condition) throw new RangeError("job unavailable"
 const subjectNames = {theory:"理論",power:"電力",law:"法規"};
 const uuid = value => typeof value==="string" && /^[0-9a-f-]{36}$/.test(value);
 const known = new Set(["supply_insufficient","approval_insufficient","search_exhausted",
-  "constraint_unsatisfiable","generation_failed","inspection_failed","authoring_unavailable",
+  "constraint_unsatisfiable","generation_failed","inspection_failed","verification_incomplete","authoring_unavailable",
   "lease_exhausted","input_changed","review_pending","editor_review","insufficient_data","incomplete_window","no_weakness"]);
 const projection = `SELECT j.id,j.kind,j.stage,j.reason,j.updated,j.retry_of,j.plan_id,
     w.subject,w.catalog,p.frozen,a.id AS attempt,

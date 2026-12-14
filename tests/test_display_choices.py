@@ -111,3 +111,53 @@ def test_active_law_revision_rebinds_every_receipt_and_keeps_source_c():
         for part in row["parts"]:
             if not part["columns"]:
                 assert "".join("<li>"+c["text"]+"</li>" for c in part["choices"]) in html
+
+
+def test_exact_jis_display_contract_shared_with_worker():
+    import json
+    from pathlib import Path
+
+    vectors = json.loads((Path(__file__).resolve().parents[1]/"fixtures/display-choices.json").read_text())
+    for case in vectors:
+        result = inspect_choices(case["labels"], mode=case.get("mode", "D"))
+        assert result["kind"] == case["kind"], case["id"]
+        assert result["order"] == case.get("order"), case["id"]
+        assert result["errors"] == case.get("errors", []), case["id"]
+        assert result["permutation"] == case.get("permutation", list(range(5))), case["id"]
+        assert result["review_required"] == bool(case.get("errors") or case.get("review")), case["id"]
+        if "values" in case:
+            assert result["values"] == case["values"], case["id"]
+    with pytest.raises(ValueError, match="invalid_display_contract"):
+        inspect_choices(["1","2","3","4","0"*8001])
+    assert inspect_choices(["1","2","3","4","9"*129])["errors"] == ["E_INVALID_SCALAR"]
+
+
+def test_jis_negative_is_a_permutation_not_a_defect_in_the_frozen_original():
+    source = ["21 600", "28 800", "36 000", "50 400", "64 800"]
+    labels = [source[-1], *source[:-1]]
+    ids = ["stable-"+s for s in labels]
+    notes = ["reason-"+s for s in labels]
+    for key in ids:
+        got = ordered_choices(labels, ids, key, notes)
+        assert got["options"] == source
+        assert got["rationale"] == ["reason-"+s for s in source]
+        assert got["ids"][got["choice"]-1] == key
+        assert labels == [source[-1], *source[:-1]]
+    for mode in "ABC":
+        assert inspect_choices(labels, mode=mode)["permutation"] == [0,1,2,3,4]
+
+
+def test_projection_independently_checks_expected_value_points_and_extra_media():
+    p = build_probe(DC, 2)
+    obj = public_item(VerifiedItem(p.item, {"figure":p.figure}))
+    same_labels_wrong_physics = p.item.model_copy(deep=True)
+    same_labels_wrong_physics.parts[0].expected = "999999999"
+    with pytest.raises(ValueError, match="display_verifier"):
+        projection_checks(same_labels_wrong_physics, obj, "D")
+    obj["parts"][0]["points"] = p.item.parts[0].points + 1
+    with pytest.raises(ValueError, match="display_part"):
+        projection_checks(p.item, obj, "D")
+    obj["parts"][0]["points"] = p.item.parts[0].points
+    obj["parts"][0]["choices"][0]["math"] = "<math><mn>42</mn></math>"
+    with pytest.raises(ValueError, match="display_quantity"):
+        projection_checks(p.item, obj, "D")

@@ -22,7 +22,7 @@ from .choices import normalized, numeric_issue, shown_number
 from .exam import VerifiedItem, public_item
 from .exam_session import SessionProfile
 from .knowledge.legal import egov_article
-from .knowledge.logic import Bindings, Signature, Truth, prove
+from .knowledge.logic import Bindings, ProofUnavailable, Signature, Truth, prove
 from .knowledge.models import (Atom, Citation, Contract, Evidence, LegalContext, LegalVersion,
                                Period, Ref, Transition)
 from .knowledge.workflow import Registry, artifact
@@ -50,6 +50,10 @@ SCOPE = {
 
 class Hold(ValueError):
     """Never map a missing fact, solver cutoff or failed check to a false option."""
+
+
+class ProofHold(ProofUnavailable, Hold):
+    """Keep the Law HOLD interface and the cross-subject proof status."""
 
 
 def _require(condition, reason):
@@ -183,7 +187,8 @@ def bind_fixture(registry, rule):
 def _verdict(atom, bindings, *, timeout_ms=250, resource_limit=100000):
     result = prove(atom.signature, atom.conditions, atom.rule.proposition, bindings,
                    timeout_ms=timeout_ms, resource_limit=resource_limit)
-    _require(result.truth != Truth.UNKNOWN, result.diagnostic)
+    if result.truth == Truth.UNKNOWN:
+        raise ProofHold(result.diagnostic)
     _require(set(bindings.booleans) == set(atom.signature.booleans)
              and set(bindings.numbers) == set(atom.signature.numbers), "unknown case fields")
     return Truth(result.truth)

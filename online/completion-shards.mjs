@@ -119,15 +119,25 @@ async function verifyRoot(root,statement) {
 
 export async function readShards(root,loadBytes,statement) {
   await verifyRoot(root,statement);
+  return assemble(root,loadBytes);
+}
+
+// A transient map may intern immutable, hash-verified *JSON values* during
+// overlapping cold reads of one exact release. No cross-request promises,
+// mutable streams or credentials. Every caller still loads AND hashes every
+// part and independently checks its layout, membership and expiry.
+async function assemble(root,loadBytes,fragments) {
   const seen=new Set();
   async function part({sha256,byteLength}) {
     check(sha(sha256) && !seen.has(sha256) && positive(byteLength) && byteLength<=maxPart);
     seen.add(sha256);
     const bytes=await loadBytes(sha256);
     check(bytes instanceof Uint8Array && bytes.byteLength===byteLength && await digest(bytes)===sha256);
+    if (fragments?.has(sha256)) return fragments.get(sha256);
     const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
     const data=JSON.parse(text);
     check(JSON.stringify(data)===text);
+    if (fragments) fragments.set(sha256,freezeTree(data));
     return data;
   }
   check(exact(root.index,"byteLength sha256"));
@@ -147,7 +157,8 @@ export async function readShards(root,loadBytes,statement) {
     offset+=s.count;
   }
   check(offset===rows.length && header(root));
-  return {...index,members};
+  // Every nested field came from the recursively frozen index / parts.
+  return fragments ? Object.freeze({...index,members:Object.freeze(members)}) : {...index,members};
 }
 
 // Only the isolated, D1-authorized reader owns this single bounded snapshot.
@@ -185,11 +196,13 @@ export function shardReader() {
   return async (root,loadBytes,statement,bucket,receipt,pem)=>{
     if (!sha(receipt) || typeof pem!=="string" || typeof bucket?.head!=="function")
       return readShards(root,loadBytes,statement);
-    // Snapshot before any await: a concurrent request cannot replace what
-    // this invocation validates and then cause us to return another release.
-    const hit=slot;
-    if (hit && hit.receipt===receipt && hit.pin===statement?.catalog && hit.pem===pem) {
-      await verifyRoot(root,statement);
+    // Bind the pin before asynchronous verification, then hold the exact
+    // matching slot across all HEAD/GET calls even if a new generation lands.
+    const pin=statement?.catalog;
+    await verifyRoot(root,statement);
+    check(statement.catalog===pin);
+    if (slot?.receipt===receipt && slot.pin===pin && slot.pem===pem && slot.catalog) {
+      const hit=slot;
       const parts=[root.index,...root.shards];
       for (let i=0;i<parts.length;i+=4) {
         const checks=await Promise.allSettled(parts.slice(i,i+4).map(p=>verifyPart(p,bucket,loadBytes)));
@@ -198,11 +211,29 @@ export function shardReader() {
       check(header(root));
       return hit.catalog;
     }
-    slot=undefined;
-    const catalog=await readShards(root,loadBytes,statement);
+    // Keep only one edition. A slower completion of an obsolete cold miss
+    // may finish for its caller, but cannot replace a newer cache slot.
+    if (slot?.pem===pem && slot.generation>root.generation) return assemble(root,loadBytes);
+    check(positive(root.index.byteLength) && root.shards.every(p=>positive(p.byteLength) && positive(p.count)));
     const size=root.shards.reduce((n,p)=>n+p.byteLength,root.index.byteLength);
-    if (size<=11*1024*1024 && Object.keys(catalog.members).length<=2500)
-      slot={receipt,pin:statement.catalog,pem,catalog:freezeTree(catalog)};
-    return catalog;
+    const count=root.shards.reduce((n,p)=>n+p.count,0);
+    if (!(size<=11*1024*1024 && count<=2500)) {
+      slot=undefined;
+      return assemble(root,loadBytes);
+    }
+    if (slot?.receipt!==receipt || slot.pin!==pin || slot.pem!==pem)
+      slot={receipt,pin,pem,generation:root.generation,active:0,fragments:new Map()};
+    const current=slot;
+    current.active++;
+    try {
+      const catalog=await assemble(root,loadBytes,current.fragments);
+      current.catalog??=catalog;
+      return current.catalog;
+    } finally {
+      if (--current.active===0) {
+        current.fragments.clear();
+        if (!current.catalog && current===slot) slot=undefined;
+      }
+    }
   };
 }

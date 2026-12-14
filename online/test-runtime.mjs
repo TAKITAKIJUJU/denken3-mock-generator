@@ -27,6 +27,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   let checkpoint = config.admissionCheckpoint;
   const completion = config.completion === true;
   const options = catalog => ({
+    ...(config.profileHeap===true ? {inspectorPort:0,inspectorHost:"127.0.0.1"} : {}),
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
@@ -59,6 +60,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   for (const dir of [path,nextPath,revokedPath,emptyPath]) for (const key of await readdir(join(dir,"objects")))
     await bucket.put("cbt/v1/"+key,await readFile(join(dir,"objects",key)));
   return {
+    ...(config.profileHeap===true ? {inspector:()=>mf.getInspectorURL()} : {}),
     bank,
     db:()=>mf.getD1Database("DB"),
     bucket:()=>mf.getR2Bucket("BANK"),

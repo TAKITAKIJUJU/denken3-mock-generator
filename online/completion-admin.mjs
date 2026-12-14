@@ -1,7 +1,8 @@
 // Trusted operator module for a *local* D1 binding. No fetch route, token,
 // public runner switch, production configuration, paid AI or release signing.
 import {execFile} from "node:child_process";
-import {existsSync} from "node:fs";
+import {loadavg} from "node:os";
+import {existsSync,writeSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
 import {authorizeCatalog, fingerprint, permitted, prepare} from "./contracts.mjs";
@@ -13,28 +14,41 @@ const cwd = fileURLToPath(new URL("../",import.meta.url));
 // Operator-only diagnostics. The existing, owner-scoped public jobId serves
 // as correlation ID; never append diagnostics to a job reason or return them
 // to the browser. No stdout/stderr, paths, seed, lease or owner in events.
-const faults = new Map([[3,"dependency_changed"],[4,"packet_mismatch"],
-  [5,"solver_timeout"],[6,"solver_budget"],[7,"storage_failure"]]);
+// Private protocol paired with completion_runner.Exit. Contradictory
+// premises are distinct from a failed search, timeout or ordinary FALSE.
+const faults = new Map([[1,"child_failed"],[2,"invalid_input"],[3,"dependency_changed"],
+  [4,"packet_mismatch"],[5,"solver_timeout"],[6,"solver_budget"],[7,"storage_failure"],
+  [8,"solver_unknown"],[9,"premises_unsat"],[10,"insufficient"]]);
+const heldFaults = new Map([
+  ["dependency_changed","input_changed"],
+  ...["solver_timeout","solver_budget","solver_unknown","premises_unsat","insufficient"]
+    .map(fault=>[fault,"verification_incomplete"]),
+]);
 class AdapterFault extends Error {
   constructor(fault) { super("local inspection failed"); this.fault=fault; }
 }
 function diagnostics(job,sink) {
   const correlationId = typeof job==="string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(job)
     ? job : null;
+  let code=null;
   return (phase,start,fault,details={})=>{
-    const event=Object.freeze({correlationId,phase,fault,
-      elapsedMs:Math.round(performance.now()-start),...details});
-    // A slow or broken log collector must not be an approval/transition gate.
+    // Even collecting diagnostics must not gate a transition. These samples
+    // are operator RSS and host 1-minute load, NOT child memory or Worker CPU.
     try {
+      if (sha(details.code)) code=details.code;
+      const event=Object.freeze({correlationId,phase,fault,
+        elapsedMs:Math.round(performance.now()-start),...details,code,
+        rssMiB:Math.round(process.memoryUsage.rss()/1048576),
+        load1:Math.round(loadavg()[0]*100)/100});
       if (sink) Promise.resolve(sink(event)).catch(()=>{});
-      else if (fault) process.stderr.write(JSON.stringify(event)+"\n");
+      else if (fault) writeSync(2,JSON.stringify(event)+"\n");
     } catch { /* operator log sink unavailable */ }
   };
 }
 
 // Only the operator process has this adapter. All values arrive as data over
 // stdin. No lease, owner, authentication key or configurable command is sent.
-async function python(action, input, deadline=50000, report) {
+async function python(action, input, deadline=50000, report, valid) {
   check(Number.isSafeInteger(deadline) && deadline>0 && deadline<=50000);
   const py = existsSync(cwd+".venv/bin/python") ? cwd+".venv/bin/python" : "python3";
   const deadlineMs=action==="version"?6000:deadline, start=performance.now();
@@ -48,15 +62,25 @@ async function python(action, input, deadline=50000, report) {
       const exitCode=error ? (Number.isSafeInteger(error.code)?error.code:null) : 0;
       const signal=/^SIG[A-Z0-9]{1,12}$/.test(error?.signal) ? error.signal : null;
       let fault=null, result;
+      // Under contention the poll callback may beat an overdue timer.
+      // A successful but late response cannot enter the receipt map.
+      if (!error && performance.now()-start>=deadlineMs) timedOut=true;
       if (timedOut) fault="deadline";
       else if (error?.code==="ERR_CHILD_PROCESS_STDIO_MAXBUFFER") fault="output_limit";
       else if (signal) fault="signal";
       else if (error) fault=faults.get(exitCode) ?? (exitCode===null?"spawn_failed":"child_failed");
       else if (writeFailed) fault="stdin_failed";
       else {
-        try {result=JSON.parse(stdout);} catch {fault="invalid_output";}
+        try {
+          result=JSON.parse(stdout);
+          if (!valid(result)) fault="packet_mismatch";
+        } catch {fault="invalid_output";}
       }
-      report?.(action,start,fault,{exitCode,signal,timedOut,deadlineMs});
+      const code=action==="version" ? (!fault ? result.code : null) : input.code;
+      try {
+        const event=report?.(action,start,fault,{exitCode,signal,timedOut,deadlineMs,code});
+        Promise.resolve(event).catch(()=>{});
+      } catch { /* direct reviewStep/runnerCode diagnostic unavailable */ }
       if (fault) reject(new AdapterFault(fault));
       else resolve(result);
     });
@@ -113,8 +137,8 @@ export async function claim(db,owner,job,catalog,code) {
 // by the adapter caller. Crashed operators must reclaim and re-read both phases.
 const evidence = new WeakMap();
 export async function runnerCode(report) {
-  const {code} = await python("version",null,undefined,report ?? diagnostics(null));
-  check(sha(code));
+  const {code} = await python("version",null,undefined,report ?? diagnostics(null),
+    result=>result && Object.keys(result).join(" ")==="code" && sha(result.code));
   return code;
 }
 
@@ -128,17 +152,17 @@ export async function reviewStep(db,ticket,action,deadline,report) {
       AND l.expires>unixepoch() AND j.stage=? AND (l.checked IS NOT NULL)=?`)
       .bind(lease,owner,job,pin,work.code,inspect?"verifying":"running",+inspect).first();
   check(prior);
-  let result;
-  try { result=await python(action,work,deadline,report ?? diagnostics(job)); }
-  catch (error) {
-    if (error instanceof AdapterFault && error.fault==="dependency_changed")
-      evidence.set(error,{ticket,action,drift:true});
-    throw error;
-  }
-  check(result && Object.keys(result).sort().join(" ")==="approval compared delivery input output reason" &&
+  const valid=result=>result && Object.keys(result).sort().join(" ")==="approval compared delivery input output reason" &&
     (work.kind==="authoring" ? result.reason==="authoring_unavailable" :
         ["editor_review","review_pending"].includes(result.reason)) && result.input===pin && sha(result.output) && result.approval==="pending" &&
-    result.delivery==="HOLD" && result.compared===2 && (!inspect || prior.output_sha===result.output));
+    result.delivery==="HOLD" && result.compared===2 && (!inspect || prior.output_sha===result.output);
+  let result;
+  try { result=await python(action,work,deadline,report ?? diagnostics(job),valid); }
+  catch (error) {
+    if (error instanceof AdapterFault && heldFaults.has(error.fault))
+      evidence.set(error,{ticket,action,hold:heldFaults.get(error.fault)});
+    throw error;
+  }
   const receipt=Object.freeze(result);
   evidence.set(receipt,{ticket,action});
   return receipt;
@@ -150,16 +174,16 @@ export async function transition(db,ticket,stage,reason,receipt=null) {
   const {owner,job,lease,work,pin} = ticket;
   check(work.job===job && await fingerprint(work)===pin);
   const verifying=stage==="verifying", failed=stage==="failed";
-  const changed=stage==="hold" && reason==="input_changed";
+  const held=stage==="hold" && ["input_changed","verification_incomplete"].includes(reason);
   const issued=evidence.get(receipt);
-  const previous = (verifying || reason==="generation_failed" || (changed && issued?.action==="prepare"))
+  const previous = (verifying || reason==="generation_failed" || (held && issued?.action==="prepare"))
     ? "running" : "verifying";
   const output=receipt?.output??null;
-  if (!failed && !changed) {
-    check(issued?.ticket===ticket && !issued.drift && issued.action===(verifying?"prepare":"inspect")
+  if (!failed && !held) {
+    check(issued?.ticket===ticket && !issued.hold && issued.action===(verifying?"prepare":"inspect")
       && (verifying || reason===receipt.reason));
   }
-  if (changed) check(issued?.ticket===ticket && issued.drift);
+  if (held) check(issued?.ticket===ticket && issued.hold===reason);
   else if (verifying) check(reason===null && sha(output));
   else if (failed) check(["generation_failed","inspection_failed"].includes(reason) && receipt===null);
   else if (stage==="awaiting_approval") check(work.kind==="variant" && reason==="review_pending" && sha(output));
@@ -175,10 +199,10 @@ export async function transition(db,ticket,stage,reason,receipt=null) {
       AND ${previous==="running"?"checked IS NULL":"checked IS NOT NULL"}
       ${verifying ? `AND NOT EXISTS(SELECT 1 FROM generation_leases prior
         WHERE prior.job=? AND prior.output_sha IS NOT NULL AND prior.output_sha<>?)`
-        : (failed || changed) ? "" : "AND output_sha=?"}
+        : (failed || held) ? "" : "AND output_sha=?"}
       AND EXISTS(SELECT 1 FROM generation_jobs WHERE id=? AND owner=? AND stage=?)`)
       .bind(event,...(verifying?[output]:[]),lease,owner,job,pin,work.code,
-        ...(verifying?[job,output]:(failed||changed)?[]:[output]),job,owner,previous),
+        ...(verifying?[job,output]:(failed||held)?[]:[output]),job,owner,previous),
     db.prepare(`UPDATE generation_jobs SET stage=?,reason=?,updated=unixepoch()
       WHERE owner=? AND id=? AND stage=?
       AND EXISTS (SELECT 1 FROM generation_leases WHERE lease=? AND event=?)`)
@@ -210,14 +234,14 @@ export async function runLocal(db,owner,job,catalog,deadline=50000,onDiagnostic)
   } catch (error) {
     if (!(error instanceof AdapterFault)) report(phase,start,"state_or_receipt_rejected");
     if (!ticket) throw new Error("local reservation unavailable");
-    const changed=evidence.get(error)?.drift===true;
-    const stage=changed?"hold":"failed";
-    const reason=changed?"input_changed":
-      (phase==="inspect" || phase==="commit_inspect")?"inspection_failed":"generation_failed";
+    const held=evidence.get(error)?.hold;
+    const stage=held?"hold":"failed";
+    const reason=held ?? (
+      (phase==="inspect" || phase==="commit_inspect")?"inspection_failed":"generation_failed");
     // Even a process error may not override a successor, a changed catalog
     // or a transition that was committed before its reply was lost.
     const stopped=performance.now();
-    try { await transition(db,ticket,stage,reason,changed?error:null); }
+    try { await transition(db,ticket,stage,reason,held?error:null); }
     catch {
       report("stop",stopped,"transition_not_confirmed");
       throw new Error("local transition unavailable");

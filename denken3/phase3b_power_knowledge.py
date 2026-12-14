@@ -4,7 +4,7 @@ from random import Random
 from fractions import Fraction as F
 import re
 
-from .knowledge.logic import Bindings, Boolean, Signature, prove
+from .knowledge.logic import Bindings, Boolean, ProofUnavailable, Signature, prove
 from .models import Choice, Item, Part, digest
 
 VERSION="p3b-equipment-2"
@@ -155,7 +155,7 @@ def _check_wire(item, svg):
         result = prove(Signature(booleans=["consistent"]), [], Boolean(op="bool", name="consistent"),
                        Bindings(booleans={"consistent": ok}))
         if result.truth == "UNKNOWN":
-            raise ValueError("wire HOLD: " + result.diagnostic)
+            raise ProofUnavailable(result.diagnostic, "wire HOLD: ")
         truths[option.id] = result.truth
     if (len({tuple(map(F, c.text.split("｜"))) for c in part.choices}) != 5
             or [k for k, v in truths.items() if v == "TRUE"] != [part.answer]):
@@ -217,7 +217,7 @@ def check(key,item,svg):
         decision=prove(Signature(booleans=["duty"]),[],Boolean(op="bool",name="duty"),
                        Bindings(booleans={"duty":facts[c.text]}))
         if decision.truth=="UNKNOWN":
-            raise ValueError("equipment HOLD: "+decision.diagnostic)
+            raise ProofUnavailable(decision.diagnostic, "equipment HOLD: ")
         truths[c.id]=decision.truth
         if (decision.truth=="TRUE") != spec.negative:
             selected.append(c.id)

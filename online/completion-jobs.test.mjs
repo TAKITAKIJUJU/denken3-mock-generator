@@ -400,11 +400,84 @@ test("operator diagnostics record deadline and signal without leaking either",as
   for (const e of events) {
     assert.equal(e.correlationId,jobId);
     assert(Number.isSafeInteger(e.elapsedMs) && e.elapsedMs>=0);
-    assert.deepEqual(Object.keys(e).sort(),["correlationId","deadlineMs","elapsedMs","exitCode",
-      "fault","phase","signal","timedOut"]);
+    assert.deepEqual(Object.keys(e).sort(),["code","correlationId","deadlineMs","elapsedMs","exitCode",
+      "fault","load1","phase","rssMiB","signal","timedOut"]);
+    assert.equal(e.code,v.code);
+    assert.match(e.code,/^[a-f0-9]{64}$/);
+    assert(e.rssMiB>0 && e.load1>=0);
     assert(JSON.stringify(e).length<320);
   }
   const {jobs:[row]}=await api("jobs");
   assert(row.jobId===d.correlationId && row.reasonCode==="generation_failed" && row.retryable);
   assert(!/deadline|diagnostic|exitCode|stderr|signal|timedOut|input_sha|seed|lease(?!Expired)/.test(JSON.stringify(row)));
+});
+
+test("typed proof holds at prepare/inspect are not receipts; I/O, signal and spawn fail closed", async t=>{
+  const {r,api,db,work}=await setup(t);
+  // Test-process-only instrumentation; no runner switch in the adapter.
+  // Preserve execFile pipes, Python exit translation, D1 CAS and HTTP projection.
+  const {default:child}=await import("node:child_process");
+  const {syncBuiltinESMExports}=await import("node:module");
+  const exec=child.execFile;
+  let action, injection;
+  const hook=t.mock.method(child,"execFile",(py,args,...rest)=>{
+    if (args.at(-1)!==action || !args.includes("denken3.completion_runner"))
+      return exec(py,args,...rest);
+    if (injection==="spawn") return exec("/no-such-test-runner/denki",args,...rest);
+    return exec(py,["-B","-c",injection,action],...rest);
+  });
+  syncBuiltinESMExports();
+  t.after(()=>{hook.mock.restore(); syncBuiltinESMExports();});
+  const stop=reason=>`
+from denken3 import completion_runner as runner
+from denken3.knowledge import logic
+def stop(*args):
+    raise logic._SolverStopped("${reason}")
+logic._Solver.check=stop
+runner.main()
+`;
+  for (const [phase,script,fault,code,held] of [
+    ["prepare",stop("timeout"),"solver_timeout",5,true],
+    ["prepare",stop("resource_limit"),"solver_budget",6,true],
+    ["inspect",stop("unsupported"),"solver_unknown",8,true],
+    ["prepare","import os, signal; os.kill(os.getpid(),signal.SIGKILL)","signal",null,false],
+    ["prepare","spawn","spawn_failed",null,false],
+    ["prepare","import sys; sys.exit(7)","storage_failure",7,false],
+    ["prepare","print('{}')","packet_mismatch",0,false],
+  ]) {
+    action=phase;
+    injection=script;
+    const cookie=(await r.request("/api/jobs")).headers.get("set-cookie").split(";")[0];
+    const {jobId}=await api("jobs",submit(phase==="inspect"?"law":"power"),200,cookie);
+    const {owner,catalog}=await work(jobId);
+    const events=[];
+    const status=await runLocal(db,owner,jobId,catalog,50000,async e=>{
+      events.push(e);
+      throw new Error("offline diagnostic collector");
+    });
+    const last=events.at(-1);
+    t.diagnostic(JSON.stringify(last));
+    assert.equal(last.phase,phase);
+    assert.equal(last.fault,fault);
+    assert.equal(last.exitCode,code);
+    assert.equal(last.signal,fault==="signal"?"SIGKILL":null);
+    assert(!last.timedOut);
+    const {jobs:[row]}=await api("jobs",undefined,200,cookie);
+    const reason=held?"verification_incomplete":"generation_failed";
+    assert.deepEqual(status,{claimed:true,stage:held?"hold":"failed",reason});
+    assert(row.retryable && row.stage===status.stage && row.reasonCode===reason && !row.planId && !row.startable);
+    assert(!/solver|storage_failure|signal|spawn_failed|input_sha|owner|seed|exitCode|load1|rssMiB|packet_mismatch/.test(JSON.stringify(row)));
+    const lease=await db.prepare("SELECT * FROM generation_leases WHERE job=?").bind(jobId).first();
+    assert(lease.finished && lease.event);
+    assert.equal(lease.checked!==null,phase==="inspect");
+    assert.equal(lease.output_sha!==null,phase==="inspect");
+    assert.equal(await claim(db,owner,jobId,catalog,version),null);
+  }
+  assert.equal((await db.prepare("SELECT count(*) n FROM plans").first()).n,0);
+});
+
+test("a broken direct operator logger cannot reject a version response",async ()=>{
+  const code=await runnerCode(()=>{throw new Error("synchronous logger unavailable");});
+  assert.match(code,/^[a-f0-9]{64}$/);
+  assert.equal(await runnerCode(async ()=>{throw new Error("async logger unavailable");}),code);
 });

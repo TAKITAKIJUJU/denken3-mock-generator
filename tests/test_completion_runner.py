@@ -97,3 +97,82 @@ def test_private_exit_codes_never_serialize_work_or_raw_errors(draft, monkeypatc
             runner.main()
         out, err = capsys.readouterr()
         assert exit_status.value.code == status and not out and err == '{"error":"review_unavailable"}\n'
+
+
+def test_stopped_solver_categories_survive_law_and_both_power_adapters(monkeypatch):
+    from denken3 import phase3_law as law, phase3b_law_cases as cases, phase3b_power_knowledge as power
+    from denken3.knowledge.logic import ProofUnavailable, Result
+
+    for reason, code in [("timeout", 5), ("resource_limit", 6), ("unsupported", 8),
+                         ("contradiction", 9), ("insufficient", 10)]:
+        def unknown(*_, **__):
+            return Result(diagnostic=reason)
+
+        monkeypatch.setattr(law, "prove", unknown)
+        monkeypatch.setattr(power, "prove", unknown)
+        with pytest.raises(law.Hold) as held:
+            cases.check_case(cases.generate_case("C", 2, 1), "C", 2, cases.authority("C", 2))
+        assert isinstance(held.value, ProofUnavailable)
+        assert runner._exit_code(held.value) == code
+        for key in ("steam-path", "wire-materials"):
+            with pytest.raises(ProofUnavailable) as error:
+                power.check(key, *power.make(key, 1))
+            assert runner._exit_code(error.value) == code
+
+
+def test_invalid_envelope_and_readback_io(draft, monkeypatch):
+    work, _ = draft
+    duplicate = b'{"seed":99,' + work.model_dump_json().encode()[1:]
+    for raw in (duplicate, b"", b"[]", b'{"seed":0}', b"X"*2049, b"\xff"):
+        with pytest.raises(runner.InvalidInput) as err:
+            runner._read_work(raw)
+        assert runner._exit_code(err.value) == 2
+    runner.execute(work, "prepare")
+
+    def denied(*args):
+        raise PermissionError("private path")
+
+    monkeypatch.setattr(runner.phase3, "_json", denied)
+    with pytest.raises(PermissionError) as err:
+        runner.execute(work, "inspect")
+    assert runner._exit_code(err.value) == 7
+
+
+def test_installed_dependency_change_invalidates_packet(monkeypatch, tmp_path):
+    pin = runner.version()
+    old = runner.metadata.version
+    monkeypatch.setattr(runner.metadata, "version", lambda pkg: "changed" if pkg == "z3-solver" else old(pkg))
+    assert runner.version() != pin
+    work = runner.Work(job="f600e8b9-4f16-47ac-a6dd-07c7dd0dba80", kind="variant",
+                       subject="power", seed=10, code=pin, catalog="2"*64)
+    monkeypatch.setattr(runner, "_location", lambda key: tmp_path / key)
+    with pytest.raises(runner.InputChanged):
+        runner.execute(work, "prepare")
+    assert not list(tmp_path.iterdir())
+
+
+def test_proof_arenas_never_carry_answers_solvers_or_constraints(monkeypatch):
+    from denken3.knowledge import logic
+
+    seen = []
+    original = logic._Solver.__init__
+
+    def watch(self, *args):
+        original(self, *args)
+        seen.append((self.context, self.solver))
+
+    monkeypatch.setattr(logic._Solver, "__init__", watch)
+    signature = logic.Signature(booleans=["x"])
+    x = logic.Boolean(op="bool", name="x")
+    for _ in range(2):
+        with logic.isolated_proof_arena():
+            for flag in (True, False):
+                result = logic.prove(signature, [], x, logic.Bindings(booleans={"x": flag}))
+                assert result.truth == ("TRUE" if flag else "FALSE")
+            assert logic.prove(signature, [x, logic.Not(op="not", argument=x)], x).diagnostic == "contradiction"
+            assert logic.prove(signature, [], x, resource_limit=1).diagnostic == "resource_limit"
+            assert logic.prove(signature, [x], x).diagnostic == "entailed"
+    assert logic.prove(signature, [], x).diagnostic == "insufficient"
+    assert len(seen) == 11 and len({id(s) for _, s in seen}) == 11
+    assert seen[0][0] is seen[4][0] and seen[5][0] is seen[9][0]
+    assert len({id(ctx) for ctx, _ in seen}) == 3

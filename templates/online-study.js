@@ -394,6 +394,7 @@ const stageReasons = new Map([
   ["no_weakness","編成対象となる弱点がありません。"],
   ["generation_failed","候補の生成を完了できませんでした。"],
   ["inspection_failed","検証結果の読戻しに失敗しました。"],
+  ["verification_incomplete","正しさを確認できなかったため、教材を保留しました。"],
   ["lease_exhausted","自動再開の上限に達しました。必要なら依頼を再試行してください。"],
   ["editor_review","候補の品質警告が残り、編集確認のため保留しています。"],
   ["runner_unavailable","オンラインの自動実行基盤は未接続です。"],

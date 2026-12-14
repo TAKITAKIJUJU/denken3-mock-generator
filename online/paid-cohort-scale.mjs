@@ -23,7 +23,10 @@ const profile=values=>{
   return {n:a.length,p50:a[Math.ceil(a.length*.50)-1],p95:a[Math.ceil(a.length*.95)-1],max:a.at(-1)};
 };
 const report=[];
-const sizes=process.argv.slice(2).length?process.argv.slice(2).map(Number):[1,3,6,77];
+const args=process.argv.slice(2);
+const diagnostics=args[0]==="--profile" ? await import("./paid-local-profile.mjs") : null;
+if (diagnostics) args.shift();
+const sizes=args.length?args.map(Number):[1,3,6,77];
 assert(sizes.every(n=>[1,3,6,77].includes(n)));
 for (const size of sizes) {
   console.error("isolated cohort begin",size);
@@ -37,8 +40,9 @@ for (const size of sizes) {
   const members=Object.fromEntries([...ids].map(k=>[k,full.members[k]]));
   const bank={...full,courses,members,pools};
   const seed=await multiFixture(bank,{loadBytes:k=>objects.get(k),split:splitCatalog});
-  const r=await runtime("","",false,{completion:true,releaseTrust:seed.trustPem,admissionCheckpoint:seed.checkpoint});
+  const r=await runtime("","",false,{profileHeap:Boolean(diagnostics),completion:true,releaseTrust:seed.trustPem,admissionCheckpoint:seed.checkpoint});
   const samples=[], usage={};
+  let profileHeap;
   try {
     const db=await r.db(),bucket=await r.bucket();
     const install=async pack=> {
@@ -48,8 +52,10 @@ for (const size of sizes) {
     };
     usage.firstImportWallMs=await install(seed);
     console.error("initial import",size,usage.firstImportWallMs);
+    if (diagnostics) profileHeap=await diagnostics.profiler(r);
     let ip=1;
     const measure=async (label, count,expected)=>{
+      const stop=await profileHeap?.sample();
       const start=performance.now(),cpu=process.cpuUsage();
       const observations=await Promise.allSettled(Array.from({length:count},async()=>{
         const t=performance.now();
@@ -61,16 +67,18 @@ for (const size of sizes) {
         assert(json.courses.every(c=>c.available));
         return Math.round(performance.now()-t);
       }));
-      const processes=process.cpuUsage(cpu);
+      const elapsed=Math.round(performance.now()-start), processes=process.cpuUsage(cpu);
+      const local=await stop?.();
       const vals=observations.filter(x=>x.status==="fulfilled").map(x=>x.value);
       samples.push({label,attempted:count,errors:count-vals.length,...(vals.length?profile(vals):{}),
-        batchWallMs:Math.round(performance.now()-start),nodeProcessCpuMs:Math.round((processes.user+processes.system)/1000),
+        batchWallMs:elapsed,local,nodeProcessCpuMs:Math.round((processes.user+processes.system)/1000),
         nodeProcessRssMiB:Math.round(process.memoryUsage().rss/1048576)});
       assert.equal(vals.length,count,JSON.stringify(observations.filter(x=>x.status==="rejected").map(x=>String(x.reason))));
     };
     await measure("first request",1,courses);
     for (let i=0;i<5;i++) await measure("warm serial",1,courses);
     await measure("warm concurrent",6,courses);
+    if (diagnostics) usage.profile=await diagnostics.probe(seed,db,bucket);
     // Publish a visually distinguishable but synthetic signed next generation
     // through local D1/R2, never the real worker.
     const nextCourses=size===1?[groups.get("power")[0]]:courses.slice(0,-1);
@@ -80,6 +88,7 @@ for (const size of sizes) {
       previous:seed.checkpoint.digest,split:splitCatalog});
     usage.nextImportWallMs=await install(next);
     await measure("generation switched",3,nextCourses);
+    if (diagnostics) await measure("warm after switch",1,nextCourses);
     assert(ip<251);
     const grouped=Object.fromEntries([...new Set(samples.map(x=>x.label))].map(k=>{
       const a=samples.filter(x=>x.label===k), n=a.reduce((s,v)=>s+v.attempted,0);
@@ -88,7 +97,7 @@ for (const size of sizes) {
     }));
     report.push({fixedSittings:size,pools:pools.length,memberCount:ids.size,grouped,catalogObjectBytes:[...seed.objects.values()].reduce((s,b)=>s+b.length,0),usage,samples});
     console.error("isolated cohort result",JSON.stringify(report.at(-1)));
-  } finally {await r.dispose();}
+  } finally {profileHeap?.close(); await r.dispose();}
 }
 const limitCheck="Node process CPU/RSS include fixture and local transport cost, and do not report workerd per-invocation CPU/128 MiB safety.";
 console.log(JSON.stringify({environment:{node:process.version,mode:"local signed Miniflare D1/R2; no metered runtime",limitCheck},report},null,2));

@@ -1,6 +1,8 @@
 """Strong Kleene logic over bounded, quantifier-free linear real arithmetic."""
 
+from contextlib import contextmanager
 from enum import StrEnum
+from threading import local
 from fractions import Fraction
 import operator
 from typing import Annotated, Literal
@@ -106,6 +108,19 @@ class Result(Model):
     counterexample: dict[str, str] | None = None
 
 
+class ProofUnavailable(ValueError):
+    """A proof did not settle the claim. Do not mistake this for FALSE.
+
+    Only diagnostic categories cross this boundary, never a witness, a rule,
+    a solver's raw reason or an option identifier.
+    """
+    def __init__(self, diagnostic, prefix=""):
+        self.diagnostic = diagnostic if diagnostic in (
+            "timeout", "resource_limit", "contradiction", "insufficient"
+        ) else "unsupported"
+        super().__init__(prefix + self.diagnostic)
+
+
 def _term_unit(term, signature):
     if isinstance(term, Variable):
         return signature.numbers[term.name]
@@ -139,9 +154,28 @@ def validate_expressions(signature, expressions):
             pending.extend((child, depth + 1) for child in node.arguments)
 
 
+_arena = local()
+
+
+@contextmanager
+def isolated_proof_arena():
+    """One synchronous synthetic candidate, one thread, no solver reuse.
+
+    Reuse only the native AST allocation domain. Every claim still creates
+    a fresh SolverFor, sets both cutoffs and checks every assumption. Never
+    share constraints, truth results or the arena across candidate boundaries.
+    """
+    previous = getattr(_arena, "context", None)
+    _arena.context = z3.Context()
+    try:
+        yield
+    finally:
+        _arena.context = previous
+
+
 class _Solver:
     def __init__(self, signature, timeout_ms, resource_limit):
-        self.context = z3.Context()
+        self.context = getattr(_arena, "context", None) or z3.Context()
         self.numbers = {name: z3.Real(name, self.context) for name in signature.numbers}
         self.booleans = {name: z3.Bool(name, self.context) for name in signature.booleans}
         self.solver = z3.SolverFor("QF_LRA", ctx=self.context)

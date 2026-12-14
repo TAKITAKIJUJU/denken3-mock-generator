@@ -311,66 +311,119 @@ export function permitted(catalog,plan,auth) {
     [...catalog.courses,...catalog.retained].some(c=>sameContract(c,plan.edition));
 }
 
-// Visible D labels are validated, never rewritten here. This guard only
-// rejects objective defects; speculative warnings belong in private review.
-// Keep unit grammar and arithmetic vectors in sync with display_choices.py.
+// The author and Worker must agree on the *visible* quantity. Never reorder
+// an imported object. See fixtures/display-choices.json for the shared corpus.
 const foldLabel = s => s.normalize("NFKC").replaceAll("−","-").replaceAll("⁄","/").trim();
-const measure = new Map(["","回","倍","%","°","℃","台","個","m2","m3","m/s","m3/s"]
+const measure = new Map(["","回","倍","%","°","℃","台","個","m/s","m3/s"]
   .map(u=>[u,[u,0]]));
-for (const base of "A V W Ω Hz C F H s m J N T Wb VA var Wh Pa S rad".split(" "))
-  for (const [p,n] of Object.entries({p:-12,n:-9,μ:-6,m:-3,"":0,k:3,M:6,G:9,T:12}))
+for (const [p,n] of Object.entries({p:-12,n:-9,μ:-6,m:-3,c:-2,d:-1,"":0,da:1,h:2,k:3,M:6,G:9,T:12})) {
+  for (const base of "A V W Ω Hz C F H s m J N T Wb VA var Wh Pa S rad".split(" "))
     measure.set(p+base,[base,n]);
+  for (const d of [2,3]) measure.set(p+"m"+d,["m"+d,n*d]);
+}
 measure.set("turn",["回",0]).set("°C",["℃",0]);
-const decimal = "([+-]?(?:(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+))";
-const scalar = new RegExp("^"+decimal+"(?:\\s*/\\s*"+decimal+")?"+
-  "(?:\\s*(?:[eE]|[×*]\\s*10\\s*\\^?)\\s*([+-]?[0-9]{1,3}))?"+
-  "\\s*(?:\\[([^\\[\\]]+)\\]|([a-zA-ZμΩ%°℃回倍台個0-9/]*))$");
+const decimal = "([+-]?(?:(?:[0-9]{1,3}(?:(?:,[0-9]{3})+|(?: [0-9]{3})+)|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+))";
+const scalar = new RegExp("^"+decimal+"(?: */ *"+decimal+")?"+
+  "(?: *(?:[eE]|[×*] *10 *\\^) *([+-]?[0-9]{1,3}))?"+
+  " *(?:\\[([^\\[\\]]+)\\]|([a-zA-ZμΩ%°℃回倍台個0-9/]*))$");
+const invisible=/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ud800-\udfff]/u;
+const formula=/[∠√±π¬=<>≤≥≠≈∝∞∥]|[0-9)] *[+-] *[ij0-9(]|[0-9)] *[×*] *(?!10 *\^)[0-9(]|(?:^|[0-9]) *[ij](?:[0-9 A-Z]|$)|[A-Za-z)] *[+*/-] *[A-Za-z(]|(?:sin|cos|tan) *[θω(]/;
+const scalarLike=/^[+-]?[.0-9][0-9., /+\-×*^a-zA-ZμΩ%°℃回倍台個\[\]]*$/;
+const explicitCue=/(?:正答|正解|正しい答え|正しい選択肢)\s*(?:は|:|=|[1-5])|(?:^|[^a-z0-9_])(?:correct(?:[_-]?choice)?|answer[_-]?key)(?![a-z0-9_])|data-(?:answer|correct|solution|rationale)(?:[-_:]|\s*=)/i;
 
 function decimalRatio(s) {
-  const [head,tail=""]=s.replaceAll(",","").split(".");
+  const [head,tail=""]=s.replace(/[ ,]/g,"").split(".");
   return [BigInt(head+tail),10n**BigInt(tail.length)];
 }
 
 function scalarRatio(label) {
-  if (label.length>128 || /[0-9][¼½¾⅐-⅞]/.test(label)) return null;
-  const hit=scalar.exec(foldLabel(label));
+  if (Array.from(label).length>128 || invisible.test(label) ||
+      label.includes("／") || /[0-9０-９][¼½¾⅐-⅞]/.test(label)) return null;
+  const raw=label.replace(/([×*] *10 *)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g,"$1^$2");
+  if (/[0-9０-９][⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(raw)) return null;
+  const hit=scalar.exec(foldLabel(raw));
   if (!hit) return null;
   const [,num,den="1",exponent="0",bracket,unit]=hit;
   const suffix=(bracket || unit || "").trim().replace(/^u/,"μ").replaceAll("ohm","Ω");
-  if (!measure.has(suffix)) return null;
+  if ((bracket && !suffix) || !measure.has(suffix)) return null;
   const [base,scale]=measure.get(suffix);
   const [a,b]=decimalRatio(num), [c,d]=decimalRatio(den);
-  assert(c!==0n && Math.abs(Number(exponent))<=36,"HOLD");
+  if (c===0n || Math.abs(Number(exponent))>36) return false;
   const power=Number(exponent)+scale, sign=c<0n ? -1n : 1n;
   return {base,n:sign*a*d*10n**BigInt(Math.max(0,power)),d:sign*b*c*10n**BigInt(Math.max(0,-power))};
 }
 
-const explicitCue = /(?:正答|正解|正しい答え|正しい選択肢)\s*(?:は|:|=|[1-5])|\b(?:correct(?:_choice)?|answer_key)\b/i;
+function fractionString({n,d}) {
+  let a=n<0n?-n:n,b=d;
+  while (b!==0n) [a,b]=[b,a%b];
+  return a===d?String(n/a):String(n/a)+"/"+String(d/a);
+}
+
+// Private diagnostics only; no enrichment of candidate, plan or public JSON.
+// Numeric comparisons use bounded BigInt rational arithmetic, never floats.
+export function inspectDisplayLabels(options,mode="D") {
+  assert(["A","B","C","D"].includes(mode) && Array.isArray(options) && options.length===5 &&
+    Array.from(options).every(s=>text(s) && s.length<=16000 && Array.from(s).length<=8000),"HOLD");
+  const errors=[],texts=options.map(foldLabel);
+  if (new Set(texts).size!==5) errors.push("E_DUPLICATE_LABEL");
+  if (texts.some(s=>explicitCue.test(s))) errors.push("E_EXPLICIT_CUE");
+  if (options.some(s=>invisible.test(s))) errors.push("E_CONTROL_LABEL");
+  const nums=options.map(scalarRatio);
+  let kind="numeric",order=null,permutation=[0,1,2,3,4],values=[],review=false;
+  if (nums.every(Boolean)) {
+    values=nums.map(fractionString);
+    if (new Set(nums.map(x=>x.base)).size!==1) errors.push("E_INCOMPATIBLE_UNIT");
+    else if (new Set(values).size!==5) errors.push("E_EQUIVALENT_DISPLAY");
+    else {
+      const asc=[...permutation].sort((i,j)=>nums[i].n*nums[j].d < nums[j].n*nums[i].d?-1:1);
+      order=asc.every((v,i)=>v===i)?"ascending":asc.every((v,i)=>v===4-i)?"descending":"disordered";
+      if (mode==="D") {
+        permutation=asc;
+        if (order!=="ascending") errors.push("E_NUMERIC_ORDER");
+      } else if (mode==="C" && order==="disordered") review=true;
+    }
+  } else {
+    const vector=texts.every(x=>x.includes(",")) && texts.some(x=>/[xyij]/.test(x));
+    const compound=vector || texts.every((x,i)=>/[|・、;→←／]|, +/.test(x) || options[i].includes("／"));
+    kind=compound?"compound":nums.some(Boolean)?"mixed":"text";
+    if (nums.includes(false) || texts.some(x=>/^[+-]?(?:nan|inf(?:inity)?)$/i.test(x)) || texts.some((x,i)=>!nums[i] && !vector && !options[i].includes("／") &&
+        !formula.test(x) && scalarLike.test(x))) errors.push("E_INVALID_SCALAR");
+    review=kind!=="text" || texts.some(x=>/^[+-]?[.0-9]/.test(x) || formula.test(x));
+  }
+  return {kind,values,order,permutation,errors,review_required:Boolean(review || errors.length)};
+}
+
 export function requireDisplay(q,origin,auth) {
-  // Do not reinterpret old, directly signed archives. Operator admission
-  // opts in; A/B and source-expression C use their own evidence instead.
-  if (origin!=="original" || !(auth?.mode==="synthetic" || auth?.multi ||
-      auth?.enforceDisplay || auth?.admission)) return;
-  assert(!explicitCue.test(foldLabel(q.figure || "")),"HOLD");
-  for (const p of q.parts) {
+  // Never reinterpret legacy directly signed archives. New admission and
+  // selection follow provenance (also for topic/weakness drills). Signed
+  // members have already passed allowedSigned's version-bound specialist
+  // check. A review indication is not evidence or a release permission.
+  if (!(auth?.mode==="synthetic" || auth?.multi || auth?.enforceDisplay || auth?.admission)) return;
+  const mode={original:"D",modified:"C",source:"A"}[origin];
+  const safe=s=>typeof s==="string" && !explicitCue.test(foldLabel(s));
+  assert(mode && safe(q.figure ?? "") && safe(q.stem ?? ""),"HOLD");
+  const review=[];
+  for (const [index,p] of q.parts.entries()) {
+    assert(Array.isArray(p.columns) && p.columns.every(x=>text(x) && safe(x)) &&
+      safe(p.prompt ?? "") && Array.isArray(p.choices) && p.choices.length===5,"HOLD");
     const table=p.columns.length>0;
     const labels=p.choices.map(c=>{
-      assert(typeof c.text==="string" && typeof c.math==="string" && Array.isArray(c.cells) &&
-        c.cells.length===p.columns.length && c.cells.every(text) && (table || text(c.text) || text(c.math)),"HOLD");
+      assert(safe(c.text) && safe(c.math) && Array.isArray(c.cells) &&
+        c.cells.length===p.columns.length && c.cells.every(x=>text(x) && safe(x)) &&
+        (table || text(c.text) || text(c.math)),"HOLD");
       const shown=[...(table ? c.cells : [c.text]),c.math].map(foldLabel);
-      assert(!shown.some(x=>explicitCue.test(x)),"HOLD");
       return JSON.stringify(shown);
     });
     assert(new Set(labels).size===5,"HOLD");
-    if (table || p.choices.some(c=>c.math.trim())) continue;
-    const values=p.choices.map(c=>scalarRatio(c.text));
-    if (values.every(Boolean)) {
-      for (let i=1;i<values.length;i++) {
-        const a=values[i-1], b=values[i];
-        assert(a.base===b.base && a.n*b.d < b.n*a.d,"HOLD");
-      }
+    if (table || p.choices.some(c=>c.math.trim())) {
+      review.push(index);
+      continue;
     }
+    const report=inspectDisplayLabels(p.choices.map(c=>c.text),mode);
+    assert(!report.errors.length,"HOLD");
+    if (report.review_required) review.push(index);
   }
+  return {review};
 }
 
 export async function prepare(catalog,course,hash,load,auth) {

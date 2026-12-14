@@ -7,6 +7,8 @@ the blind or expert packet. The D1 adapter records it before a second invocation
 from __future__ import annotations
 
 import argparse
+from enum import IntEnum
+from importlib import metadata
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,23 @@ from pydantic import Field
 
 from . import phase3, phase3b
 from .models import Model, canonical, digest
+
+
+class Exit(IntEnum):
+    INTERNAL = 1
+    INVALID_INPUT = 2
+    DEPENDENCY_CHANGED = 3
+    PACKET_MISMATCH = 4
+    SOLVER_TIMEOUT = 5
+    SOLVER_BUDGET = 6
+    STORAGE_FAILURE = 7
+    SOLVER_UNKNOWN = 8
+    PREMISES_UNSAT = 9
+    INSUFFICIENT = 10
+
+
+class InvalidInput(ValueError):
+    """Only the request envelope, not internal generator validation."""
 
 
 class InputChanged(ValueError):
@@ -41,8 +60,19 @@ class Work(Model):
 def version():
     dependencies = phase3.snapshot_dependencies()
     for name in ("completion-admin.mjs", "completion-jobs.mjs", "contracts.mjs",
-                 "migrations/0004_generation.sql"):
+                 "migrations/0004_generation.sql", "package-lock.json"):
         dependencies["online/" + name] = phase3._hash(phase3.ROOT / "online" / name)
+    # Pin actual interpreter / installed lock versions as well as lock bytes.
+    # A different environment must never inspect a prior generator's packet.
+    runtime = {"python": sys.version, "implementation": sys.implementation.name}
+    for line in (phase3.ROOT / "requirements.lock").read_text().splitlines():
+        package, separator, _ = line.partition("==")
+        if separator:
+            try:
+                runtime[package] = metadata.version(package)
+            except metadata.PackageNotFoundError:
+                runtime[package] = None
+    dependencies["runtime"] = digest(runtime)
     return digest(dependencies)
 
 
@@ -74,7 +104,12 @@ def _candidate(work, offset):
         return paper, expert, [], name
     scope = "theory-d" if work.subject == "theory" else work.subject
     request = phase3b.Request(request="local-" + work.job, scope=scope, seed=seed)
-    blind, expert, report = phase3b._payload(request, None)
+    if scope in ("law", "power"):
+        from .knowledge.logic import isolated_proof_arena
+        with isolated_proof_arena():
+            blind, expert, report = phase3b._payload(request, None)
+    else:
+        blind, expert, report = phase3b._payload(request, None)
     components = phase3b._components(blind, expert, scope)
     evidence = {"components": components, "report": report, "expert": expert}
     if scope == "theory-d":
@@ -162,7 +197,7 @@ def execute(work: Work, action: str):
         matches = (path.is_dir() and not path.is_symlink()
                    and canonical(phase3._json(path / "manifest.json")) == canonical(manifest)
                    and phase3.private_files(path) == manifest["outputs"])
-    except (ValueError, OSError) as exc:
+    except (ValueError, FileNotFoundError, NotADirectoryError) as exc:
         raise PacketMismatch("review readback mismatch") from exc
     if not matches:
         raise PacketMismatch("review readback mismatch")
@@ -170,6 +205,47 @@ def execute(work: Work, action: str):
         raise InputChanged("inputs changed during readback")
     return {"input": key, "output": digest(manifest), "reason": reason, "compared": 2,
             "approval": "pending", "delivery": "HOLD"}
+
+
+def _exit_code(exc):
+    if isinstance(exc, InputChanged):
+        return Exit.DEPENDENCY_CHANGED
+    if isinstance(exc, PacketMismatch):
+        return Exit.PACKET_MISMATCH
+    if isinstance(exc, InvalidInput):
+        return Exit.INVALID_INPUT
+    if isinstance(exc, OSError):
+        return Exit.STORAGE_FAILURE
+    from .knowledge.logic import ProofUnavailable
+    if isinstance(exc, ProofUnavailable):
+        # Only contradictory *premises* are inconsistent. UNSAT for the
+        # negated conclusion of a valid proof is ordinary success in prove().
+        return {"timeout": Exit.SOLVER_TIMEOUT, "resource_limit": Exit.SOLVER_BUDGET,
+                "contradiction": Exit.PREMISES_UNSAT,
+                "insufficient": Exit.INSUFFICIENT}.get(exc.diagnostic, Exit.SOLVER_UNKNOWN)
+    if isinstance(exc, ValueError):
+        # Compatibility with earlier non-typed producers, exact tokens only.
+        for prefix in ("", "equipment HOLD: ", "wire HOLD: "):
+            if exc.args == (prefix + "timeout",):
+                return Exit.SOLVER_TIMEOUT
+            if exc.args == (prefix + "resource_limit",):
+                return Exit.SOLVER_BUDGET
+    return Exit.INTERNAL
+
+
+def _read_work(raw):
+    if len(raw) > 2048:
+        raise InvalidInput()
+    def unique(pairs):
+        doc = dict(pairs)
+        if len(doc) != len(pairs):
+            raise InvalidInput()
+        return doc
+
+    try:
+        return Work.model_validate(json.loads(raw.decode("utf-8"), object_pairs_hook=unique))
+    except (ValueError, RecursionError) as exc:
+        raise InvalidInput() from exc
 
 
 def main():
@@ -181,31 +257,12 @@ def main():
         if action == "version":
             result = {"code": version()}
         else:
-            raw = sys.stdin.buffer.read(2049)
-            if len(raw) > 2048:
-                raise ValueError("input size")
-            work = Work.model_validate(json.loads(raw))
-            result = execute(work, action)
+            result = execute(_read_work(sys.stdin.buffer.read(2049)), action)
+        print(canonical(result).decode(), flush=True)
     except Exception as exc:
         # The private Node adapter branches only on fixed exit codes. Never
         # serialize a traceback, a path, a solver expression or a work packet.
-        code = 1
-        if isinstance(exc, InputChanged):
-            code = 3
-        elif isinstance(exc, PacketMismatch):
-            code = 4
-        elif isinstance(exc, ValueError):
-            # The Law verifier emits a bare diagnostic, Power wraps it.
-            # Match only the known closed vocabulary, never arbitrary text.
-            for prefix in ("", "equipment HOLD: ", "wire HOLD: "):
-                if exc.args == (prefix + "timeout",):
-                    code = 5
-                elif exc.args == (prefix + "resource_limit",):
-                    code = 6
-        elif isinstance(exc, OSError):
-            code = 7
-        cli.exit(code, '{"error":"review_unavailable"}\n')
-    print(canonical(result).decode())
+        cli.exit(int(_exit_code(exc)), '{"error":"review_unavailable"}\n')
 
 
 if __name__ == "__main__":

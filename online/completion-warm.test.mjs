@@ -104,3 +104,55 @@ test("isolated warm release refuses unrelated missing shards and preserves a com
   await bucket.put(key,raw);
   assert.equal((await call("session",{id:ready.id})).status,200);
 });
+
+test("overlapping misses share immutable JSON, never IO or authority; stale completion cannot evict current",async()=>{
+  const input=await signedTestBank(),pack=await multiFixture(input.bank,{...input,split:splitCatalog});
+  const s=pack.receipt.statement,receipt=pack.checkpoint.digest;
+  const root=JSON.parse(new TextDecoder().decode(pack.objects.get(s.catalog)));
+  const parts=[root.index,...root.shards],last=parts.at(-1);
+  const bucket={head(path){
+    const key=path.split("/").pop();
+    return {size:pack.objects.get(key).length,checksums:{sha256:Uint8Array.from(Buffer.from(key,"hex")).buffer}};
+  }};
+  const reader=shardReader(),read=load=>reader(root,load,s,bucket,receipt,pack.trustPem);
+  const waiting=Promise.withResolvers(),release=Promise.withResolvers();
+  const loads=[[],[],[],[]];
+  const fetchFor=i=>async key=>{
+    loads[i].push(key);
+    if (key===last.sha256) {
+      if (i===0) {waiting.resolve();await release.promise;}
+      if (i===1) {
+        const bytes=pack.objects.get(key).slice();
+        bytes[0]^=1;
+        return bytes;
+      }
+    }
+    return pack.loadBytes(key);
+  };
+  const slow=read(fetchFor(0));
+  await waiting.promise;
+  const [bad,a,b]=await Promise.allSettled([1,2,3].map(i=>read(fetchFor(i))));
+  assert.equal(bad.status,"rejected");
+  assert.equal(a.status,"fulfilled");
+  assert.equal(b.status,"fulfilled");
+  assert.equal(a.value,b.value);
+  assert.deepEqual(a.value,pack.bank);
+  for (const keys of loads) assert.deepEqual(keys,parts.map(p=>p.sha256));
+  assert.throws(()=>a.value.members[a.value.courses[0].keys[0]].binding.meta.revision++,TypeError);
+  assert.throws(()=>a.value.courses.pop(),TypeError);
+  const fresh={...root,generation:2};
+  const statement={...s,generation:2,catalog:await fingerprint(fresh)};
+  const next=load=>reader(fresh,load,statement,bucket,"c".repeat(64),pack.trustPem);
+  const current=await next(pack.loadBytes);
+  assert.notEqual(current,a.value);
+  release.resolve();
+  assert.equal(await slow,a.value);
+  const forbid=()=>assert.fail("late cold completion replaced fresh generation");
+  assert.equal(await next(forbid),current);
+  await assert.rejects(read(()=>null));
+  assert.equal(await next(forbid),current);
+  // A failed flight must leave no part-only cache capable of reporting a hit.
+  const empty=shardReader();
+  await assert.rejects(empty(root,fetchFor(1),s,bucket,receipt,pack.trustPem));
+  await assert.rejects(empty(root,()=>null,s,bucket,receipt,pack.trustPem));
+});

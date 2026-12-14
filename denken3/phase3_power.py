@@ -20,7 +20,7 @@ from .circuits import SVG, validate_markup
 from .exam import VerifiedItem, public_item
 from .exam_session import POWER, SessionProfile
 from .job import file_digest
-from .knowledge.logic import Bindings, Boolean, Junction, Not, Signature, prove
+from .knowledge.logic import Bindings, Boolean, Junction, Not, ProofUnavailable, Signature, prove
 from .models import Choice, Item, Model, Part, canonical, digest, hashes
 from .session_ledger import Sitting
 from .subject_candidates import NumericFamily, generate
@@ -321,7 +321,7 @@ def _equipment_check(key, item):
                                for v, token in zip(states, option.text.split("｜"), strict=True)))
         decision = prove(Signature(booleans=list(facts)), [], claim, Bindings(booleans=facts))
         if decision.truth == "UNKNOWN":
-            raise ValueError("equipment HOLD: " + decision.diagnostic)
+            raise ProofUnavailable(decision.diagnostic, "equipment HOLD: ")
         claims[option.id] = decision.truth
     if (len({c.text for c in part.choices}) != 5
             or [k for k, value in claims.items() if value == "TRUE"] != [part.answer]):

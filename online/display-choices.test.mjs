@@ -1,6 +1,12 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {requireDisplay} from "./contracts.mjs";
+import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {fingerprint,inspectDisplayLabels,requireDisplay,versions} from "./contracts.mjs";
+import {inspectCandidate} from "./assembly.mjs";
+import {poolFixture} from "./phase2-fixture.mjs";
 import {runtime} from "./test-runtime.mjs";
 
 const question = labels => ({figure:"",parts:[{columns:[],
@@ -45,6 +51,7 @@ test("browser receives positions and visible fields, not IDs, explanations or pr
   const call=async (path,payload)=>{
     const response=await r.request("/api/"+path,payload,{cookie});
     assert.equal(response.status,200);
+    assert.match(response.headers.get("cache-control"),/no-store/);
     return response.json();
   };
   const {planId}=await call("plans",{index:0,request:crypto.randomUUID()});
@@ -53,5 +60,79 @@ test("browser receives positions and visible fields, not IDs, explanations or pr
     assert.deepEqual(choices.map(c=>c.text),Array.from("12345"));
     for (const c of choices) assert.deepEqual(Object.keys(c).sort(),["cells","math","text"]);
   }
-  assert(!/rationale|correct|warnings|display_checks|expected_id|W_KEY/.test(JSON.stringify(state)));
+  assert(!/rationale|correct|warnings|display_checks|expected_id|W_KEY|review_required/.test(JSON.stringify(state)));
+  // Keep the original plan and attempt; a new disordered edition cannot
+  // create a second plan even when all of its synthetic hashes match.
+  const labels=["64 800","21 600","28 800","36 000","50 400"];
+  const bucket=await r.bucket();
+  const get=async k=>JSON.parse(await (await bucket.get("cbt/v1/"+k)).text());
+  const {object,bytes}=await withLabels(r.bank,r.bank.courses[0],get,labels);
+  await bucket.put("cbt/v1/"+object,bytes);
+  await r.replace(r.bank);
+  const denied=await r.request("/api/plans",{index:0,request:crypto.randomUUID()},{cookie});
+  assert.equal(denied.status,409);
+  assert.doesNotMatch(await denied.text(),/64 800|E_NUMERIC|HOLD|display|choice/);
+  assert.equal((await (await r.db()).prepare("SELECT count(*) AS n FROM plans").first()).n,1);
+});
+
+test("bounded exact display corpus shared by the author and the Worker",async ()=>{
+  const vectors=JSON.parse(await readFile(new URL("../fixtures/display-choices.json",import.meta.url),"utf8"));
+  for (const c of vectors) {
+    const got=inspectDisplayLabels(c.labels,c.mode);
+    assert.equal(got.kind,c.kind,c.id);
+    assert.equal(got.order,c.order??null,c.id);
+    assert.deepEqual(got.errors,c.errors??[],c.id);
+    assert.deepEqual(got.permutation,c.permutation??[0,1,2,3,4],c.id);
+    assert.equal(got.review_required,Boolean(c.errors?.length || c.review),c.id);
+    if (c.values) assert.deepEqual(got.values,c.values,c.id);
+    const origin=({C:"modified",B:"source"})[c.mode]??"original";
+    const run=()=>requireDisplay(question(c.labels),origin,{mode:"signed",multi:true});
+    if (c.errors?.length) assert.throws(run,/HOLD/,c.id);
+    else assert.deepEqual(run().review,c.review?[0]:[],c.id);
+  }
+  for (const bad of ["9".repeat(129),"0".repeat(8001),{},null]) held(question(["1","2","3","4",bad]));
+  const q=question(["a","b","c","d","e"]);
+  q.figure='<svg><g data-correct-choice="1"></g></svg>';
+  held(q);
+  q.figure="";
+  q.parts[0].prompt="正解は1";
+  held(q);
+});
+
+// Rebind all synthetic digests to the *new* bytes. A rejection due merely to
+// an outdated hash would not demonstrate the admission/selection guard.
+async function withLabels(bank,route,load,labels) {
+  const key=route.keys[0],m=bank.members[key];
+  const q=await load(m.binding.object);
+  q.parts[0].choices.forEach((c,i)=>c.text=labels[i]);
+  const bytes=JSON.stringify(q);
+  m.binding.object=createHash("sha256").update(bytes).digest("hex");
+  m.versions=await versions(q,route.memberRules??route.rules);
+  const next=await fingerprint(m.binding);
+  for (const gate of ["specialist","rights"]) for (const [part,proof] of Object.entries(m[gate])) {
+    proof.target=next;
+    proof.version=m.versions[part];
+  }
+  delete bank.members[key];
+  bank.members[next]=m;
+  for (const r of [...bank.courses,...bank.pools??[]]) r.keys=r.keys.map(k=>k===key?next:k);
+  return {q,next,bytes,object:m.binding.object};
+}
+
+test("D/E reject disordered JIS bytes, B preserves original order",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"cbt-displays-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const bank=await poolFixture(root,{variants:1,courses:false});
+  const get=async k=>JSON.parse(await readFile(join(root,"objects",k),"utf8"));
+  const labels=["64 800","21 600","28 800","36 000","50 400"];
+  const [dPool,bPool,ePool]=bank.pools;
+  const inspect=async (pool,mutant)=>inspectCandidate(bank,mutant.next,pool,
+    await fingerprint(pool.memberRules),async k=>{assert.equal(k,mutant.object);return mutant.q;},
+    {mode:"synthetic",ok:true});
+  const mutant=await withLabels(bank,dPool,get,labels);
+  for (const pool of [dPool,ePool]) await assert.rejects(inspect(pool,mutant),/HOLD/);
+  const source=await withLabels(bank,bPool,get,labels);
+  const before=structuredClone(source.q);
+  assert.equal((await inspect(bPool,source)).ok,true);
+  assert.deepEqual(source.q,before);
 });
