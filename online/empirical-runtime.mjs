@@ -3,7 +3,7 @@
 // catalog hash -> subject -> {manifest, admission, until} (UTC Unix seconds).
 import {composeEmpiricalD,resolveEmpiricalRows,measureProfile} from "./empirical-d.mjs";
 import {fingerprint,versions,components} from "./contracts.mjs";
-const TRUSTED=Object.freeze({"9236afa693664440844b5e18bc75a7ae6513417558f74e2ea1da9a1abec5f89c":{"law":{"manifest":"ada1d347c357544f247e64512f1ce2d64ca7976177af38fbdea9749aba475f91","admission":"e8a72ae1add946fd09f1d2d7326b2c7d135024dc1e129c3776e1e356ee84bef0","until":1806505200}}});
+const TRUSTED=Object.freeze({"9236afa693664440844b5e18bc75a7ae6513417558f74e2ea1da9a1abec5f89c":{"law":{"manifest":"ada1d347c357544f247e64512f1ce2d64ca7976177af38fbdea9749aba475f91","admission":"e8a72ae1add946fd09f1d2d7326b2c7d135024dc1e129c3776e1e356ee84bef0","until":1806505200},"power":{"manifest":"e50327146fd16b9939e7c7d12c1f5eed072a014d8c959f6ce758a221121fb12e","admission":"df0d1982346b2e9e97fad7818fb805b6fcb2996748089b0f138faed3b62765d1","until":1806505200},"theory":{"manifest":"a95f83527ea5bdf39ba06e862377267b90ad4e037b1bb9da070148ccc06779f4","admission":"7f6f0b04939c4d3ad1050624f7c41b15dd6c0d36c540b4c79430a8318fcea5cb","until":1806505200}}});
 const hash=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)&&s!=="0".repeat(64);
 const insist=ok=>{if(!ok)throw new RangeError("empirical HOLD");};
 const text=x=>typeof x==="string"&&x.trim().length>0;
