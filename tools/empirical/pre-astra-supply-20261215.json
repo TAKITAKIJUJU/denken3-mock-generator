@@ -149,5 +149,22 @@
         "upper": 20
       }
     }
+  },
+  "production": {
+    "active": true,
+    "deployment": "8993f9cd-54db-48fc-8651-628a2f1b712d",
+    "workerVersion": "b9500b8f-2f41-4326-b649-c5d1474235d4",
+    "priorWorkerVersion": "219c0a7a-9f05-460e-8b5b-698934ed4fa6",
+    "sourceCommit": "54092d9cdb7002df57d383e8ddabac7c58a814e6",
+    "retainedPriorPairsPerSubject": 4,
+    "comparedModules": 16,
+    "changed": "D bank pins only",
+    "privateR2Readback": 7,
+    "runtimeAndBindingsUnchanged": true,
+    "publicProbeUnchanged": true,
+    "historyAndAccessUnchanged": true,
+    "noD1WriteOrMigration": true,
+    "liveOwnerE2E": "NOT_RUN",
+    "rollback": "Activate prior Worker version at 100%; leave immutable R2 and D1 intact"
   }
 }
