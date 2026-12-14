@@ -140,3 +140,23 @@ test("recent approved families are avoided without changing joint categories or 
   assert.deepEqual(a.realized,base.realized);
   assert.equal(a.sampledProfileId,base.sampledProfileId);
 });
+
+test("started D and E/F signals affect only the same scenario and token, independently of unstarted plans",()=>{
+  const f=fixture("power",2);
+  f.profiles=f.profiles.slice(0,1);
+  for(const c of f.candidates.filter(c=>c.number==="2")){
+    c.ancestor="ancestor:"+c.id;c.originRef="origin:"+c.id;
+    f.admitted.set(c.digest,f.admit(c));
+  }
+  const seed=11,base=select(f,seed),recentDigests=Array.from({length:4},()=>base.rows.map(()=>sha("not-started")));
+  const ref=f.candidates.find(c=>c.digest===base.rows[1].digest);
+  for(const signal of [{member:ref.id},{family:ref.family},{originRef:ref.originRef},{ancestor:ref.ancestor}]){
+    const fresh=select(f,seed,{started:[signal],recentDigests});
+    assert.equal(fresh.stage,"ready");
+    assert.notEqual(fresh.rows[1].digest,ref.digest);
+    assert.equal(fresh.sampledProfileId,base.sampledProfileId);
+    assert.deepEqual(fresh.realized,base.realized);
+    assert.deepEqual(fresh.rows.map(subtype),base.rows.map(subtype));
+  }
+  assert.deepEqual(base,select(f,seed,{started:[{ancestor:null,originRef:null}],recentDigests}));
+});

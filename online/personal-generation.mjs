@@ -1,10 +1,11 @@
 // Bounded, request-time personal generation; no network inference and no paid APIs.
 import {makeInstant,instantTopics} from "./instant.mjs";
 import {generateVariant} from "./variant-recipes.mjs";
-import {buildEmpirical} from "./empirical-runtime.mjs";
+import {buildEmpirical,buildPractice} from "./empirical-runtime.mjs";
 export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
 import {analysis} from "./analysis.mjs";
-import {empiricalIdentity,empiricalPlanPin,fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
+import {evidence} from "./completion-study.mjs";
+import {empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
 const subjects=["theory","power","law"];
 const second=()=>Math.floor(Date.now()/1000);
@@ -18,9 +19,18 @@ async function guestBudgetFull(db,day){
   return Boolean(await db.prepare("SELECT 1 FROM guest_recipe_budget WHERE day=? AND used>=40").bind(day).first());
 }
 
+function practiceTopics(catalog,auth,subject,mode){
+  if(!auth?.ok||auth.mode!=="owner-personal"||catalog.personal?.purpose!=="denken3-owner-only-v1")return [];
+  return [...new Set(practiceGrants(auth.empirical?.[subject],subject,mode,findCourse(catalog,subject)?.rules).map(g=>g.topic))];
+}
+function bankOffers(catalog,auth,subject){
+  const topics=practiceTopics(catalog,auth,subject,"E");
+  return {...(topics.length?{bankTopics:topics}:{}),...(practiceTopics(catalog,auth,subject,"F").length?{bankF:true}:{})};
+}
 export function offerings(catalog,auth){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
     ...(auth?.empirical?.[subject]&&findCourse(catalog,subject)?{empirical:true}:{}),
+    ...bankOffers(catalog,auth,subject),
     C:Boolean(findCourse(catalog,subject,"C")),F:instantTopics(subject).length>0}));
 }
 function result(row){
@@ -37,7 +47,7 @@ export async function readyPlans(db,owner,auth){
     ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
   return results.filter(row=>{
     const plan=JSON.parse(row.frozen);
-    if(plan.generated?.kind!=="empirical")return true;
+    if(!plan.generated?.empirical&&!["empirical","bank-practice"].includes(plan.generated?.kind))return true;
     return Boolean(empiricalPlanPin(auth,plan));
   }).map(result);
 }
@@ -55,12 +65,47 @@ function validateRows(output,rules,mode) {
     valid(output.maximum===facts.maximum&&output.seconds===facts.seconds);
     return facts;
   }
-  valid(mode==="F"&&output.rows.length===1&&!output.choices.length&&
+  valid((mode==="F"||mode==="E"&&output.kind==="bank-practice")&&output.rows.length===1&&!output.choices.length&&
     Number.isSafeInteger(output.seconds)&&output.seconds>=60&&output.seconds<=1200);
   const {row}=output.rows[0], listed=row.parts.length, maximum=row.parts.reduce((a,p)=>a+p.points,0);
   valid(listed>=1&&listed<=2&&maximum===output.maximum);
   return {seconds:output.seconds,maximum,listed,count:1,graded:listed,gradedQuestions:1,optional:0,select:0};
 }
+// Actual starts are distinct from nonce reservations. Keep four recent D
+// starts plus four E/F starts (including legacy drills with known entries)
+// even when the last four generated papers were never opened. Views/answers
+// remain separate; no inferred exposure from missing historic records.
+export async function recentStarts(db,owner,subject,now){
+  const windows=await db.batch(["='D'","IN ('E','F')"].map(filter=>db.prepare(`
+    WITH recent AS (
+      SELECT id,owner,plan FROM attempts WHERE owner=? AND started>? AND plan_id IS NOT NULL
+        AND coalesce(json_extract(plan,'$.edition.rules.profile.subject'),
+                     json_extract(plan,'$.edition.rules.subject'))=?
+        AND json_extract(plan,'$.edition.mode') ${filter}
+        ORDER BY started DESC,rowid DESC LIMIT 4)
+    SELECT q.member,q.family,q.source,
+      json_extract(a.plan,'$.entries['||(q.position-1)||'].binding.meta.origin.item') originRef,
+      json_extract(a.plan,'$.generated.empirical.ancestors['||(q.position-1)||']') ancestor
+      FROM recent a JOIN question_exposures q ON q.owner=a.owner AND q.attempt=a.id
+      ORDER BY q.exposed DESC,q.position`).bind(owner,now-14*86400,subject)));
+  return windows.flatMap(w=>w.results);
+}
+
+async function bankInputs(db,owner,catalog,auth,subject,mode,requested){
+  const topics=practiceTopics(catalog,auth,subject,mode);
+  const shortage=()=>({failure:fail("supply_insufficient","対象分野に演習利用が承認された大問が不足しています。")});
+  if(mode==="E")return topics.includes(requested)?{topic:requested}:shortage();
+  const report=await analysis(db,owner,new URLSearchParams({subject,days:"90"}),second(),
+    {eligible:(row,s)=>evidence(row,s,catalog,auth)});
+  if(!report.weaknessComplete)return {failure:fail("incomplete_window","直近90日を確認できません。")};
+  const eligible=report.weaknesses.filter(w=>w.state!=="insufficient_data");
+  if(!eligible.length)return {failure:fail("insufficient_data","分野ごとに直近90日・2受験・10欄以上の採点が必要です。")};
+  const weak=eligible.filter(w=>w.state==="weak");
+  if(!weak.length)return {failure:fail("no_weakness","確認できる弱点候補がありません。")};
+  const basis=weak.find(w=>topics.includes(w.topic));
+  return basis?{topic:basis.topic,basis}:shortage();
+}
+
 async function studyInputs(db,owner,subject,mode){
   const {results}=await db.prepare("SELECT member FROM instant_members WHERE owner=?").bind(owner).all();
   const seen=new Set(results.map(r=>r.member));
@@ -81,16 +126,20 @@ async function studyInputs(db,owner,subject,mode){
 export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{guest=false}={}){
   const {subject,mode,request}=doc;
   const empirical=doc.variant==="empirical";
-  valid(!Object.hasOwn(doc,"variant")||empirical&&!guest&&mode==="D"&&catalog.personal?.purpose==="denken3-owner-only-v1");
+  const practice=doc.variant==="bank-practice",bank=practice||empirical;
+  const topicRequest=practice&&mode==="E";
+  valid(!Object.hasOwn(doc,"variant")||!guest&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
+    (empirical&&mode==="D"||practice&&["E","F"].includes(mode)));
+  valid(!topicRequest||typeof doc.topic==="string"&&doc.topic.length>0&&doc.topic.length<=128);
   if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
-  valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && ["C","D","F"].includes(mode) &&
-    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(empirical?4:3));
+  valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && (topicRequest||["C","D","F"].includes(mode)) &&
+    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest?5:bank?4:3));
   const release=auth.empirical?.[subject];
-  const unavailable=()=>fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
-  if(empirical&&(!release||release.catalog!==pin))return unavailable();
+  const unavailable=()=>practice?fail("practice_hold","この演習の承認・利用条件を確認できません。"):fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
+  if(bank&&(!release||release.catalog!==pin))return unavailable();
   // Preserve the original nonce signature across expansion of the approved pool.
   // The resume-only list is *not* a user-selectable generation parameter.
-  const requestHash=pin=>fingerprint({mode,subject,...(empirical?{variant:"empirical",release:empiricalIdentity(pin)}:{})});
+  const requestHash=pin=>fingerprint({mode,subject,...(bank?{variant:doc.variant,release:empiricalIdentity(pin),...(topicRequest?{topic:doc.topic}:{})}:{})});
   const signature=await requestHash(release);
   const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
       EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
@@ -100,7 +149,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     const row=await find();
     if(!row)return null;
     const p=JSON.parse(row.frozen);
-    if(empirical){
+    if(bank){
       const priorPin=empiricalPlanPin(auth,p);
       valid(priorPin&&p.edition.rules.profile.subject===subject&&p.generated.signature===await requestHash(priorPin));
     }else valid(p.generated?.signature===signature);
@@ -130,7 +179,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     (subject!=="law" || c.rules.profile.legal_reference_day==="2026-04-01")) :
     findCourse(catalog,subject,mode==="C"?"C":"D");
   if(!course)return fail("supply_insufficient","この科目の作問基準を確認できません。");
-  const context=empirical?{topic:null}:await studyInputs(db,owner,subject,mode);
+  const context=practice?await bankInputs(db,owner,catalog,auth,subject,mode,doc.topic):empirical?{topic:null}:await studyInputs(db,owner,subject,mode);
   if(context.failure)return context.failure;
   const sourceRows=[];
   if(!empirical&&["C","D"].includes(mode)){
@@ -155,22 +204,27 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   try{
     const seed=crypto.getRandomValues(new Uint32Array(1))[0];
     const recent=empirical&&typeof quota.recent==="string"?JSON.parse(quota.recent):[];
-    built=empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject],
-      previousDigests:recent[0]??null,recentDigests:recent}):
+    const started=bank?await recentStarts(db,owner,subject,now):[];
+    built=practice?await buildPractice({bucket,release,subject,rules:course.rules,mode,topic:context.topic,seed,label:names[subject],started}):
+      empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject],
+      previousDigests:recent[0]??null,recentDigests:recent,started}):
       (mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed,
       sourceRows,rules:course.rules,avoid:context.seen});
   }catch(e){
-    if(empirical)return unavailable();
+    if(bank)return unavailable();
     if(!(e instanceof RangeError))throw e;
     return fail("supply_insufficient","条件に合う未出題の問題を検算できませんでした。");
   }
   const facts=validateRows(built,course.rules,mode);
   const entries=await Promise.all(built.rows.map(async({row,meta},i)=>{
-    valid((empirical||meta?.origin?.kind===(mode==="C"?"modified":"original")) && row.parts.every(p=>Array.isArray(p.choices) &&
+    valid((bank||meta?.origin?.kind===(mode==="C"?"modified":"original")) && row.parts.every(p=>Array.isArray(p.choices) &&
       p.choices.length===5 && new Set(p.choices.map(c=>c.id)).size===5 &&
       Number.isSafeInteger(p.correct) && p.correct>=1 && p.correct<=5 &&
       Number.isSafeInteger(p.points)&&p.points>0));
-    const source=provenance(meta,course.rules,course.rules.slots[i],empirical?"E":mode==="C"?"C":"D",auth);
+    const slot=practice?course.rules.slots.find(s=>s.number===row.number):course.rules.slots[i];
+    if(practice)valid(slot&&!slot.group&&slot.points.length===row.parts.length&&
+      row.parts.every((p,j)=>p.points===slot.points[j]));
+    const source=provenance(meta,course.rules,slot,bank?"E":mode==="C"?"C":"D",auth);
     requireDisplay(row,meta.origin.kind,auth);
     const v=await versions(row,course.rules);
     return {binding:{meta,slot:row.number},versions:v,id:meta.id,family:meta.family,source,
@@ -180,16 +234,20 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const existingIds=new Set(sourceRows.map(x=>x.meta.id));
   // These items are assembled from admitted versions, not newly authored.
   // Exposure is recorded at start by startPlan, including repeat encounters.
-  const createdIds=empirical?[]:entries.map(e=>e.id).filter(id=>!existingIds.has(id));
-  valid(createdIds.length===built.generated && (empirical?built.empirical&&release.until*1000>Date.now():createdIds.length>0));
+  const createdIds=bank?[]:entries.map(e=>e.id).filter(id=>!existingIds.has(id));
+  valid(createdIds.length===built.generated && (bank?built.empirical&&release.until*1000>Date.now():createdIds.length>0));
   const id=crypto.randomUUID();
-  const {digest}=await putBody(bucket,id,built.rows.map(x=>x.row));
+  const {digest}=await putBody(bucket,id,practice?[{bankPacket:built.empirical.usage.digest}]:built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
     keys:entries.map(e=>e.id),choices:built.choices,label:built.label,
     note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
     generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic,
-      ...(empirical?{empirical:built.empirical}:{})},
+      ...(bank?{empirical:built.empirical}:{})},
     ...facts};
+  if(practice&&!empiricalPlanPin(auth,plan)){
+    await dropUnused(db,bucket,owner,{id,digest});
+    return unavailable();
+  }
   const created=second();
   const day=guestDay(created);
   try {
@@ -207,7 +265,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
       registerLife(db,owner,plan),
       db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
         SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE owner=? AND id=?`)
-        .bind(crypto.randomUUID(),mode==="C"?"variant":"authoring",owner,id),
+        .bind(crypto.randomUUID(),practice?"assembly":mode==="C"?"variant":"authoring",owner,id),
       ...(guest?[db.prepare(`INSERT INTO guest_recipe_budget(day,used)
         SELECT ?,1 FROM plans WHERE owner=? AND id=?
         ON CONFLICT(day) DO UPDATE SET used=used+1`).bind(day,owner,id)]:[]),

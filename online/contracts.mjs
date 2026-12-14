@@ -289,11 +289,49 @@ function sameContract(a,b) {
 export function empiricalIdentity({catalog,manifest,admission,until}) {
   return {catalog,manifest,admission,until};
 }
+// Optional private deployment data, reviewed separately for each mode and
+// immutable packet. No grants in existing releases. No request, candidate,
+// or general D approval can add one. Ambiguous grants close that packet.
+export function practiceGrants(pin,subject,mode,rules) {
+  if(!pin||!["E","F"].includes(mode)||!Array.isArray(pin.practice)||
+     rules?.profile?.subject!==subject||!positive(pin.until)||pin.until*1000<=Date.now())return [];
+  const grants=pin.practice.filter(g=>g?.mode===mode);
+  const counts=new Map();
+  for(const g of grants)counts.set(g.digest,(counts.get(g.digest)??0)+1);
+  const hash=x=>hex64(x)&&x!=="0".repeat(64);
+  return grants.filter(g=>{
+    const slot=rules.slots.find(s=>s.number===g.number);
+    return counts.get(g.digest)===1&&slot&&!slot.group&&g.scope==="owner-only"&&
+      g.approved===true&&g.independent===true&&g.standalone===true&&
+      g.subject===subject&&g.catalog===pin.catalog&&g.manifest===pin.manifest&&
+      g.admission===pin.admission&&hash(g.digest)&&hash(g.usageEvidence)&&
+      g.usageEvidence!==pin.admission&&g.usageEvidence!==pin.manifest&&
+      text(g.id)&&text(g.topic)&&positive(g.revision)&&
+      components.every(c=>hash(g.versions?.[c]))&&positive(g.until)&&
+      g.until<=pin.until&&g.until*1000>Date.now()&&
+      (subject==="law"?date(g.legalAsOf)&&g.legalAsOf===rules.profile.legal_reference_day:
+        g.legalAsOf===null);
+  });
+}
+
+function matchesPractice(pin,plan,saved,subject) {
+  const {mode,rules}=plan.edition,g=saved.usage,e=plan.entries?.[0];
+  if(!g||!e||plan.entries.length!==1||plan.keys?.length!==1||plan.keys[0]!==g.id||
+    !Array.isArray(plan.choices)||plan.choices.length!==0||plan.generated.topic!==g.topic||
+    saved.items?.length!==1||saved.items[0]!==g.digest)return false;
+  const m=e.binding?.meta;
+  return m?.id===g.id&&e.id===g.id&&e.family===m.family&&m.topic===g.topic&&
+    m.revision===g.revision&&m.day===g.legalAsOf&&e.binding.slot===g.number&&
+    sameContract(e.versions,g.versions)&&
+    practiceGrants(pin,subject,mode,rules).some(x=>sameContract(g,x));
+}
 export function empiricalPlanPin(auth,plan) {
   const subject=plan.edition?.rules?.profile?.subject;
   const saved=plan.generated?.empirical, live=auth?.empirical?.[subject];
+  const practice=plan.generated?.kind==="bank-practice";
   if(!auth?.ok||auth.mode!=="owner-personal"||plan.authorization!==auth.mode||
-    !saved||plan.edition?.mode!=="D"||plan.generated.kind!=="empirical"||
+    !saved||(practice?!["E","F"].includes(plan.edition?.mode):
+      plan.edition?.mode!=="D"||plan.generated.kind!=="empirical"||Object.hasOwn(saved,"usage"))||
     !["theory","power","law"].includes(subject)||!hex64(live?.catalog)||
     live.catalog!==plan.catalog||plan.generated.catalog!==plan.catalog)return null;
   const valid=r=>r&&positive(r.until)&&r.until*1000>Date.now()&&
@@ -303,6 +341,7 @@ export function empiricalPlanPin(auth,plan) {
   const pairs=[live,...(Array.isArray(live.resumeOnly)?live.resumeOnly:[])];
   const pin=pairs.find(r=>valid(r)&&(!Object.hasOwn(r,"catalog")||r.catalog===plan.catalog)&&
     r.manifest===saved.manifest&&r.admission===saved.admission);
+  if(practice&&(!pin||!matchesPractice({...pin,catalog:live.catalog},plan,saved,subject)))return null;
   return pin?empiricalIdentity({...pin,catalog:live.catalog}):null;
 }
 
@@ -317,12 +356,12 @@ export function permitted(catalog,plan,auth) {
       plan.catalog!==resolved.admittedPin)) return false;
   // Instant plans are created only by the private validated server, then
   // frozen by D1. This path never authorizes mutable or public catalog content.
-  if (plan.generated?.kind==="empirical" || plan.generated?.empirical) {
+  if (["empirical","bank-practice"].includes(plan.generated?.kind) || plan.generated?.empirical) {
     if(catalog.personal?.purpose!=="denken3-owner-only-v1"||!empiricalPlanPin(resolved,plan))return false;
   }
   if (plan.generated) return mode==="owner-personal" && plan.generated.catalog===plan.catalog &&
       /^[0-9a-f]{64}$/.test(plan.generated.catalog) && /^[0-9a-f]{64}$/.test(plan.generated.digest) &&
-      /^[0-9a-f-]{36}$/.test(plan.generated.id) && ["C","D","F"].includes(plan.edition.mode);
+      /^[0-9a-f-]{36}$/.test(plan.generated.id) && (plan.generated.kind==="bank-practice"||["C","D","F"].includes(plan.edition.mode));
   if (!Array.isArray(plan.keys) || !plan.keys.length || plan.keys.length !== plan.entries?.length) return false;
   if (catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k)))) return false;
   const membersOk = plan.keys.every((k,i)=>{

@@ -105,10 +105,16 @@ function renderStudy(data) {
     const query = new URLSearchParams(location.search);
     const topic = query.get("topic"), subject = query.get("subject");
     const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));
-    if (topic && !target && !data.hold)
+    const bank = guest||data.hold ? [] : (data.instant||[]).filter(x=>x.bankTopics?.length || x.bankF);
+    const bankTopic = bank.some(x=>(!subject||x.subject===subject)&&x.bankTopics?.includes(topic));
+    if (topic && !target && !bankTopic && !data.hold)
       showMessage("指定分野の演習は未登録です。別の分野を選んでください。");
-    if (!data.topicDrills.length && !data.hold)
+    if (!data.topicDrills.length && !data.hold && !bank.some(x=>x.bankTopics?.length))
       element("p", "分野別演習の教材は未登録です。", app);
+    if (bank.length) {
+      studyBank(bank, "E", subject, topic);
+      studyBank(bank, "F", subject);
+    }
     if (target) studyPool(target, topic);
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
     if (!data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
@@ -337,6 +343,8 @@ async function studyAnalysis(catalog) {
   const {trend,topics,totals,formats,legacy,exposure,benchmark,weaknesses,options} = data;
   const labels = new Map(catalog.topicDrills.filter(pool => pool.subject === data.subject)
     .flatMap(pool => pool.topics.map(t => [t.id,t.label])));
+  const bankTopics = catalog.instant?.find(o=>o.subject===data.subject)?.bankTopics ?? [];
+  for(const topic of bankTopics)if(!labels.has(topic))labels.set(topic,topic);
   const topicName = key => labels.get(key) || key;
   const filters = studyPanel("集計条件",holder);
   studyFilters(filters,options,query,topicName);
@@ -509,6 +517,45 @@ function studyJobs(allowRequest) {
     button(box,"生成を依頼",()=>send({subject:subject.value,kind:kind.value}));
   }
   refresh();
+}
+
+// No private item IDs or approval artifacts are embedded in the shell.
+// Only an owner's live, separately approved topics enable this control.
+function studyBank(bank,mode,subject,topic) {
+  const options=bank.flatMap(x=>mode==="E"
+    ? (x.bankTopics||[]).map(t=>({subject:x.subject,topic:t,label:x.label+" · "+t}))
+    : x.bankF?[{subject:x.subject,label:x.label}]:[]);
+  if(!options.length)return;
+  const section=studyPanel(mode==="E"?"E 分野別 · 承認済みバンク":"F 弱点補強 · 承認済みバンク");
+  studyNote(section,(mode==="E"?"選んだ分野":"直近90日・2受験・10欄以上で確認できた弱点")+
+    "から大問を1問選びます。新規作問ではありません。既に見た問題を含むことがあり、再現型Dの初見候補も減ります。");
+  const index=options.findIndex(o=>(!subject||o.subject===subject)&&(!topic||o.topic===topic));
+  const selector=studySelect(section,mode==="E"?"科目と分野":"弱点を調べる科目",
+    options.map((o,i)=>[String(i),o.label]),String(Math.max(0,index)));
+  const status=element("p","",section);
+  status.setAttribute("role","status");
+  let retry;
+  button(section,"承認済みの大問を選ぶ",async()=>{
+    if(busy||modal)return;
+    const {subject,topic}=options[selector.selectedIndex];
+    if(retry?.subject!==subject||retry?.topic!==topic)
+      retry={variant:"bank-practice",mode,subject,topic,request:crypto.randomUUID()};
+    busy=true;selector.disabled=true;status.textContent="利用条件を確認中です。";
+    try {
+      const plan=await api("instant",retry);
+      retry=null;
+      if(!section.isConnected)return;
+      if(plan.stage!=="ready"){status.textContent=plan.message||"条件に合う大問が不足しています。";return;}
+      status.textContent="";
+      createDialog("演習を確認","sheet",(inside,dialog)=>{
+        element("p",plan.label,inside);
+        element("p",courseFacts(plan),inside);
+        studyNote(inside,plan.note);
+        button(inside,"開始する",()=>{if(dialog.open){dialog.close();open({planId:plan.planId},true);}},true);
+      });
+    }catch{status.textContent="確認できませんでした。同じ条件で再試行できます。";}
+    finally{busy=false;selector.disabled=false;}
+  });
 }
 
 function studyInstant(data,mode,empirical=false) {

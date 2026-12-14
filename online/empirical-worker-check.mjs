@@ -12,7 +12,8 @@ import {Miniflare} from "miniflare";
 import {runtimeModules} from "./personal-test-runtime.mjs";
 import {bodyKey} from "./material-life.mjs";
 import {checkedSnapshot} from "./analysis.mjs";
-import {versions,fingerprint} from "./contracts.mjs";
+import {versions,fingerprint,permitted,practiceGrants} from "./contracts.mjs";
+import {recentStarts} from "./personal-generation.mjs";
 import {profileKey} from "./empirical-d.mjs";
 import {buildEmpirical} from "./empirical-runtime.mjs";
 const [guestRoot,privateRoot,shell]=process.argv.slice(2,5).map(x=>resolve(x));
@@ -63,7 +64,7 @@ if(packet){
   const meta={id:item,family:item,topic:features.topic,secondary:[],revision:1,legal:subject==="law",day:subject==="law"?"2026-04-01":null,
     origin:category==="N"?{kind:origin}:{kind:origin,status:"official-written",sitting:source.originSitting,position:s.section+s.number,item,
       ...(origin==="modified"?{sourceVersion:sha("test"),recipeVersion:"TEST"}:{})},demand:{skills:[features.skill],level:"standard",stages:1}};
-  const c={...features,targetNumber:s.number,subject,id:item,family:item,digest:save({row,meta}),origin,...source,legalAsOf:meta.day};
+  const c={...features,...(category==="N"?{}:{ancestor:"synthetic-"+item}),targetNumber:s.number,subject,id:item,family:item,digest:save({row,meta}),origin,...source,legalAsOf:meta.day};
   candidates.push(c);
   const observed=i===0?{...features,category:"U",confirmed:false,allowed:["R0","R1","R2a","R2b","R2c","N"],holdReason:"test"}:
     {...features,...source,confirmed:true};
@@ -80,6 +81,18 @@ if(packet){
  const manifest=save({...fields,profiles,candidates});
  fake[subject]={manifest,until,admission:save({...fields,proofs,manifest,scope:"owner-only",independent:true,until,
     profileEvidence:sha("fixture"),assemblyEvidence:sha("assembly")})};
+}
+// These permissions are fabricated for synthetic rows only. A D
+// admission (including a real packet passed to the CLI) is never promoted.
+if(!packet)for(const subject of subjects){
+ const item=fake[subject],proofs=JSON.parse(fixtures.get(item.admission)).proofs;
+ const eligible=proofs.filter(p=>!p.group&&p.section==="B"&&p.points.length===2);
+ item.practice=["E","F"].map((mode,i)=>{
+   const {digest,id,versions,topic,legalAsOf,number}=eligible[i];
+   return {subject,mode,digest,id,versions,topic,legalAsOf,number,revision:1,catalog:pp,
+     manifest:item.manifest,admission:item.admission,scope:"owner-only",approved:true,
+     independent:true,standalone:true,until,usageEvidence:sha("isolated-"+mode+digest)};
+ });
 }
 const checkStore={get:async path=>{
  const bytes=fixtures.get(path.slice("cbt/v1/".length));
@@ -128,6 +141,93 @@ async function local(active){
 const ask=subject=>({mode:"D",subject,variant:"empirical",request:randomUUID()});
 const assertClean=o=>assert(!/ONLY-A-LOCAL-FIXTURE|"(?:correct|counts|bounds|origin|lines|subtype|profileId|realized|digest|admission|empirical)"\s*:/.test(JSON.stringify(o)));
 const data={test:"isolated Miniflare only: "+modeLabel,qaOnly,closed:[],guest:[],positive:[],negative:[]};
+async function verifyPractice(s,api,db,bucket,visitor,prior){
+ const release={catalog:pp,...fake[s]},auth={mode:"owner-personal",ok:true,empirical:{[s]:release}};
+ const subject=s,rules=course(s).rules;
+ const [e,f]=release.practice;
+ const askBank=mode=>({subject,mode,request:randomUUID(),variant:"bank-practice",...(mode==="E"?{topic:e.topic}:{})});
+ const denyGuest=async doc=>api("instant",doc,409,visitor.cookie);
+ assert(!visitor.instant.some(o=>o.bankTopics||o.bankF));
+ const offer=(await api("courses")).instant.find(o=>o.subject===subject);
+ assert.deepEqual(offer.bankTopics,[e.topic]);assert.equal(offer.bankF,true);
+ await denyGuest(askBank("E"));await denyGuest(askBank("F"));
+ await api("instant",{...askBank("F"),topic:e.topic},409);
+ assert.equal((await api("instant",{...askBank("E"),topic:"not in bank"})).reasonCode,"supply_insufficient");
+ assert.equal((await api("instant",askBank("F"))).reasonCode,"insufficient_data");
+ assert.equal(practiceGrants({...release,practice:[e]} ,subject,"F",rules).length,0);
+ for(const mode of ["E","F"]){
+   const usage=mode==="E"?e:f,doc=askBank(mode);
+   const pre=await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000));
+   const p=await api("instant",doc);
+   assert.equal(p.stage,"ready",JSON.stringify(p));assertClean(p);
+   assert.equal(p.mode,mode);assert.equal(p.kind,"bank-practice");assert.equal(p.generated,0);
+   assert.equal(p.count,1);assert.equal(p.graded,2);assert.equal(p.optional,0);
+   assert.deepEqual(await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000)),pre);
+   const plan=JSON.parse((await db.prepare("SELECT frozen FROM plans WHERE id=?").bind(p.planId).first()).frozen);
+   const entry=plan.entries[0];
+   assert.equal(entry.id,usage.id);assert.deepEqual(entry.versions,usage.versions);
+   assert.equal(permitted(catalog,plan,auth),true);
+   for(const change of [{practice:[]},{practice:[usage,usage]},...[{approved:false},{scope:"public"},
+      {standalone:false},{independent:false},{mode:"D"},{usageEvidence:null},{until:1},
+      {catalog:sha("different")},{manifest:sha("different")},{admission:sha("different")},
+      {subject:"not this subject"},{legalAsOf:"1999-04-01"},{revision:0},
+      {versions:{...usage.versions,body:sha("modified")}}].map(x=>({practice:[{...usage,...x}]}))]){
+      const revoked={...auth,empirical:{[s]:{...release,...change}}};
+      assert(!permitted(catalog,plan,revoked));
+   }
+   assert(!permitted(catalog,plan,{...auth,ok:false}));
+   const altered=structuredClone(plan);altered.entries[0].versions.scoring=sha("tampered");
+   assert(!permitted(catalog,altered,auth));
+   const pointer=await (await bucket.get(bodyKey(plan.generated))).json();
+   assert.deepEqual(pointer,{rows:[{bankPacket:usage.digest}]});
+   assert.equal((await api("instant",doc)).planId,p.planId);
+   const start={planId:p.planId,request:randomUUID()};
+   await api("start",start,409,visitor.cookie);
+   await api("start",start,409,owner+"; __Host-cbt_session="+"b".repeat(64));
+   const key="cbt/v1/"+usage.digest;
+   await bucket.put(key,"{}");await api("start",start,409);
+   await bucket.put(key,fixtures.get(usage.digest));
+   const a=await api("start",start);assertClean(a);
+   assert.equal((await api("start",start)).id,a.id);
+   const q=a.view.questions[0];assert.equal(q.number,usage.number);
+   assert.equal(q.parts.length,2);assert(!q.optional);
+   const recent=await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000));
+   assert.equal(recent.length,pre.length+1);
+   assert(recent.some(x=>x.member===usage.id&&x.family===entry.family&&
+     (entry.source===null||(x.originRef===entry.binding.meta.origin.item&&x.ancestor==="synthetic-"+usage.id))));
+   assert.deepEqual(await recentStarts(db,"other-owner",s,Math.floor(Date.now()/1000)),[]);
+   await api("session",{id:a.id},404,visitor.cookie);
+   await api("session",{id:a.id},404,owner+"; __Host-cbt_session="+"a".repeat(64));
+   await api("viewed",{id:a.id,position:1});
+   const answers=Object.fromEntries(q.parts.map(v=>[v.slot,"1"]));
+   const response={id:a.id,answers,selected:null,flags:[q.number],write_version:a.write_version};
+   const saved=await api("save",response);
+   const resumed=await api("session",{id:a.id});assertClean(resumed);
+   assert.deepEqual(resumed.answers,answers);assert.deepEqual(resumed.flags,response.flags);
+   const graded=await api("submit",{...response,write_version:saved.write_version});
+   assert(!graded.empirical);
+   const expected=JSON.parse(fixtures.get(usage.digest)).row.parts;
+   assert.equal(graded.result.maximum,expected.reduce((v,x)=>v+x.points,0));
+   assert.equal(graded.result.score,expected.reduce((v,x)=>v+(x.correct===1?x.points:0),0));
+   assert.deepEqual((await api("session",{id:a.id})).review,graded.review);
+   for(const [i,v] of expected.entries()){
+     assert.deepEqual(graded.review["1."+(i+1)].lines,v.lines);
+   }
+   const row=await db.prepare("SELECT * FROM attempts WHERE id=?").bind(a.id).first();
+   const snapshot=checkedSnapshot(row,s);
+   assert.equal(snapshot.mode,mode);
+   assert(snapshot.parts.every(x=>x.id===usage.id&&x.first===false&&x.topic===usage.topic));
+   const stats=await api("analysis?subject="+s+"&mode="+mode);
+   assert.equal(stats.totals.gradedParts,2);
+   assert.equal((await api("history")).history.find(x=>x.id===a.id).mode,mode);
+   const removed=await api("material-life",{id:a.id,action:"finish",revision:graded.retention.revision});
+   assert.equal(removed.state,"removed");assert(await bucket.head(key));
+   assert.equal(await bucket.head(bodyKey(plan.generated)),null);await api("session",{id:a.id},409);
+   assert.equal((await db.prepare("SELECT snapshot FROM attempts WHERE id=?").bind(a.id).first()).snapshot,row.snapshot);
+   assert.deepEqual((await api("analysis?subject="+s+"&mode="+mode)).totals,stats.totals);
+   (data.practice??=[]).push({subject:s,mode,parts:2,repeat:true,retained:true});
+ }
+}
 async function verify(active){
  const {m,db,bucket,api}=await local(active);
  try{
@@ -210,6 +310,7 @@ async function verify(active){
    assert.equal(retained.snapshot,row.snapshot);assert.deepEqual((await api("analysis?subject="+s)).totals,info.totals);
    assert.equal((await api("history")).history.find(x=>x.id===a.id).available,false);
    assert(await bucket.head("cbt/v1/"+plan.generated.empirical.items[0]));
+   if(!packet)await verifyPractice(s,api,db,bucket,visitor,row);
    const infoD=plan.generated.empirical;
    data.positive.push({s,seed:plan.generated.seed,composition:sha(JSON.stringify(infoD.items)),
      ...(packet?{realized:grade.empirical.scored.counts,unknown:grade.empirical.unknown}:{}),displayed:p.count,scoredParts:Object.keys(answers).length,maximum:100,historyAfterRemoval:true});

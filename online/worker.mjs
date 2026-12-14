@@ -405,7 +405,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const compactSave=personal && path==="/api/save" && row.plan_id &&
     !row.result && now<row.deadline && plan.entries.every(e=>Array.isArray(e.order)&&e.order.length>0);
   const {view,keys} = compactSave ? {view:{questions:plan.entries.map((e,i)=>({
-    number:String(i+1),optional:plan.choices.includes(i),
+    number:plan.generated?.kind==="bank-practice"?e.binding.slot:String(i+1),optional:plan.choices.includes(i),
     parts:e.order.map((_,j)=>({slot:(i+1)+"."+(j+1)})),
   }))}} : prepared ?? await load(plan);
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;

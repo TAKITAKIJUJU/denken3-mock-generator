@@ -144,7 +144,7 @@ export function proofMatches(c,proof,rules){
 
 // `admitted` is supplied by an independent content/rights verifier, not by the
 // candidate archive or client. Evidence must bind to an immutable version.
-export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNodes=10000,previousDigests=null,recentDigests=[]}) {
+export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNodes=10000,previousDigests=null,recentDigests=[],started=[]}) {
   if(!Array.isArray(profiles)||!Array.isArray(candidates)||!(admitted instanceof Map)||
      !Number.isSafeInteger(seed)||seed<0||seed>0xffffffff||
      !Number.isInteger(maxNodes)||maxNodes<1||maxNodes>100000)return reject("invalid_input");
@@ -235,6 +235,15 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
           if(old.originRef)seenOrigin.add(old.originRef);
           if(old.ancestor)seenAncestor.add(old.ancestor);
         }
+      }
+      // Keep actual starts independent of unstarted plan churn. These
+      // owner-local observations affect only candidates in the same slot
+      // and category. Never treat an absent lineage as an identity.
+      for(const old of started){
+        if(old.member)seenId.add(old.member);
+        if(old.family)seenFamily.add(old.family);
+        if(old.originRef)seenOrigin.add(old.originRef);
+        if(old.ancestor)seenAncestor.add(old.ancestor);
       }
       const weight=c=>(seenFamily.has(c.family)||(c.originRef&&seenOrigin.has(c.originRef))||
         (c.ancestor&&seenAncestor.has(c.ancestor))?100:0)+(seenId.has(c.id)?1:0);

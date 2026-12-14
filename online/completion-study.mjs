@@ -9,7 +9,7 @@ const valid = ok => { if (!ok) throw new RangeError(); };
 const token = s => typeof s==="string" && /^[\w-]{16,100}$/.test(s);
 const days90 = 90*86400;
 
-function evidence(row,s,catalog,auth) {
+export function evidence(row,s,catalog,auth) {
   if (!row.plan_id || row.plan_id!==s.planId || !auth?.ok) return false;
   const plan = JSON.parse(row.plan);
   const rules = plan.edition?.rules;
