@@ -5,7 +5,7 @@ import {buildEmpirical,buildPractice} from "./empirical-runtime.mjs";
 export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
 import {analysis,nativeTopic,weakSupply} from "./analysis.mjs";
 import {evidence} from "./completion-study.mjs";
-import {startableC,empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
+import {startableC,empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember,validCIndex,validCPacket} from "./contracts.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
 const subjects=["theory","power","law"];
 const second=()=>Math.floor(Date.now()/1000);
@@ -42,16 +42,7 @@ export async function readCAddendum(catalog,pin,load){
   try{
     valid(catalog.personal?.purpose==="denken3-owner-only-v1");
     const x=await load();
-    valid(x.schema==="c-index-v1"&&x.base===pin&&Array.isArray(x.editions));
-    const seen=new Set(),keys=new Set();
-    for(const e of x.editions){
-      valid(subjects.includes(e.subject)&&typeof e.sitting==="string"&&e.sitting.startsWith(e.subject+":")&&
-        /^[a-z]+:\d{4}:(annual|first|second)$/.test(e.sitting)&&
-        [e.key,e.object,e.approval].every(h=>typeof h==="string"&&/^[a-f0-9]{64}$/.test(h))&&
-        typeof e.label==="string"&&Number.isSafeInteger(e.until)&&Number.isSafeInteger(e.revision)&&
-        e.revision>0&&!seen.has(e.sitting)&&!keys.has(e.key));
-      seen.add(e.sitting);keys.add(e.key);
-    }
+    valid(validCIndex(x,pin));
     return x.editions.filter(e=>e.until>second());
   }catch{return [];}
 }
@@ -60,12 +51,50 @@ function cChoices(catalog,auth,subject){
   const extra=(auth?.cEditions??[]).filter(e=>e.subject===subject&&e.until>second());
   return [...legacy.map(c=>({key:"legacy:"+c.rules.sitting,label:c.label.replace("（固定）","（数値変種）"),legacy:c})),...extra];
 }
+// Only fixed v2 sets participate in same-sitting repetition. Old v1 and
+// legacy recipes remain explicitly selectable, not implicit fallbacks.
+function repeatedC(options){
+  const groups=new Map();
+  for(const choice of options){
+    if(!choice.set_id)continue;
+    const {sitting}=choice;
+    groups.set(sitting, {
+      sitting,label:sitting.replace(/^[^:]+:(\d+):(annual|first|second)$/,
+        (_,year,term)=>year+"年度"+({annual:"通年",first:"上期",second:"下期"})[term]),
+      count:(groups.get(sitting)?.count??0)+1,
+    });
+  }
+  return [...groups.values()];
+}
+
+// Count starts, not previews. Retention may discard an R2 body, never
+// the D1 snapshot metadata. Old v1 attempts have no verified variant data.
+export async function pickFreshC(db,owner,sitting,options){
+  const {results}=await db.prepare(`SELECT DISTINCT json_extract(g.value,'$.variant') variant,
+      json_extract(g.value,'$.shape') shape,json_extract(a.plan,'$.generated.set_id') set_id
+    FROM attempts a,json_each(a.plan,'$.generated.units') g WHERE a.owner=?
+      AND json_extract(a.plan,'$.edition.rules.sitting')=?
+      AND json_extract(a.plan,'$.generated.kind')='fixed-c'`).bind(owner,sitting).all();
+  const variants=new Set(results.map(r=>r.variant)),shapes=new Set(results.map(r=>r.shape));
+  const taken=new Set(results.map(r=>r.set_id));
+  const ranked=options.filter(e=>e.sitting===sitting&&e.set_id&&!taken.has(e.set_id))
+    .map(e=>({e,newVariants:e.units.filter(x=>!variants.has(x.variant)).length,
+      differentForms:e.units.filter(x=>!shapes.has(x.shape)).length}))
+    .filter(item=>item.newVariants>0);
+  // shape is only a text-based numeric masking heuristic, not a
+  // guarantee of a different solve path or an entirely unseen exam.
+  ranked.sort((a,b)=>b.newVariants-a.newVariants||b.differentForms-a.differentForms||
+    (a.e.set_id<b.e.set_id?-1:a.e.set_id>b.e.set_id?1:0));
+  return ranked[0]??null;
+}
 export function offerings(catalog,auth){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
     ...(auth?.empirical?.[subject]&&findCourse(catalog,subject)?{empirical:true}:{}),
     ...bankOffers(catalog,auth,subject),
     C:cChoices(catalog,auth,subject).length>0,
-    cEditions:cChoices(catalog,auth,subject).map(({key,label})=>({key,label})),F:instantTopics(subject).length>0}));
+    cSittings:repeatedC(cChoices(catalog,auth,subject)),
+    cEditions:cChoices(catalog,auth,subject).map(({key,label,set_id,sitting,revision})=>
+      ({key,label,...(set_id?{sitting,revision}:{})})),F:instantTopics(subject).length>0}));
 }
 function result(row){
   const p=JSON.parse(row.frozen);
@@ -79,6 +108,10 @@ export async function readyPlans(db,owner,auth){
     ON l.owner=p.owner AND l.plan_id=p.id WHERE p.owner=? AND l.state IN ('active','pinned')
     AND l.unstarted_until>unixepoch() AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id)
     ${auth?.retireAuthored?"AND json_extract(p.frozen,'$.edition.mode')='C'":""}
+    AND (coalesce(json_extract(p.frozen,'$.generated.fresh'),0)=0 OR NOT EXISTS(
+      SELECT 1 FROM attempts a WHERE a.owner=p.owner
+        AND json_extract(a.plan,'$.edition.rules.sitting')=json_extract(p.frozen,'$.edition.rules.sitting')
+        AND json_extract(a.plan,'$.generated.set_id')=json_extract(p.frozen,'$.generated.set_id')))
     ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
   return results.filter(row=>{
     const plan=JSON.parse(row.frozen);
@@ -169,7 +202,9 @@ async function studyInputs(db,owner,subject,mode){
 
 export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{guest=false}={}){
   const {subject,mode,request}=doc;
-  const selectC=Object.hasOwn(doc,"edition");
+  const selectC=Object.hasOwn(doc,"edition"),freshC=Object.hasOwn(doc,"sitting");
+  valid(!freshC||mode==="C"&&!guest&&!selectC&&typeof doc.sitting==="string"&&
+    /^(theory|power|law):\d{4}:(annual|first|second)$/.test(doc.sitting)&&doc.sitting.startsWith(subject+":"));
   valid(!selectC||mode==="C"&&typeof doc.edition==="string"&&doc.edition.length<=128);
   const empirical=doc.variant==="empirical";
   const practice=doc.variant==="bank-practice",bank=practice||empirical;
@@ -181,7 +216,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   valid(!topicRequest||typeof doc.topic==="string"&&doc.topic.length>0&&doc.topic.length<=128);
   if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
   valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && (topicRequest||["C","D","F"].includes(mode)) &&
-    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest||set?5:bank||selectC?4:3));
+    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest||set?5:bank||selectC||freshC?4:3));
   // Before nonce replay, budget accounting, cleanup, reads and any body writes.
   if(auth.retireAuthored && mode!=="C")
     return fail("supply_retired","新方式の教材は供給準備中です。開始済みの受験は履歴から開けます。");
@@ -190,7 +225,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   if(bank&&(!release||release.catalog!==pin))return unavailable();
   // Preserve the original nonce signature across expansion of the approved pool.
   // The resume-only list is *not* a user-selectable generation parameter.
-  const requestHash=pin=>fingerprint({mode,subject,...(selectC?{edition:doc.edition}:{}),...(bank?{variant:doc.variant,release:empiricalIdentity(pin),...(topicRequest?{topic:doc.topic}:set?{count:doc.count}:{})}:{})});
+  const requestHash=pin=>fingerprint({mode,subject,...(selectC?{edition:doc.edition}:{}),...(freshC?{sitting:doc.sitting}:{}),...(bank?{variant:doc.variant,release:empiricalIdentity(pin),...(topicRequest?{topic:doc.topic}:set?{count:doc.count}:{})}:{})});
   const signature=await requestHash(release);
   const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
       EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
@@ -212,7 +247,9 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const options=mode==="C"?cChoices(catalog,auth,subject):[];
   // Pre-selector callers remain compatible only with the sole legacy recipe.
   // Unknown, stale, omitted multi-run or cross-subject ids never fall back.
-  const choice=selectC?options.find(o=>o.key===doc.edition):options.length===1&&options[0].legacy?options[0]:null;
+  const chosen=freshC?await pickFreshC(db,owner,doc.sitting,options):null;
+  if(freshC&&!chosen)return fail("no_new_c_set","この試験回に未出題の改変セットはありません。既出版の再受験は自分で選べます。別の回には振り替えません。");
+  const choice=freshC?chosen.e:selectC?options.find(o=>o.key===doc.edition):options.length===1&&options[0].legacy?options[0]:null;
   const cUnavailable=()=>fail("sitting_unavailable","指定回の承認済み教材を確認できません。別の回には振り替えません。");
   if(mode==="C"&&!choice)return cUnavailable();
   const fixed=choice&&!choice.legacy?choice:null;
@@ -237,9 +274,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   if(fixed){
     try{
       packet=await load(fixed.object);
-      valid(packet.schema==="c-fixed-v1"&&packet.packageSha===fixed.key&&packet.pin===fixed.approval&&
-        packet.rules.sitting===fixed.sitting&&packet.rules.profile.subject===subject&&packet.label===fixed.label&&
-        packet.revision===fixed.revision&&await fingerprint(packet.rules)===packet.frameSha);
+      valid(await validCPacket(packet,fixed));
     }catch{return cUnavailable();}
   }
   const course=guest ? catalog.courses.find(c=>c.mode==="A" && c.rules.profile.subject===subject &&
@@ -309,9 +344,11 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const {digest}=await putBody(bucket,id,practice?built.empirical.items.map(bankPacket=>({bankPacket})):built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
     keys:entries.map(e=>e.id),choices:built.choices,label:built.label,
-    note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
+    note:built.note+(chosen?" この回で未出題の改変が"+chosen.newVariants+"大問あります（数値変更を含み、全問が初見とは限りません）。":"")+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
     generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic,
-      ...(fixed?{edition:fixed.key,packet:fixed.object,approval:fixed.approval}:{}),
+      ...(fixed?{edition:fixed.key,packet:fixed.object,approval:fixed.approval,
+        ...(fixed.set_id?{set_id:fixed.set_id,revision:fixed.revision,units:fixed.units}:{}),
+        ...(freshC?{fresh:true}:{})}:{}),
       ...(bank?{empirical:built.empirical}:{})},
     ...facts};
   if(practice&&!empiricalPlanPin(auth,plan)){

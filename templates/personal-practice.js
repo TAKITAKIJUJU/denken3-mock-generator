@@ -128,7 +128,10 @@ async function api(route, payload) {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
   };
   const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
-  if (!response.ok) throw Object.assign(new Error("attempt operation rejected"), {status:response.status});
+  if (!response.ok) {
+    const rejection=await response.json().catch(()=>null);
+    throw Object.assign(new Error("attempt operation rejected"), {status:response.status,reasonCode:rejection?.reasonCode});
+  }
   return response.json();
 }
 
@@ -600,8 +603,15 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       }
     }
     renderFrame(state.result ? "result" : "exam");
-  } catch {
+  } catch (e) {
     if (restoreRoute) await home();
+    if(start&&["c_set_started","supply_retired"].includes(e?.reasonCode)){
+      startRequest=null;
+      showMessage(e.reasonCode==="c_set_started"?
+        "この改変セットは既に開始されました。別の改変版を選び直してください。":
+        "この教材は新規受験を終了しました。開始済みの受験は履歴から開けます。");
+      return;
+    }
     showMessage("受験を開始または再開できませんでした。通信状態と教材の利用可否を確認してください。");
     if (study && start && (value?.planId || (typeof value === "number" && courseList[value]?.versioned))) {
       // A lost response must replay the same plan and nonce, never start a second attempt.

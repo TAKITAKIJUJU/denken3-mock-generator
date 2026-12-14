@@ -212,7 +212,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,retireSource=false) {
+export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,retireSource=false,checkFixedPacket) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
@@ -220,14 +220,14 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
-  if(withdrawn(catalog,plan,auth)||!startableC(auth,plan)){
-    // A retry of a committed retired/withdrawn start reads the attempt itself. No
-    // INSERT on this path, even if a plan was pinned before the cutover.
-    const prior=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
+  let fixedReplay=null;
+  if(plan.generated?.kind==="fixed-c"||withdrawn(catalog,plan,auth)){
+    fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();
-    if(!prior || prior.plan!==row.frozen)throw new RangeError("supply retired");
-    return {row:prior};
+    if(fixedReplay?.plan===row.frozen)return {row:fixedReplay};
   }
+  if(withdrawn(catalog,plan,auth)||!startableC(auth,plan))
+    throw new RangeError("supply retired");
   if ((retireSource && plan.edition?.mode === "A") ||
       (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
     // An already-started attempt may be replayed while its members remain permitted.
@@ -235,6 +235,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
       .bind(owner,planId,request).first();
     if (!started) throw new RangeError("assembly contract changed");
   }
+  if(plan.generated?.set_id && checkFixedPacket)await checkFixedPacket(plan);
   // Read once. A missing or damaged object must not consume a plan or its time.
   const prepared = await load(plan);
   if (checkAdmission) await checkAdmission();
@@ -245,11 +246,19 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
     e.sitting===plan.edition.rules.sitting)?.until:null;
   if(fixedC&&(!Number.isSafeInteger(fixedCUntil)||fixedCUntil<=now))
     throw new RangeError("supply retired");
+  const fresh=Boolean(fixedC&&plan.generated.fresh&&plan.generated.set_id);
+  // The automatic path admits only one new start per set. An explicitly
+  // selected replay is not restricted. Use D1's transaction, not an
+  // in-memory lock, so separate tabs and isolates share the same guard.
+  const freshGuard=fresh?` AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.owner=plans.owner
+    AND json_extract(a.plan,'$.generated.kind')='fixed-c'
+    AND json_extract(a.plan,'$.edition.rules.sitting')=?
+    AND json_extract(a.plan,'$.generated.set_id')=?)`:"";
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
-      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
-      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
+      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${freshGuard}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
+      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(fresh?[plan.edition.rules.sitting,plan.generated.set_id]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src
@@ -267,7 +276,13 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
         started,NULL FROM entries e`).bind(id,owner),
     db.prepare("SELECT * FROM attempts WHERE owner=? AND nonce=? AND plan_id=?").bind(owner,request,planId),
   ]);
-  if (!read.results.length) throw new RangeError();
+  if (!read.results.length) {
+    if(fresh&&await db.prepare(`SELECT 1 FROM attempts WHERE owner=?
+      AND json_extract(plan,'$.edition.rules.sitting')=? AND json_extract(plan,'$.generated.set_id')=? LIMIT 1`)
+      .bind(owner,plan.edition.rules.sitting,plan.generated.set_id).first())
+      throw new RangeError("c set already started");
+    throw new RangeError();
+  }
   return {row:read.results[0],prepared};
 }
 

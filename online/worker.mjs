@@ -1,6 +1,6 @@
 import {analysis} from "./analysis.mjs";
 import {describePools} from "./assembly.mjs";
-import {allowedMember,authorizeCatalog,permitted} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,permitted,validCPacket} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -393,9 +393,16 @@ async function api(request, env, path, extension, verifyRelease) {
   const load = async plan => projection(plan,plan.generated && personal ?
     await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
   if (path === "/api/start") {
+    const checkFixedPacket=personal?async plan=>{
+      const e=auth.cEditions?.find(e=>e.key===plan.generated.edition);
+      try{
+        if(e&&await validCPacket(await object(env,e.object),e))return;
+      }catch{/* The unpublished object may have been revoked or damaged. */}
+      throw new RangeError("supply retired");
+    }:undefined;
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
-      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,extension?.retireSource));
+      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,extension?.retireSource,checkFixedPacket));
     } else ({row,prepared} = await start(db,catalog,doc,owner,load));
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
@@ -513,6 +520,8 @@ export function handler(page, csp, extension = null) {
     try {
       return await api(request,env,url.pathname,extension,verifyRelease);
     } catch (e) {
+      if(e instanceof RangeError && e.message==="c set already started")
+        return reply(409,{error:"この改変セットは既に開始されました。別の改変版を選び直してください。",reasonCode:"c_set_started"});
       if(e instanceof RangeError && e.message==="supply retired")
         return reply(409,{error:"この教材は新規受験を終了しました。開始済みの受験は履歴から開けます。",reasonCode:"supply_retired"});
       return e instanceof RangeError ? reply(409,{error:"操作を保存できません。状態を再読み込みしてください。"})
