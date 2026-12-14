@@ -3,9 +3,9 @@
 // catalog hash -> subject -> {manifest, admission, until, resumeOnly?:[{manifest,admission,until}]}
 // Dates are UTC Unix seconds. Retained pairs are static pins for existing plans
 // only; do not include expired, revoked or testing approvals.
-import {composeEmpiricalD,resolveEmpiricalRows,measureProfile} from "./empirical-d.mjs";
+import {composeEmpiricalD,resolveEmpiricalRows,measureProfile,proofMatches,matchesObservedSlot} from "./empirical-d.mjs";
 import {fingerprint,versions,components} from "./contracts.mjs";
-const TRUSTED=Object.freeze({"9236afa693664440844b5e18bc75a7ae6513417558f74e2ea1da9a1abec5f89c":{"law":{"manifest":"c310ed38dedf08b192ba8ceb2284dc719eb5a201e9ff78ed7c9ae1a2909b1318","admission":"ee6b0c11295ba4b36bdf6b4d31edee1a2bccc80655fc1814be6192ef7aa889bf","until":1806505200,"resumeOnly":[{"manifest":"ada1d347c357544f247e64512f1ce2d64ca7976177af38fbdea9749aba475f91","admission":"e8a72ae1add946fd09f1d2d7326b2c7d135024dc1e129c3776e1e356ee84bef0","until":1806505200}]},"power":{"manifest":"375e5e5a4b74a62e16187e8e013697ad2250b0e066d97910fa35cfc6dcfdd546","admission":"4820a60d265b9952e62cbf4709dd02647fcbf8c643e2268c321d178aa3a61999","until":1806505200,"resumeOnly":[{"manifest":"e50327146fd16b9939e7c7d12c1f5eed072a014d8c959f6ce758a221121fb12e","admission":"df0d1982346b2e9e97fad7818fb805b6fcb2996748089b0f138faed3b62765d1","until":1806505200}]},"theory":{"manifest":"ec946401449cc3003a8cb8666d80e15d0799de4abc0911eba9df35a64913e85f","admission":"5e1227e9a74fe29149675fba8316dc1727f3a9aeaf666d38672c6b126f592af7","until":1806505200,"resumeOnly":[{"manifest":"a95f83527ea5bdf39ba06e862377267b90ad4e037b1bb9da070148ccc06779f4","admission":"7f6f0b04939c4d3ad1050624f7c41b15dd6c0d36c540b4c79430a8318fcea5cb","until":1806505200}]}}});
+const TRUSTED=Object.freeze({"9236afa693664440844b5e18bc75a7ae6513417558f74e2ea1da9a1abec5f89c":{"law":{"manifest":"638c36042ecd5640c6764200f9f3c8579532ffd99350a71d4a519511c784e3a7","admission":"2e041d27a02204755453d87ee8878768b53988d87059dd783a80e40bcbe32907","until":1806505200,"resumeOnly":[{"manifest":"c310ed38dedf08b192ba8ceb2284dc719eb5a201e9ff78ed7c9ae1a2909b1318","admission":"ee6b0c11295ba4b36bdf6b4d31edee1a2bccc80655fc1814be6192ef7aa889bf","until":1806505200},{"manifest":"ada1d347c357544f247e64512f1ce2d64ca7976177af38fbdea9749aba475f91","admission":"e8a72ae1add946fd09f1d2d7326b2c7d135024dc1e129c3776e1e356ee84bef0","until":1806505200}]},"power":{"manifest":"375e5e5a4b74a62e16187e8e013697ad2250b0e066d97910fa35cfc6dcfdd546","admission":"4820a60d265b9952e62cbf4709dd02647fcbf8c643e2268c321d178aa3a61999","until":1806505200,"resumeOnly":[{"manifest":"e50327146fd16b9939e7c7d12c1f5eed072a014d8c959f6ce758a221121fb12e","admission":"df0d1982346b2e9e97fad7818fb805b6fcb2996748089b0f138faed3b62765d1","until":1806505200}]},"theory":{"manifest":"852a78f5b45f67818967f5d4db75eb7cade6beba25bd8816bddda26063214098","admission":"486cf6cc9f3d1a873b916edbe4500b4e6ad2439f3e98e7247184db955e96c57a","until":1806505200,"resumeOnly":[{"manifest":"ec946401449cc3003a8cb8666d80e15d0799de4abc0911eba9df35a64913e85f","admission":"5e1227e9a74fe29149675fba8316dc1727f3a9aeaf666d38672c6b126f592af7","until":1806505200},{"manifest":"a95f83527ea5bdf39ba06e862377267b90ad4e037b1bb9da070148ccc06779f4","admission":"7f6f0b04939c4d3ad1050624f7c41b15dd6c0d36c540b4c79430a8318fcea5cb","until":1806505200}]}}});
 const hash=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)&&s!=="0".repeat(64);
 const insist=ok=>{if(!ok)throw new RangeError("empirical HOLD");};
 const text=x=>typeof x==="string"&&x.trim().length>0;
@@ -49,16 +49,26 @@ function reviewed(proof,subject){
 // Official PBT during the CBT coexistence period is the template cohort.
 // Earlier written sittings provide source leads, never equal-probability
 // templates. No non-public CBT question statistics are assumed or learned.
+function publishedPair(p){
+  const base="https://www.shiken.or.jp/chief/upload/"+p.sittingDay.replaceAll("-","")+"_ch_third_";
+  const code={theory:"01",power:"02",law:"04"}[p.subject];
+  const year=Number(p.sittingDay.slice(0,4))-Number(p.sittingDay.slice(5,7)<4);
+  return p.paper===base+"q"+code+".pdf"&&p.answers===base+"a01.pdf"&&
+    (p.subject!=="law"||p.observedLegalAsOf===year+"-04-01");
+}
 export function comparablePapers(profiles,rules) {
   const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
   return Array.isArray(profiles)&&profiles.length>0&&
     profiles.every(p=>measureProfile(p,rules)&&p.sittingDay>="2023-04-01"&&p.sittingDay<=today&&
-      (p.basis===undefined||p.basis==="published-written"))&&
-    new Set(profiles.map(p=>p.sittingDay)).size===profiles.length;
+      (p.basis===undefined||p.basis==="published-written")&&
+      (profiles.length===1||publishedPair(p)))&&
+    new Set(profiles.map(p=>p.sittingDay)).size===profiles.length&&
+    new Set(profiles.map(p=>p.id)).size===profiles.length&&
+    new Set(profiles.map(p=>p.paper)).size===profiles.length;
 }
 // Exact content-addressed packet {row,meta}. A historic classification gap
 // never bypasses approval for the actual question selected at this position.
-export async function buildEmpirical({bucket,release,subject,rules,seed,label}){
+export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null}){
   insist(release&&Number.isSafeInteger(release.until)&&release.until*1000>Date.now());
   const [m,a]=await Promise.all([artifact(bucket,release.manifest),artifact(bucket,release.admission)]);
   const rulesHash=await fingerprint(rules);
@@ -73,7 +83,30 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label}){
     insist(reviewed(proof,subject)&&!admitted.has(proof.digest));
     admitted.set(proof.digest,proof);
   }
-  const selected=composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,seed});
+  // A second profile cannot silently make previously reviewed candidates
+  // portable. Match each approved scope to its exact slot and family evidence.
+  const byId=new Map(m.profiles.map(p=>[p.id,p]));
+  insist(admitted.size===m.candidates.length&&
+    new Set(m.candidates.map(c=>c.digest)).size===admitted.size&&
+    new Set(m.candidates.map(c=>c.id)).size===admitted.size);
+  for(const candidate of m.candidates){
+    const proof=admitted.get(candidate.digest);
+    insist(proofMatches(candidate,proof,rules)&&(!proof.holds||!proof.holds.length)&&
+      hash(candidate.category==="N"?proof.originalEvidence:proof.primaryEvidence));
+    if(m.profiles.length>1||candidate.profileIds!==undefined){
+      insist(candidate.number===candidate.targetNumber&&
+        Array.isArray(candidate.profileIds)&&candidate.profileIds.length&&
+        (candidate.category==="N"||text(candidate.ancestor))&&
+        candidate.profileIds.every(id=>{
+          const p=byId.get(id),s=p?.slots.find(x=>x.number===candidate.targetNumber);
+          return !!s&&matchesObservedSlot(candidate,p,s);
+        }));
+    }
+  }
+  if(m.profiles.length>1){
+    insist(new Set(a.proofs.map(x=>x.versions.body)).size===a.proofs.length);
+  }
+  const selected=composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,seed,previousDigests});
   insist(selected.stage==="ready");
   let remaining=3*1024*1024;
   const rows=await resolveEmpiricalRows(selected,async digest=>{
@@ -98,9 +131,12 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label}){
     maximum:rules.profile.maximum,seconds:rules.profile.minutes*60,
     label:label+" D 筆記試験再現型",
     note:"公開された筆記試験の構成を参考に、承認済み設問を組み合わせます。CBTの問題別統計ではなく、CBT本番と同じ難度・構成を保証しません。"+
-      (a.compositionCount===1?" 現在は1構成のみで、再生成しても同じ構成です。":""),
+      (a.compositionCount===1?" 現在は1構成のみで、再生成しても同じ構成です。":
+       ["fixed-vector","budget"].includes(selected.repeat)?" 直前と同じ構成です。出題条件は変更していません。":
+       " 公開筆記の再現を優先するため、同じ設問や構成が出る場合があります。"),
     empirical:{manifest:release.manifest,admission:release.admission,profile:selected.profileId,
-      first:selected.sampledProfileId,alternative:selected.alternative,unknown:measurement.unknown,
+      first:selected.sampledProfileId,alternative:selected.alternative,skipped:selected.skipped,
+      repeat:selected.repeat,unknown:measurement.unknown,
       items:selected.rows.map(x=>x.digest),limits:measurement.bounds,realized}};
 }
 // Only a finalized attempt may expose these aggregate diagnostics. Neither

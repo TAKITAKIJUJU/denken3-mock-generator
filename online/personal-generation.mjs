@@ -112,8 +112,19 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   if(guest && await guestBudgetFull(db,guestDay(second())))return await replay()??guestQuota();
   await reapExpired(db,bucket,owner);
   const now=second();
-  const quota=await db.prepare("SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?")
-    .bind(owner,now-3600).first();
+  const quotaSql="SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?";
+  // Same owner + subject; at most four recent papers. No grades or
+  // cross-user exposure leave D1; no history preference in B/C/old D/E/F.
+  const quota=empirical ? await db.prepare(`SELECT (${quotaSql}) n,
+      (SELECT json_group_array(json(items)) FROM
+       (SELECT json_extract(frozen,'$.generated.empirical.items') items FROM
+        (SELECT frozen,created,rowid rid FROM plans WHERE owner=? AND course_index=-900 AND created>?
+         ORDER BY created DESC,rowid DESC LIMIT 64)
+       WHERE json_extract(frozen,'$.generated.kind')='empirical'
+       AND json_type(frozen,'$.generated.empirical.items')='array'
+       AND json_extract(frozen,'$.edition.rules.profile.subject')=?
+       ORDER BY created DESC,rid DESC LIMIT 4)) recent`).bind(owner,now-3600,owner,now-14*86400,subject).first() :
+    await db.prepare(quotaSql).bind(owner,now-3600).first();
   if(quota.n>=12)return fail("quota","生成回数の上限です。時間をおいてください。");
   const course=guest ? catalog.courses.find(c=>c.mode==="A" && c.rules.profile.subject===subject &&
     (subject!=="law" || c.rules.profile.legal_reference_day==="2026-04-01")) :
@@ -143,7 +154,9 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   let built;
   try{
     const seed=crypto.getRandomValues(new Uint32Array(1))[0];
-    built=empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject]}):
+    const recent=empirical&&typeof quota.recent==="string"?JSON.parse(quota.recent):[];
+    built=empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject],
+      previousDigests:recent[0]??null,recentDigests:recent}):
       (mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed,
       sourceRows,rules:course.rules,avoid:context.seen});
   }catch(e){
