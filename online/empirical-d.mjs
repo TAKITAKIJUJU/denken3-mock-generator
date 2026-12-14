@@ -13,14 +13,16 @@ const official=url=>/^https:\/\/(?:www|www01)\.shiken\.or\.jp\//.test(url||"");
 const supported=s=>["theory","power","law"].includes(s);
 const studied=s=>["calculation","knowledge","mixed"].includes(s);
 const reject=(reason)=>({stage:"insufficient",reason});
+const day=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&
+  Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
 
 export function measureProfile(p,rules) {
   const subject=rules?.profile?.subject;
   if(!supported(subject)||p?.subject!==subject||!source(p.id)||p.state!=="verified"||
     !sha.test(p.evidence||"")||!official(p.paper)||!official(p.answers)||
-    !source(p.comparison)||p.seconds!==rules.profile.minutes*60||
+    !day(p.sittingDay)||!source(p.comparison)||p.seconds!==rules.profile.minutes*60||
     !Array.isArray(p.slots)||p.slots.length!==rules.slots.length)return null;
-  if(subject==="law"&&!/^\d{4}-\d{2}-\d{2}$/.test(p.observedLegalAsOf||""))return null;
+  if(subject==="law"&&(!day(p.observedLegalAsOf)||p.observedLegalAsOf>p.sittingDay))return null;
   const counts={},displayedPoints={},requiredPoints={},choicePoints={},joint={},topics=Object.create(null),demands={};
   const groups=new Set();
   for(const [i,s] of p.slots.entries()){
@@ -29,7 +31,7 @@ export function measureProfile(p,rules) {
       JSON.stringify(s.points)!==JSON.stringify(ref.points)||
       !kinds.includes(s.category)||!studied(s.demand)||!source(s.topic)||!source(s.skill)||!secondary(s)||
       !sha.test(s.evidence||"")||s.confirmed!==true||
-      (s.category!=="N"&&!source(s.originRef))||
+      (s.category!=="N"&&(!source(s.originRef)||!day(s.originDay)||s.originDay>=p.sittingDay))||
       (s.category==="R2"&&!["R2a","R2b","R2c"].includes(s.subtype)))return null;
     const points=s.points.reduce((sum,v)=>sum+v,0);
     add(counts,s.category,1);add(displayedPoints,s.category,points);
@@ -75,25 +77,29 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
   // Uniform over admitted real sittings. A different eligible profile is only
   // a declared alternative, never a silent substitution or manufactured average.
   const ordered=shuffle(validProfiles,r);
+  // An exam that itself reused questions from many years is still one exam.
+  // Never reassemble its complete original ancestry set under a new label.
+  const originalSets=new Set(validProfiles.filter(p=>p.slots.every(s=>s.category==="R0"))
+    .map(p=>JSON.stringify(p.slots.map(s=>s.originRef).sort())));
   const banks=new Map();
   for(const c of candidates){
     const proof=admitted.get(c.digest);
-    if(!sha.test(c.digest||"")||!proof||proof.category!==c.category||
+    if(!sha.test(c.digest||"")||!proof||proof.subject!==c.subject||proof.category!==c.category||
       proof.signature!==profileKey(c)||proof.skill!==c.skill||proof.origin!==c.origin||
-      proof.originSitting!==c.originSitting||proof.originRef!==c.originRef||
+      proof.originSitting!==c.originSitting||proof.originRef!==c.originRef||proof.originDay!==c.originDay||
       proof.legalAsOf!==c.legalAsOf||proof.id!==c.id||proof.family!==c.family||
       proof.origin!==policy[c.category]||proof.primaryVerified!==true||proof.keyVerified!==true||
       proof.ownerRights!==true||proof.displayVerified!==true||
       c.subject!==rules.profile.subject||!source(c.id)||!source(c.family)||
-      (c.category!=="N"&&(!source(c.originRef)||!source(c.originSitting)))||
-      (c.subject==="law"&&(!source(rules.profile.legal_reference_day)||c.legalAsOf!==rules.profile.legal_reference_day)))continue;
+      (c.category!=="N"&&(!source(c.originRef)||!source(c.originSitting)||!day(c.originDay)))||
+      (c.subject==="law"&&(!day(rules.profile.legal_reference_day)||c.legalAsOf!==rules.profile.legal_reference_day)))continue;
     const k=profileKey(c)+"|"+c.skill;
     if(!banks.has(k))banks.set(k,[]);
     banks.get(k).push(c);
   }
   let nodes=0, exhausted=false;
   for(const p of ordered){
-    const requirements=p.slots.map((s,i)=>({i,rows:shuffle(banks.get(profileKey(s)+"|"+s.skill)||[],r)}))
+    const requirements=p.slots.map((s,i)=>({i,rows:shuffle((banks.get(profileKey(s)+"|"+s.skill)||[]).filter(c=>c.category==="N"||c.originDay<p.sittingDay),r)}))
       .sort((a,b)=>a.rows.length-b.rows.length || a.i-b.i);
     if(requirements.some(x=>!x.rows.length))continue;
     const selected=new Array(p.slots.length);
@@ -101,7 +107,9 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
     function visit(i){
       if(++nodes>maxNodes){exhausted=true;return false;}
       if(i===requirements.length){
-        return !selected.every(c=>c.originSitting&&c.originSitting===selected[0].originSitting);
+        return !selected.every(c=>c.originSitting&&c.originSitting===selected[0].originSitting)&&
+          !(selected.every(c=>c.category==="R0") &&
+            originalSets.has(JSON.stringify(selected.map(c=>c.originRef).sort())));
       }
       const {i:slot,rows}=requirements[i];
       for(const c of rows){
@@ -115,8 +123,35 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
       return false;
     }
     if(visit(0))return {stage:"ready",profileId:p.id,sampledProfileId:ordered[0].id,
-      alternative:p!==ordered[0],rows:selected,measurement:measureProfile(p,rules)};
+      alternative:p!==ordered[0],rows:selected.map((c,i)=>({
+        number:p.slots[i].number,id:c.id,family:c.family,digest:c.digest,category:c.category,
+        subtype:c.subtype??null,subject:c.subject,legalAsOf:c.legalAsOf??null,
+        origin:c.origin,originDay:c.originDay??null,originSitting:c.originSitting??null,originRef:c.originRef??null,
+        section:c.section,group:c.group??null,points:[...c.points],demand:c.demand,topic:c.topic,
+        secondary:[...c.secondary],skill:c.skill,
+      })),measurement:measureProfile(p,rules)};
     if(exhausted)return reject("search_budget");
   }
   return reject("verified_supply_insufficient");
+}
+
+
+// Resolve only selected content-addressed references; caller supplies the
+// trusted, owner-scoped store. Never hydrate arbitrary inline candidate text.
+export async function resolveEmpiricalRows(result,load,validate){
+  if(result?.stage!=="ready"||!Array.isArray(result.rows)||!result.rows.length||
+    typeof load!=="function"||typeof validate!=="function")throw new RangeError("invalid empirical selection");
+  const accepted=[];
+  for(const ref of result.rows){
+    if(!sha.test(ref.digest||""))throw new RangeError("invalid item digest");
+    const bytes=await load(ref.digest);
+    if(!(bytes instanceof Uint8Array)||bytes.length<2||bytes.length>4*1024*1024)
+      throw new RangeError("unavailable item");
+    const checked=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+    if(checked!==ref.digest)throw new RangeError("item bytes differ from admission");
+    const row=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+    if(await validate(row,ref)!==true)throw new RangeError("item contract mismatch");
+    accepted.push(row);
+  }
+  return accepted;
 }
