@@ -199,6 +199,23 @@ class EvidenceClaim(TypedDict):
     content_sha256: str
 
 
+class StrictPolicy(TypedDict):
+    """Out-of-band local intake pin. Dates not applicable MUST be explicit null."""
+    schema: Literal["production-strict-policy/1"]
+    admission: Literal["HOLD"]
+    subject: Literal["theory", "power", "law"]
+    packet_sha256: str
+    descriptor_sha256: str
+    draft_sha256: str
+    rules_sha256: str
+    rules_version: str
+    reference_day: str | None
+    checker_sha256: str
+    environment_sha256: str
+    valid_from: int
+    expires_at: int
+
+
 class RoleAttestation(TypedDict):
     schema: Literal["production-role-evidence/1"]
     admission: Literal["HOLD"]
@@ -276,7 +293,7 @@ def schema():
 
     return {"$schema": "https://json-schema.org/draft/2020-12/schema",
             "oneOf": [describe(t) for t in (
-                Draft, Visible, Teaching, Record, EvidenceClaim, RoleAttestation)],
+                Draft, Visible, Teaching, Record, EvidenceClaim, RoleAttestation, StrictPolicy)],
             "$defs": definitions}
 
 

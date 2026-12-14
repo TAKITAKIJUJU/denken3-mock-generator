@@ -833,6 +833,81 @@
             ],
             "type": "object"
         },
+        "StrictPolicy": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "checker_sha256": {
+                    "type": "string"
+                },
+                "descriptor_sha256": {
+                    "type": "string"
+                },
+                "draft_sha256": {
+                    "type": "string"
+                },
+                "environment_sha256": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "integer"
+                },
+                "packet_sha256": {
+                    "type": "string"
+                },
+                "reference_day": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "rules_sha256": {
+                    "type": "string"
+                },
+                "rules_version": {
+                    "type": "string"
+                },
+                "schema": {
+                    "enum": [
+                        "production-strict-policy/1"
+                    ]
+                },
+                "subject": {
+                    "enum": [
+                        "theory",
+                        "power",
+                        "law"
+                    ]
+                },
+                "valid_from": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "subject",
+                "packet_sha256",
+                "descriptor_sha256",
+                "draft_sha256",
+                "rules_sha256",
+                "rules_version",
+                "reference_day",
+                "checker_sha256",
+                "environment_sha256",
+                "valid_from",
+                "expires_at"
+            ],
+            "type": "object"
+        },
         "Teaching": {
             "additionalProperties": false,
             "properties": {
@@ -997,6 +1072,9 @@
         },
         {
             "$ref": "#/$defs/RoleAttestation"
+        },
+        {
+            "$ref": "#/$defs/StrictPolicy"
         }
     ]
 }

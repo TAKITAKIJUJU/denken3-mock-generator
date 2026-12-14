@@ -7,6 +7,7 @@ from typing import Protocol, get_args
 
 from contracts import bank_ir as v1
 from contracts.bank_ir import ContractError, bind, canonical, day, decode, digest, field, need, sha
+from ledger import batch_ledger
 from ledger.batch_ledger import Ledger, Lease, Stale, job_digest
 from . import ir, private_store
 from .ir import (
@@ -18,6 +19,7 @@ from .ir import (
     Role,
     RoleAttestation,
     Status,
+    StrictPolicy,
     Teaching,
     Visible,
     typed,
@@ -96,13 +98,47 @@ def _engines(checks, producer):
     return checked
 
 
-def _spec(bound, draft, key, engines, environment):
+def _spec(bound, draft, key, engines, environment, strict=None):
     modules = (v1.__file__, ir.__file__, private_store.__file__, __file__)
-    return dict(subject=bound["subject"], input_sha256=key,
+    if strict is not None:
+        modules += (batch_ledger.__file__, Path(__file__).with_name("isolated_runner.py"))
+    spec = dict(subject=bound["subject"], input_sha256=key,
                 recipe_sha256=draft["lineage"]["recipe_sha256"],
                 checker_sha256=sha(canonical(engines)),
                 contract_sha256=sha(canonical([sha(Path(f).read_bytes()) for f in modules])),
                 environment_sha256=digest(environment))
+    if strict is not None:
+        spec["strict_policy_sha256"] = sha(canonical(strict))
+    return spec
+
+
+def _check_policy(policy, bound, draft, engines, environment, ledger):
+    """The caller must supply the current *expected* inputs, not learn them from CAS."""
+    typed(policy, StrictPolicy)
+    src = draft["lineage"]["source"]
+    reference = src["reference_day"] if src else bound["reference_day"]
+    need(field(policy["rules_version"]) and policy["subject"] == bound["subject"]
+         and policy["reference_day"] == reference, "policy_scope")
+    for key in ("packet_sha256", "descriptor_sha256", "rules_sha256"):
+        need(digest(policy[key]) == bound[key], "policy_target")
+    need(digest(policy["draft_sha256"]) == sha(canonical(draft)), "policy_draft")
+    need(tuple(e["role"] for e in engines) == ROLES
+         and digest(policy["checker_sha256"]) == sha(canonical(engines))
+         and digest(policy["environment_sha256"]) == digest(environment), "policy_checker")
+    need(0 <= policy["valid_from"] <= ledger.clock() < policy["expires_at"], "policy_expired")
+
+
+def _plain_evidence(raw):
+    # Reject accidental wrapping of a packet or another receipt as raw evidence.
+    try:
+        payload = decode(raw)
+    except ContractError:
+        return
+    if type(payload) is dict:
+        need(not str(payload.get("schema", "")).startswith(("production-", "bank-comparison/"))
+             and set(payload) != {"row", "meta"}
+             and set(payload) != {"bound", "draft", "descriptor", "packet", "rules"},
+             "wrapped_evidence")
 
 
 def seal_claim(store: CAS, *, purpose: EvidencePurpose, content: bytes, subject: str,
@@ -139,7 +175,7 @@ def seal_claim(store: CAS, *, purpose: EvidencePurpose, content: bytes, subject:
 def _verify_ref(store: CAS, key: str, *, allowed_purposes: tuple[str, ...], bound: dict,
                 forbidden: set[str], peer_sha256: str | None = None,
                 reference_day: str | None = None,
-                require_claim: bool = False) -> tuple[bytes, str, str | None]:
+                require_claim: bool = False, strict=False) -> tuple[bytes, str, str | None]:
     need(key not in forbidden, "envelope_aliasing")
     raw = _load(store, key)
     parsed = None
@@ -160,6 +196,9 @@ def _verify_ref(store: CAS, key: str, *, allowed_purposes: tuple[str, ...], boun
             need(parsed["subject"] == bound["subject"], "claim_subject")
             need(digest(parsed["target_sha256"]) == bound["packet_sha256"], "claim_target")
             need(parsed["peer_sha256"] == peer_sha256, "claim_peer")
+            if strict:
+                need(parsed["reference_day"] == reference_day, "strict_claim_day")
+                need(digest(parsed["rules_sha256"]) == bound["rules_sha256"], "strict_claim_rules")
             if parsed["reference_day"] is not None:
                 need(day(parsed["reference_day"]), "claim_day")
                 if reference_day is not None:
@@ -171,12 +210,14 @@ def _verify_ref(store: CAS, key: str, *, allowed_purposes: tuple[str, ...], boun
             content_key = digest(parsed["content_sha256"])
             need(content_key not in forbidden, "envelope_aliasing")
             content = _load(store, content_key)
+            if strict:
+                _plain_evidence(content)
             return content, content_key, parsed["purpose"]
-    need(not require_claim, "untyped_evidence")
+    need(not (require_claim or strict), "untyped_evidence")
     return raw, key, None
 
 
-def _sources(store: CAS, draft: dict, bound: dict, *, require_claims: bool = False):
+def _sources(store: CAS, draft: dict, bound: dict, *, require_claims: bool = False, strict=False):
     """Check references exist, byte offsets align, and purposes/targets do not collide."""
     forbidden = {
         bound["packet_sha256"],
@@ -207,22 +248,26 @@ def _sources(store: CAS, draft: dict, bound: dict, *, require_claims: bool = Fal
             _, content_key, _ = _verify_ref(
                 store, src[field_name], allowed_purposes=(purpose,), bound=bound,
                 forbidden=forbidden, reference_day=src["reference_day"],
-                require_claim=require_claims,
+                require_claim=require_claims, strict=strict,
             )
             record_exclusive(purpose, purpose, src[field_name], content_key)
     if draft["observation_sha256"]:
         _, content_key, _ = _verify_ref(
             store, draft["observation_sha256"], allowed_purposes=("observation",), bound=bound,
-            forbidden=forbidden, reference_day=None, require_claim=require_claims,
+            forbidden=forbidden, reference_day=src_day if strict else None,
+            require_claim=require_claims, strict=strict,
         )
         record_exclusive("observation", "observation", draft["observation_sha256"], content_key)
     for fact in draft["facts"]:
         for span in fact["evidence"]:
-            raw, _, _ = _verify_ref(
+            raw, content_key, _ = _verify_ref(
                 store, span["source_sha256"],
-                allowed_purposes=("fact_source", "source_original"), bound=bound,
-                forbidden=forbidden, reference_day=src_day, require_claim=require_claims,
+                allowed_purposes=("fact_source",) if strict else ("fact_source", "source_original"),
+                bound=bound,
+                forbidden=forbidden, reference_day=src_day, require_claim=require_claims, strict=strict,
             )
+            if strict:
+                record_exclusive("fact_source", "fact_source", span["source_sha256"], content_key)
             need(span["end"] <= len(raw) and
                  raw[span["start"]:span["end"]].decode("utf-8").strip(), "span_bounds")
     for peer in draft["similarities"]:
@@ -230,23 +275,29 @@ def _sources(store: CAS, draft: dict, bound: dict, *, require_claims: bool = Fal
             _, content_key, _ = _verify_ref(
                 store, peer["evidence_sha256"], allowed_purposes=("similarity_review",),
                 bound=bound, forbidden=forbidden, peer_sha256=peer["peer_sha256"],
-                reference_day=None, require_claim=require_claims,
+                reference_day=src_day if strict else None, require_claim=require_claims, strict=strict,
             )
             slot_id = "similarity_review:" + peer["peer_sha256"]
-            record_exclusive(slot_id, "similarity_review", peer["evidence_sha256"], content_key)
+            record_exclusive(slot_id, slot_id if strict else "similarity_review",
+                             peer["evidence_sha256"], content_key)
+    return forbidden | set(exclusive_refs) | set(exclusive_contents)
 
 
 def receive(ledger: Ledger, store: CAS, draft_json: bytes, descriptor_json: bytes,
-            packet: bytes, rules_json: bytes, checks: dict[Role, Adapter], environment: str) -> str:
+            packet: bytes, rules_json: bytes, checks: dict[Role, Adapter], environment: str,
+            *, strict: StrictPolicy | None = None) -> str:
     """Return job digest. Invalid shape/lineage or missing source refuses before queueing."""
     draft, descriptor, rules = map(decode, (draft_json, descriptor_json, rules_json))
     bound, _ = _inspect(draft, descriptor, packet, rules)
     engines = _engines(checks, draft["lineage"])
-    _sources(store, draft, bound)
+    if strict is not None:
+        _check_policy(strict, bound, draft, engines, environment, ledger)
+        _save(store, canonical(strict))
+    _sources(store, draft, bound, strict=strict is not None)
     manifest = dict(bound=bound, draft=_save(store, draft_json), descriptor=_save(store, descriptor_json),
                     packet=_save(store, packet), rules=_save(store, rules_json))
     key = _save(store, canonical(manifest))
-    return ledger.enqueue(_spec(bound, draft, key, engines, environment))
+    return ledger.enqueue(_spec(bound, draft, key, engines, environment, strict))
 
 
 def _run(role, adapter, visible, expected):
@@ -277,12 +328,17 @@ class Receipt:
     status: Status
     evidence_sha256: str
 
+    @property
+    def may_approve(self):
+        return False
+
 
 def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter],
-            environment: str) -> Receipt:
+            environment: str, *, strict: StrictPolicy | None = None) -> Receipt:
     """One finite claim. Process interruptions recover by existing lease expiry."""
     ledger.assert_live(lease)
     spec = lease.spec
+    need(("strict_policy_sha256" in spec) == (strict is not None), "review_mode")
     engines, outcomes, blind_sha, manifest = [], [], None, None
     try:
         need(lease.job == job_digest(spec), "lease")
@@ -296,18 +352,28 @@ def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter
         bound, visible = _inspect(draft, descriptor, packet, rules)
         need(manifest["bound"] == bound, "changed_binding")
         engines = _engines(checks, draft["lineage"])
-        need(spec == _spec(bound, draft, spec["input_sha256"], engines, environment), "version")
-        _sources(store, draft, bound)
+        need(spec == _spec(bound, draft, spec["input_sha256"], engines, environment, strict), "version")
+        if strict is not None:
+            _check_policy(strict, bound, draft, engines, environment, ledger)
+            need(_load(store, spec["strict_policy_sha256"]) == canonical(strict), "policy")
+        forbidden = _sources(store, draft, bound, strict=strict is not None)
+        forbidden.update(manifest[k] for k in ("draft", "packet", "descriptor", "rules"))
+        forbidden.update((spec["input_sha256"], spec.get("strict_policy_sha256")))
         blind_sha = sha(visible)
         expected = tuple(part["correct"] for part in decode(packet)["row"]["parts"])
         enabled = draft["lineage"]["route"] in ENABLED
         by_role = {e["role"]: e for e in engines}
         for role in ROLES:
             ledger.assert_live(lease)
+            if strict is not None:
+                _check_policy(strict, bound, draft, engines, environment, ledger)
             result = _run(role, checks.get(role) if enabled else None, visible, expected)
             ledger.assert_live(lease)
             out = None
             if result.output and role in by_role:
+                if strict is not None:
+                    _plain_evidence(result.output)
+                    need(sha(result.output) not in forbidden, "verifier_alias")
                 payload_key = _save(store, result.output)
                 attestation: RoleAttestation = dict(
                     schema="production-role-evidence/1",
@@ -342,15 +408,24 @@ def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter
                           engines=engines, outcomes=outcomes, status=status)
     typed(record, Record)
     evidence = _save(store, canonical(record))
+    if status == "PASS" and strict is not None:
+        # Re-read inputs, claims, attestations and payloads *before* settlement too.
+        verify = _verifier(ledger, store, spec, True, strict, checks, environment, evidence)
+        if not (verify("artifact_sha256", manifest["packet"], spec)
+                and verify("evidence_sha256", evidence, spec)):
+            state = ledger.settle(lease, failure="hold")
+            return Receipt(state, "HOLD", _save(store, canonical(dict(record, status="HOLD"))))
     if status == "PASS":
-        state = ledger.settle(lease, dict(artifact_sha256=manifest["packet"], evidence_sha256=evidence))
+        state = ledger.settle(lease, dict(artifact_sha256=manifest["packet"], evidence_sha256=evidence),
+                              strict_policy=strict)
+        if state == "hold":
+            return Receipt(state, "HOLD", _save(store, canonical(dict(record, status="HOLD"))))
     else:
         state = ledger.settle(lease, failure="invalid" if status == "FAIL" else "hold")
     return Receipt(state, status, evidence)
 
 
-def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = False):
-    """Verify purpose-bound nested CAS before reusing a local review receipt, never an admission."""
+def _verifier(ledger, store, spec, require_claims, strict, checks, environment, receipt_sha256):
     job = job_digest(spec)
 
     def verify(purpose: str, key: str, stored_spec: dict) -> bool:
@@ -373,7 +448,13 @@ def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = Fal
             )
             if manifest["bound"] != bound:
                 return False
-            _sources(store, draft, bound, require_claims=require_claims)
+            if strict is not None:
+                active = _engines(checks, draft["lineage"])
+                _check_policy(strict, bound, draft, active, environment, ledger)
+                if _load(store, spec["strict_policy_sha256"]) != canonical(strict):
+                    return False
+            refs = _sources(store, draft, bound, require_claims=require_claims,
+                            strict=strict is not None)
             forbidden = {
                 spec["input_sha256"],
                 manifest["draft"],
@@ -382,6 +463,11 @@ def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = Fal
                 manifest["rules"],
                 bound["blind_sha256"],
             }
+            if strict is not None:
+                forbidden.update(refs)
+                forbidden.add(spec["strict_policy_sha256"])
+                if purpose == "evidence_sha256" and digest(receipt_sha256) != key:
+                    return False
             if purpose == "artifact_sha256":
                 if key != manifest["packet"] or key != bound["packet_sha256"]:
                     return False
@@ -401,7 +487,7 @@ def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = Fal
                     or tuple(e["role"] for e in checked_engines) != ROLES
                     or tuple(o["role"] for o in data["outcomes"]) != ROLES
                     or spec != _spec(bound, draft, spec["input_sha256"],
-                                     checked_engines, data["environment_sha256"])):
+                                     checked_engines, data["environment_sha256"], strict)):
                 return False
             seen_att = set()
             for engine, outcome in zip(checked_engines, data["outcomes"], strict=True):
@@ -427,9 +513,29 @@ def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = Fal
                         or att["payload_sha256"] in forbidden
                         or att["payload_sha256"] in (key, out_key)):
                     return False
-                _load(store, att["payload_sha256"])
+                payload = _load(store, att["payload_sha256"])
+                if strict is not None:
+                    _plain_evidence(payload)
+            if strict is not None:
+                _check_policy(strict, bound, draft, active, environment, ledger)
             return True
         except Exception:
             return False
 
-    return ledger.cached(job, verify)
+    return verify
+
+
+def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = False,
+           strict: StrictPolicy | None = None, checks=None, environment=None,
+           receipt_sha256=None):
+    """Strict cache requires independent current pins and the original process receipt."""
+    if ("strict_policy_sha256" in spec) != (strict is not None):
+        return None
+    job = job_digest(spec)
+    verify = _verifier(ledger, store, spec, require_claims, strict, checks,
+                       environment, receipt_sha256)
+    if strict is None:
+        return ledger.cached(job, verify)
+    if checks is None or environment is None or receipt_sha256 is None:
+        return None
+    return ledger._cached_bound(job, sha(canonical(strict)), verify)

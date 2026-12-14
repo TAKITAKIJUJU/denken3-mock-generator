@@ -58,6 +58,11 @@ def check_hash(h):
 
 
 def encode(data, expected):
+    # Keep the old envelope and IDs byte-for-byte compatible. Strict jobs carry
+    # one additional commitment in the hashed spec, never a caller-controlled
+    # downgrade flag in the cache.
+    if expected == INPUT and type(data) is dict and "strict_policy_sha256" in data:
+        expected = INPUT | {"strict_policy_sha256"}
     if type(data) is not dict or set(data) != expected:
         raise ValueError("invalid envelope")
     for key, value in data.items():
@@ -202,7 +207,7 @@ class Ledger:
         if not self.is_live(lease):
             raise Stale()
 
-    def settle(self, lease, result=None, *, failure=None):
+    def settle(self, lease, result=None, *, failure=None, strict_policy=None):
         if (result is None) == (failure is None) or failure not in (None, "transient", "invalid", "hold"):
             raise ValueError("supply exactly one result or failure code")
         text = encode(result, OUTPUT) if result is not None else None
@@ -213,6 +218,16 @@ class Ledger:
                               (lease.job, digest(lease.token.encode()), now)).fetchone()
             if not row or job_digest(lease.spec) != lease.job:
                 raise Stale()
+            if result is not None and "strict_policy_sha256" in lease.spec:
+                # The transaction may have waited for a writer across a validity boundary.
+                if type(strict_policy) is not dict:
+                    raise ValueError("strict settlement requires a policy")
+                raw_policy = json.dumps(strict_policy, ensure_ascii=False, sort_keys=True,
+                                        separators=(",", ":"), allow_nan=False).encode()
+                if (digest(raw_policy) != lease.spec["strict_policy_sha256"]
+                        or not strict_policy["valid_from"] <= now < strict_policy["expires_at"]):
+                    text = ref = None
+                    failure = "hold"
             state = {"hold": "hold", "invalid": "rejected", None: "pending_review",
                      "transient": "queued" if row["tries"] < MAX_TRIES else "failed"}[failure]
             con.execute("UPDATE jobs SET state=?,result=?,result_hash=?,token_hash=NULL,expires=NULL "
@@ -222,6 +237,13 @@ class Ledger:
 
     def cached(self, job, verify):
         """verify(purpose, h, spec) or verify(purpose, h) or legacy verify(h) must return True."""
+        return self._cached(job, verify, None)
+
+    def _cached_bound(self, job, policy_hash, verify):
+        """Only for the pipeline's trusted three-argument verifier. Not a signature."""
+        return self._cached(job, verify, check_hash(policy_hash))
+
+    def _cached(self, job, verify, policy_hash):
         params = list(inspect.signature(verify).parameters.values())
         has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
         positional = [p for p in params
@@ -236,6 +258,10 @@ class Ledger:
             if not row:
                 return None
             spec = checked(row["spec"], job, INPUT)
+            if spec.get("strict_policy_sha256") != policy_hash:
+                return None  # old callbacks cannot read or demote strict jobs, or vice versa
+            if policy_hash is not None and (len(positional) != 3 or has_varargs):
+                return None
             result = checked(row["result"], row["result_hash"], OUTPUT)
             ok = True
             for purpose, h in sorted(result.items()):
@@ -280,6 +306,8 @@ def run_batch(ledger, process, *, max_claims=16, workers=2, stop=None, lease_sec
                 break
             count += 1
             try:
+                if "strict_policy_sha256" in lease.spec:
+                    raise ValueError("strict jobs require pipeline.process")
                 result = process(dict(lease.spec))
                 encode(result, OUTPUT)
             except (TimeoutError, InterruptedError):
