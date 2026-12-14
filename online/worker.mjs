@@ -79,7 +79,8 @@ function projection(plan, rows) {
     ...pick(q,["stem","figure"]), number:q.number || String(i+1), optional:plan.choices.includes(i),
     parts:q.parts.map((p,j) => {
       const slot = `${i+1}.${j+1}`;
-      keys[slot] = {...pick(p,["correct","lines","rationales","formula"]), figure:q.solution_figure};
+      keys[slot] = {...pick(p,["correct","lines","rationales","formula"]), figure:q.solution_figure,
+        ...(Object.hasOwn(p,"teaching") ? {teaching:pick(p.teaching,["mathml","basis","referenceDay","afterIdea"])} : {})};
       // The display position (not a stable/private choice ID) is the radio value.
       return {...pick(p,["number","prompt","columns","points"]),
         choices:p.choices.map(c=>pick(c,["text","cells","math"])),slot};
@@ -257,7 +258,7 @@ async function api(request, env, path, extension, verifyRelease) {
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
   let checkAdmission, guard;
-  if (jobs && auth?.ok && auth.mode==="signed") {
+  if (jobs && auth?.ok && (auth.mode==="signed" || (extension?.ownerHold && auth.mode==="owner-hold"))) {
     if (!head || !await boundary.matches(head.receipt.statement,catalog,catalogPin)) auth.ok=false;
     else {
       auth.multi=head.receipt.statement.purpose===boundary.multiPurpose;
@@ -321,7 +322,7 @@ async function api(request, env, path, extension, verifyRelease) {
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
     const response = reply(200,{...packet,courses,
-      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(jobs ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
+      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
@@ -395,6 +396,7 @@ export function handler(page, csp, extension = null) {
   // checks on EACH request; history's missing-material fallback is excluded.
   let verified;
   async function verifyRelease(catalog,pem,head) {
+    if (extension?.ownerHold) return extension.ownerHold(catalog,pem,head);
     if (!head) return authorizeCatalog(catalog,pem);
     const pin=head.receipt.statement.catalog;
     if (verified && verified.digest===head.digest && verified.pin===pin && verified.pem===pem)

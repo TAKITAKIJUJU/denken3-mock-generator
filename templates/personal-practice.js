@@ -1031,6 +1031,44 @@ function answerControls(p, target, enabled) {
   }
 }
 
+// These are separate, already converted display expressions, not HTML fragments
+// from a learner. Import only the static MathML grammar used by the converter.
+// Never feed raw TeX, surrounding text, or malformed XML into an HTML sink.
+function reviewMath(markup, parent, index) {
+  const namespace = "http://www.w3.org/1998/Math/MathML";
+  const tags = new Set(["math","mrow","mi","mn","mo","mfrac","msqrt","msup","msub","msubsup",
+    "mspace","mtext","mover"]);
+  const attrs = new Set(["display","stretchy","mathvariant","fence","separator"]);
+  function check(node, root = false, depth = 0) {
+    if (depth > 64) return false;
+    if (node.nodeType === Node.TEXT_NODE) return true;
+    if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI !== namespace ||
+        !tags.has(node.localName) || (node.localName === "math") !== root) return false;
+    for (const {name, value} of node.attributes) {
+      if (root && name === "xmlns" && value === namespace) continue;
+      if (node.localName === "mspace" && name === "width" && /^[0-9](?:\.[0-9]{1,4})?em$/.test(value)) continue;
+      if (node.localName === "mo" && name === "form" && ["prefix","infix","postfix"].includes(value)) continue;
+      if (!attrs.has(name) || /url|\\/i.test(value)) return false;
+    }
+    return [...node.childNodes].every(child => check(child, false, depth + 1));
+  }
+  let math;
+  if (typeof markup === "string" && markup.length <= 32768 && !/<[!?]/.test(markup)) {
+    const parsed = new DOMParser().parseFromString(markup, "application/xml");
+    const root = parsed.documentElement;
+    if (root && check(root, true)) math = document.importNode(root, true);
+  }
+  if (!math) {
+    element("p", "式を表示できません。単体の解説でご確認ください。", parent).className = "review-formula-error";
+    return;
+  }
+  const box = element("figure", undefined, parent);
+  box.className = "review-formula";
+  box.setAttribute("aria-label", "計算式 " + (index + 1));
+  box.tabIndex = 0;
+  box.append(math);
+}
+
 function renderReview(review, target, points) {
   const details = element("details", undefined, target);
   details.className = "review-details";
@@ -1043,7 +1081,12 @@ function renderReview(review, target, points) {
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
-  for (const line of review.lines) element("p", line, details);
+  const notes = review.teaching;
+  const split = notes?.afterIdea ? 1 : 0;
+  for (const line of review.lines.slice(0, split)) element("p", line, details);
+  if (Array.isArray(notes?.mathml)) notes.mathml.forEach((markup, i) => reviewMath(markup, details, i));
+  else if (notes) element("p", "式のデータを読み込めません。単体の解説でご確認ください。", details).className = "review-formula-error";
+  for (const line of review.lines.slice(split)) element("p", line, details);
   if (!review.lines.length) element("p", "この問題の解説は未整備です。", details);
   safeMarkup(review.formula, details);
   safeMarkup(review.figure, details, "解説図");
@@ -1054,6 +1097,15 @@ function renderReview(review, target, points) {
     review.rationales.forEach((reason, i) => {
       if (reason) element("li", reason, list).value = i + 1;
     });
+  }
+  if (notes?.basis) {
+    const context = element("section", undefined, details);
+    context.className = "review-context";
+    element("h3", "根拠・前提", context);
+    element("p", notes.basis, context).className = "review-law-basis";
+    if (notes.referenceDay) {
+      element("p", "この教材の基準日：" + notes.referenceDay, context).className = "review-reference-day";
+    }
   }
 }
 

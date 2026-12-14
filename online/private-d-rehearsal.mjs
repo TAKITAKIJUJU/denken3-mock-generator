@@ -9,6 +9,7 @@ import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {allowedMember,components,fingerprint,requireDisplay,summary,versions} from "./contracts.mjs";
+import {draftPart} from "./draft-teaching.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {put} from "./synthetic.mjs";
 
@@ -18,7 +19,7 @@ if (flag!=="--local-hold" || !paperPath || !reviewPath || other.length)
   throw new Error("Usage: node online/private-d-rehearsal.mjs --local-hold PAPER.json REVIEW.json");
 
 const python=process.env.DENKEN3_PYTHON || "python3";
-const intake=JSON.parse(execFileSync(python,["-m","denken3.draft_intake",paperPath,reviewPath],
+const intake=JSON.parse(execFileSync(python,["-m","denken3.draft_intake","--teaching",paperPath,reviewPath],
   {cwd:new URL("../",import.meta.url),encoding:"utf8",stdio:["ignore","pipe","pipe"]}));
 assert.equal(intake.release,"HOLD");
 const p=await readFile(paperPath), k=await readFile(reviewPath);
@@ -54,11 +55,7 @@ try {
     const row={number,stem:q.stem,figure:q.figure || "",solution_figure:"",
       parts:q.parts.map((part,j)=>{
         const sub=q.section==="A"?"":"ab"[j], proof=key.units[number+sub];
-        const steps=typeof proof.steps==="string" ? proof.steps.split(/\r?\n/).filter(x=>x.trim()) : proof.steps;
-        assert(Array.isArray(steps) && steps.length && steps.every(x=>typeof x==="string" && x.trim()));
-        return {number:sub?"("+sub+")":"",prompt:part.prompt,columns:[],
-          choices:part.options.map((text,x)=>({id:"c"+(x+1),text,cells:[],math:""})),points:part.points,
-          correct:proof.choice,lines:[...(proof.idea?[proof.idea]:[]),...steps],rationales:proof.rationale,formula:""};
+        return draftPart(part,sub,proof,intake.teaching[number+sub]);
       })};
     requireDisplay(row,"original",{mode:"synthetic",ok:true});
     const object=await put(root,row), meta={id:"local-d-"+i,family:"local-d-"+i,revision:paper.version,
@@ -129,6 +126,7 @@ try {
       const [n,j]=slot.split(".").map(Number), original=rows[n-1].parts[j-1];
       assert.equal(v.correct,original.correct);
       assert.deepEqual(v.rationales,original.rationales);
+      assert.deepEqual(v.teaching,original.teaching);
     }
     checks.push({selectedB:picked,gradedFields:Object.keys(graded.review).length,maximum:graded.result.maximum});
   }
@@ -137,7 +135,9 @@ try {
   assert.equal((await op("history",undefined,200,otherOwner)).history.length,0);
   console.log(JSON.stringify({id:intake.id,version:intake.version,subject:intake.subject,
     paper_sha256:intake.paper_sha256,review_sha256:intake.review_sha256,referenceDay,
-    majors:intake.majors,units:intake.units,routes:checks,mode:"local-unsigned-test-only",
+    majors:intake.majors,units:intake.units,routes:checks,
+    expressions:Object.values(intake.teaching).reduce((n,t)=>n+t.mathml.length,0),
+    basisFields:Object.values(intake.teaching).filter(t=>t.basis).length,mode:"local-unsigned-test-only",
     facts:["display-contract","exact-options","pre-submit-restricted-projection","owner-scoped-save-resume","submit-review-history"],
     specialist:"not_granted",rights:"not_granted",release:"HOLD"}));
 } finally {

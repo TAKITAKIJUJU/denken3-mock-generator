@@ -550,12 +550,16 @@ function studyMistakes(catalog) {
   const days = studySelect(fields,"誤答の期間",[["all","全期間"],["30","30日"],["90","90日"]],"90");
   const kind = studySelect(fields,"対象",[["all","誤答と未回答"],["wrong","誤答"],["unanswered","未回答"]],"all");
   const topic = studySelect(fields,"誤答の主分野",[],"");
-  const populate = () => {
+  const nativeTopics = () => new Map(catalog.topicDrills.filter(p=>p.subject===subject.value)
+    .flatMap(p=>p.topics.map(t=>[t.id,t.label])));
+  const populate = (extra = [], selected = "") => {
+    const topics = nativeTopics();
+    for (const label of extra) if (!topics.has(label)) topics.set(label,label);
     topic.replaceChildren();
-    const topics = new Map(catalog.topicDrills.filter(p=>p.subject===subject.value).flatMap(p=>p.topics.map(t=>[t.id,t.label])));
     for (const [key,name] of [["","すべて"],...topics]) element("option",name,topic).value=key;
+    topic.value = topics.has(selected) ? selected : "";
   };
-  subject.addEventListener("change",populate);
+  subject.addEventListener("change",()=>populate());
   populate();
   const result = element("div",undefined,box);
   let sequence = 0;
@@ -567,7 +571,10 @@ function studyMistakes(catalog) {
     const terms = {subject:subject.value,mode:mode.value,days:days.value,status:kind.value,topic:topic.value};
     try {
       const data = await api("mistakes?" + new URLSearchParams(terms));
-      if (at !== sequence || !box.isConnected) return;
+      if (at !== sequence || !box.isConnected || subject.value !== terms.subject) return;
+      // Discover owner-scoped topics from the unfiltered mistake rows, so D-only
+      // users can filter their history even when no practice pool is registered.
+      if (!terms.topic) populate([...new Set(data.rows.map(r=>r.topic))].sort());
       status.textContent = data.truncated ? [data.attemptTruncated ? "直近 "+data.limit+"受験を対象にしています。" : "", data.partTruncated ? "最新 "+data.limit+"欄まで表示しています。" : ""].filter(Boolean).join(" ") :
         data.rows.length ? "" : "条件に合う誤答・未回答はありません。";
       for (const r of data.rows) {
@@ -583,7 +590,7 @@ function studyMistakes(catalog) {
           renderFrame("review");
         });
         else studyNote(row,"該当問題は配信停止中です。");
-        if (Array.from(topic.options).some(o=>o.value===r.topic))
+        if (nativeTopics().has(r.topic))
           studyLink(row,"この分野を演習","/practice?"+new URLSearchParams({subject:terms.subject,topic:r.topic}));
       }
     } catch {

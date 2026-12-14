@@ -98,6 +98,9 @@ export async function verifyReleaseSignature(catalog,trustPem) {
 }
 
 export async function authorizeCatalog(catalog,trustPem) {
+  // This restricted draft namespace has its own assertion and dedicated
+  // verifier. It can never enter a public, signed or fixture release.
+  if (catalog?.ownerHold !== undefined) return {mode:"owner-hold",ok:false};
   if (!catalog || catalog.schema !== 2)
     return {mode:"legacy",ok:catalog?.schema === 1};
   if (catalog.pools !== undefined && (!Array.isArray(catalog.pools) ||
@@ -216,7 +219,10 @@ export async function versions(q,rules) {
   return {
     body:await fingerprint([number,stem,parts.map(({number,prompt,columns,choices})=>[number,prompt,columns,choices])]),
     figures:await fingerprint([figure,solution_figure]),
-    explanation:await fingerprint(parts.map(({lines,rationales,formula})=>[lines,rationales,formula])),
+    // Keep old editions byte-identical. For new rows, math, basis, applicability
+    // date and reading order are part of the separately versioned explanation.
+    explanation:await fingerprint(parts.map(p=>[p.lines,p.rationales,p.formula,
+      ...(Object.hasOwn(p,"teaching") ? [p.teaching] : [])])),
     scoring:await fingerprint([rules,parts.map(({points,correct})=>[points,correct])]),
   };
 }
@@ -261,6 +267,9 @@ export function allowedMember(m,key,auth) {
   if (!auth?.ok) return false;
   if (auth.mode === "signed") return allowedSigned(m,key);
   if (auth.mode === "synthetic") return allowedSynthetic(m,key);
+  if (auth.mode === "owner-hold") return m?.state==="owner-hold" &&
+    auth.ownerMembers?.get(key)===m && m.binding?.meta?.origin?.kind==="original" &&
+    m.rights==="not_granted" && m.specialist==="not_granted";
   return false;
 }
 const allowed = allowedMember;
@@ -278,6 +287,9 @@ export function permitted(catalog,plan,auth) {
   // Pre-audit plans carried audit records only on the signed path.
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
   if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
+  if (mode==="owner-hold" && (plan.assembly || plan.edition.mode!=="D" ||
+      !resolved.admission || plan.admission!==resolved.admission ||
+      plan.catalog!==resolved.admittedPin)) return false;
   if (!Array.isArray(plan.keys) || !plan.keys.length || plan.keys.length !== plan.entries?.length) return false;
   if (catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k)))) return false;
   const membersOk = plan.keys.every((k,i)=>{
@@ -394,6 +406,20 @@ export function inspectDisplayLabels(options,mode="D") {
 }
 
 export function requireDisplay(q,origin,auth) {
+  // New-format post-submit supplements are version-bound. Do not reinterpret
+  // legacy parts that never included them; validate even a signed new part.
+  for (const part of q.parts) {
+    if (!Object.hasOwn(part,"teaching")) continue;
+    const t=part.teaching;
+    assert(t && typeof t==="object" && !Array.isArray(t) && Object.keys(t).length===4 &&
+      typeof t.afterIdea==="boolean" && (t.basis==="" || (text(t.basis) && t.basis.length<=8000)) &&
+      (t.referenceDay==="" || (text(t.basis) && date(t.referenceDay))) &&
+      Array.isArray(t.mathml) && t.mathml.length<=32 &&
+      t.mathml.every(m=>text(m) && m.length<=32768 &&
+        m.startsWith('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block">') &&
+        m.endsWith("</math>") && !/<[!?]/.test(m)) &&
+      t.mathml.reduce((n,m)=>n+m.length,0)<=98304,"HOLD");
+  }
   // Never reinterpret legacy directly signed archives. New admission and
   // selection follow provenance (also for topic/weakness drills). Signed
   // members have already passed allowedSigned's version-bound specialist

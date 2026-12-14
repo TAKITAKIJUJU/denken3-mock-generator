@@ -190,7 +190,7 @@ SVG = "http://www.w3.org/2000/svg"
 MATH = "http://www.w3.org/1998/Math/MathML"
 TAGS = {
     SVG: {"svg", "g", "path", "circle", "text", "tspan", "polygon", "polyline", "line", "rect"},
-    MATH: {"math", "mrow", "mi", "mn", "mo", "mfrac", "msqrt", "msup", "msub", "msubsup", "mspace", "mtext"},
+    MATH: {"math", "mrow", "mi", "mn", "mo", "mfrac", "msqrt", "msup", "msub", "msubsup", "mspace", "mtext", "mover"},
 }
 ATTRIBUTES = {
     SVG: {"width", "height", "viewBox", "d", "x", "y", "cx", "cy", "r", "points",

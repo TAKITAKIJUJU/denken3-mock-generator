@@ -6,6 +6,7 @@ No network, keys, deployment or writes to the admission database.
 from __future__ import annotations
 
 import argparse
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -74,7 +75,39 @@ def _svg(s):
                   and not re.search(r"url\s*\(",v,re.I), "figure_has_external_or_active_attribute")
     return True
 
-def prepare(paper_path: Path, opened_path: Path):
+def _lesson(proof, paper):
+    """Prepare a closed review, never the timed paper or a permission receipt."""
+    from latex2mathml.converter import convert
+    from .circuits import MATH, validate_markup
+
+    formulae = proof.get("math")
+    _need(isinstance(formulae, list) and len(formulae) <= 32, "teaching_math")
+    mathml = []
+    for tex in formulae:
+        _need(_text(tex, 2048), "teaching_tex")
+        markup = convert(tex, display="block")
+        _need(len(markup) <= 32768, "teaching_math_size")
+        root = validate_markup(markup, MATH, "math")
+        rendered = "".join(root.itertext())
+        _need(_text(rendered) and "\\" not in rendered, "teaching_unrendered")
+        mathml.append(markup)
+    _need(sum(len(x) for x in mathml) <= 98304, "teaching_total_size")
+    basis = proof.get("basis", "")
+    _need(isinstance(basis, str) and (basis == "" or _text(basis)), "teaching_basis")
+    day = ""
+    if paper["subject"] == "law":
+        _need(_text(basis), "teaching_law_basis")
+        day = paper.get("as_of")
+        _need(isinstance(day, str) and date.fromisoformat(day).isoformat() == day, "teaching_law_date")
+    if "idea" in proof:
+        _need(_text(proof["idea"]), "teaching_idea")
+    steps = proof.get("steps")
+    _need(_text(steps) or (isinstance(steps, list) and 0 < len(steps) <= 80
+                           and all(_text(line) for line in steps)), "teaching_steps")
+    return dict(mathml=mathml, basis=basis, referenceDay=day, afterIdea=bool(proof.get("idea")))
+
+
+def prepare(paper_path: Path, opened_path: Path, *, teaching=False):
     paper, body = _read(paper_path)
     opened, key_hash = _read(opened_path)
     _no_keys(paper)
@@ -120,18 +153,26 @@ def prepare(paper_path: Path, opened_path: Path):
                 review_flags[slot]=rendering["warnings"]
             observed.append({"unit":slot,"optionCount":5,"points":points})
     _need(wanted==set(keyed),"review_coverage")
-    return {"schema":"private-fixed-d-readback-v1","id":paper["id"],"version":paper["version"],
+    report = {"schema":"private-fixed-d-readback-v1","id":paper["id"],"version":paper["version"],
             "subject":subject,"paper_sha256":body,"review_sha256":key_hash,
             "shape_sitting":shape["sitting"],"majors":len(questions),"units":len(observed),"figures":figures,
             "unit_structure":observed,"private_display_warnings":review_flags,"formal_specialist":"not_granted","formal_rights":"not_granted",
             "release":"HOLD","scope":"structure and byte binding only"}
 
+    # Default readback stays blind; only the operator opts in to producing
+    # the separate, post-submit representation from the same checked bytes.
+    if teaching:
+        report["teaching"] = {slot: _lesson(keyed[slot], paper) for slot in keyed}
+    return report
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("blind",type=Path)
     p.add_argument("review",type=Path)
+    p.add_argument("--teaching", action="store_true", help="Private post-submit projection; never include in a blind export")
     args=p.parse_args()
-    print(canonical(prepare(args.blind,args.review)).decode())
+    print(canonical(prepare(args.blind,args.review,teaching=args.teaching)).decode())
 
 if __name__=="__main__":
     main()

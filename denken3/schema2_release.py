@@ -110,7 +110,9 @@ def schema2_versions(question: dict, sitting_rules: dict):
             [[p["number"], p["prompt"], p["columns"], p["choices"]] for p in question["parts"]],
         ]),
         "figures": digest([question["figure"], question["solution_figure"]]),
-        "explanation": digest([[p["lines"], p["rationales"], p["formula"]] for p in question["parts"]]),
+        "explanation": digest([[p["lines"], p["rationales"], p["formula"]]
+                               + ([p["teaching"]] if "teaching" in p else [])
+                               for p in question["parts"]]),
         "scoring": digest([sitting_rules, [[p["points"], p["correct"]] for p in question["parts"]]]),
     }
 

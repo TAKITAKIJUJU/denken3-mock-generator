@@ -59,3 +59,30 @@ def test_blind_numeric_disorder_blocks_intake_without_repair(tmp_path):
     def change(p,r): p["questions"][0]["parts"][0]["options"]=["1","2","4","5","3"]
     with pytest.raises(ValueError,match="display_quality_gate"):
         prepare(*_inputs(tmp_path,change=change))
+
+
+def test_teaching_only_on_request_and_ordered_math(tmp_path):
+    def change(p,r):
+        p["as_of"]="2026-04-01"
+        for proof in r.values():
+            proof.update(idea="考え方",steps="操作",basis="前提",math=[r"\frac12",r"\dot m"])
+    pair=_inputs(tmp_path,"law",change)
+    assert "teaching" not in prepare(*pair)
+    report=prepare(*pair,teaching=True)
+    assert report["release"]=="HOLD"
+    assert len(report["teaching"]) == 16
+    lesson=report["teaching"]["11b"]
+    assert lesson["basis"]=="前提" and lesson["referenceDay"]=="2026-04-01"
+    assert lesson["afterIdea"] and len(lesson["mathml"])==2
+    assert "<mfrac>" in lesson["mathml"][0] and "<mover>" in lesson["mathml"][1]
+
+
+@pytest.mark.parametrize("bad",[{"math":"no array"}, {"math":[""]}, {"steps":[]}, {"basis":" "}, {"math":[r"\UnknownCommand"]}])
+def test_reject_incomplete_teaching_without_faking_approval(tmp_path,bad):
+    def change(p,r):
+        p["as_of"]="2026-04-01"
+        for proof in r.values():
+            proof.update(idea="着眼",steps="途中",basis="基準",math=[])
+        r["11a"].update(bad)
+    with pytest.raises(ValueError):
+        prepare(*_inputs(tmp_path,"law",change),teaching=True)

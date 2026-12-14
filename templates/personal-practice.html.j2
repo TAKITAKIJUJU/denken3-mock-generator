@@ -143,6 +143,15 @@ dialog[open] { display: flex; flex-direction: column }
 .review-details { border-top: 1px solid #b8c6d3; margin-top: .7rem; padding: .4rem .2rem }
 .review-details summary { min-height: 44px; padding: 8px 2px; cursor: pointer; font-weight: 650 }
 .review-details p { margin: .5rem 0 }
+.review-formula {
+  margin-block: .35rem; padding-block: .28rem; font-size: 1.1rem; overflow-wrap: normal;
+  white-space: nowrap; overscroll-behavior-x: contain; scrollbar-width: thin;
+}
+.review-formula math { math-style: normal; padding-inline: .15em; }
+.review-context { border-left: 3px solid #33697d; background: #ecf5fa; padding: .5rem .8rem; margin-block: .65rem; overflow-wrap: anywhere }
+.review-context h3 { margin: .1rem 0; font-size: 1rem }
+.review-law-basis { white-space: pre-line }
+.review-reference-day { color: var(--muted); font-size: .9rem }
 .review-summary { border-left: 3px solid #8a4c12; padding: .25rem .5rem; background: #fff3dc }
 .review-summary[data-correct="true"] { border-color: #24705f; background: #e6f5ee }
 .reason-list { padding-left: 1.6em; margin: .5rem 0; overflow-wrap: anywhere }
