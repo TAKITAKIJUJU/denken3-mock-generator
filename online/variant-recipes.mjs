@@ -172,6 +172,33 @@ function balanced(rows,choices){
       keys.filter(k=>k===v).length<keys.length*0.4);
   });
 }
+// Empty in the checked-in worker. A private, locally pinned QA build can
+// exercise finite numeric variants without changing catalog or historic IDs.
+// No client parameter, stored plan or course supplies these rows. Enabling a
+// real release requires separate review; this code conveys no permission.
+const PRIVATE_BATCH = Object.freeze({});
+
+function numericBatch(subject,sourceRows,rules,version,slots,avoid){
+  const b=PRIVATE_BATCH[subject];
+  if(!b)return null;
+  const index=b.slot-1,src=sourceRows[index];
+  assert(Number.isSafeInteger(b.slot)&&src&&!slots.includes(b.slot)&&!rules.slots[index].group&&
+    b.base===src.meta.id&&b.sitting===rules.sitting&&b.version===version&&
+    b.day===src.meta.day&&b.sourceVersion===src.meta.origin.sourceVersion&&
+    Array.isArray(b.pool)&&b.pool.length>0&&b.pool.length<=64);
+  const seen=new Set();
+  for(const {id,row} of b.pool){
+    assert(typeof id==="string"&&id.startsWith(b.base+"-b1-")&&/^[1-9][0-9]*$/.test(id.slice(b.base.length+4))&&
+      !seen.has(id)&&String(row.number)===src.row.number&&row.stem.includes("出典：")&&
+      row.parts.length===src.row.parts.length&&row.parts.every((p,i)=>
+        p.number===src.row.parts[i].number&&p.points===src.row.parts[i].points&&
+        Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5&&
+        p.choices.length===5&&p.rationales.length===5&&p.lines.length>0));
+    seen.add(id);
+  }
+  return {index,available:b.pool.filter(v=>!avoid.has(v.id))};
+}
+
 export function generateVariant({subject,mode="C",seed,sourceRows,rules,avoid=new Set()}){
   assert(Object.hasOwn(series,subject)&&mode==="C"&&Number.isInteger(seed)&&seed>=0&&seed<=4294967295);
   const [version,title,slots,count]=series[subject];
@@ -187,6 +214,7 @@ export function generateVariant({subject,mode="C",seed,sourceRows,rules,avoid=ne
       row.number===slot.number&&row.parts.length===slot.points.length&&
       row.parts.every((p,k)=>p.points===slot.points[k]&&Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5)&&row.stem.includes("出典："));
   });
+  const batch=numericBatch(subject,sourceRows,rules,version,slots,avoid);
   for(let trial=0;trial<64;trial++){
     const rows=sourceRows.slice();
     let changed=0;
@@ -208,11 +236,26 @@ export function generateVariant({subject,mode="C",seed,sourceRows,rules,avoid=ne
       };
       changed++;
     }
-    if(changed!==slots.length||!balanced(rows,choices))continue;
+    if(changed!==slots.length)continue;
+    let supplement="";
+    if(batch?.available.length){
+      const {index,available}=batch;
+      const {meta,row}=sourceRows[index];
+      let found=false;
+      for(const candidate of rng.shuffled(available)){
+        rows[index]={meta:{...meta,id:candidate.id,revision:meta.revision+2,
+          origin:{...meta.origin,recipeVersion:version+":batch-v1"}},
+          row:{...candidate.row,number:row.number}};
+        if(balanced(rows,choices)){found=true;break;}
+      }
+      if(!found)continue;
+      changed++;
+      supplement="、事前に作成した数値変種を1大問使用";
+    }else if(!balanced(rows,choices))continue;
     return {subject,mode,seed,kind:"hybrid",rows,choices,generated:changed,maximum:100,
       seconds:rules.profile.minutes*60,listed:rows.reduce((n,x)=>n+x.row.parts.length,0),
       label:title+" 改変（数値再生成）",
-      note:`公表筆記の改変版。全${count}大問のうち${changed}大問の数値・選択肢・解説を再計算し、残り${count-changed}大問は固定です。`+
+      note:`公表筆記の改変版。全${count}大問のうち${slots.length}大問の数値・選択肢・解説を再計算し${supplement}、残り${count-changed}大問は固定です。`+
         (subject==="law"?"法令基準日 2025-04-01（出題当時）。":"")};
   }
   throw new RangeError("C: exhausted");
