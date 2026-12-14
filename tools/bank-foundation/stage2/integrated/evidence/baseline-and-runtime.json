@@ -1,0 +1,99 @@
+{
+  "origin": "Cloudflare read-only GET at phase start; no attempt to obtain any profile answers via public API.",
+  "githubHead": "12154e4c94b585a91c65e41bd68cc1d20978bf3e",
+  "identicalAtStart": true,
+  "before": "66b43b5d-33f6-408b-bd8d-d86d35653552",
+  "active": "e4cc07d5-c42f-4c47-b750-07387f32e77e",
+  "activeDeployment": "a0408996-a781-4d36-9fb9-5ca280de3415",
+  "bindingsUnchanged": true,
+  "runtimeUnchanged": true,
+  "pinnedBankUnchanged": true,
+  "bank": {
+    "counts": {
+      "theory": {
+        "major": 45,
+        "families": 45,
+        "profiles": 2,
+        "compositions": 48,
+        "expires": "2027-03-31T15:00:00.000Z",
+        "privateProof": true
+      },
+      "power": {
+        "major": 43,
+        "families": 43,
+        "profiles": 2,
+        "compositions": 48,
+        "expires": "2027-03-31T15:00:00.000Z",
+        "privateProof": true
+      },
+      "law": {
+        "major": 31,
+        "families": 26,
+        "profiles": 2,
+        "compositions": 19,
+        "expires": "2027-03-31T15:00:00.000Z",
+        "privateProof": true
+      }
+    },
+    "managedEnabled": false,
+    "customDomains": 0
+  },
+  "cost": {
+    "separateProviderStarted": false,
+    "additionalContract": false
+  },
+  "d1": false,
+  "guestBeforeAfter": {
+    "/mock": {
+      "http": 200,
+      "csp": true,
+      "scripts": [
+        "338064b02477b3ee8a2fe5c9ed3bbbfedb1ece1fba542e9ca1e8346883903f01"
+      ],
+      "bytes": 122474
+    },
+    "/api/courses": {
+      "http": 200,
+      "courses": 0,
+      "guestEmpirical": 0
+    },
+    "/api/authoring/jobs": {
+      "http": 404
+    }
+  },
+  "cloudBrowser": {
+    "page": "https://cbt.tshr-admin.com/mock",
+    "visible": "three guest-mode B cards and no owner D listing",
+    "realGradingNotExercised": true
+  },
+  "relatedRegression": {
+    "tests": 10,
+    "passed": 10
+  },
+  "httpReplay": {
+    "theory": {
+      "subject": "theory",
+      "cases": 4,
+      "profiles": 2,
+      "attempts": 8,
+      "allRequired": true,
+      "egress": 0
+    },
+    "power": {
+      "subject": "power",
+      "cases": 2,
+      "profiles": 2,
+      "attempts": 2,
+      "allRequired": true,
+      "egress": 0
+    },
+    "law": {
+      "subject": "law",
+      "cases": 2,
+      "profiles": 2,
+      "attempts": 4,
+      "allRequired": true,
+      "egress": 0
+    }
+  }
+}

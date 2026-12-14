@@ -1,0 +1,14 @@
+{
+  "upstream": "https://pypi.org/project/importlib/1.0.4/",
+  "sourceSha256": "b6ee7066fea66e35f8d0acee24d98006de1a0a8a94a8ce6efe73a9a23c8d9826",
+  "wheelSha256": "54129e14acd52bd1b6cd61585f9ef3ffe58e1df574bba949bf9723353b5253ef",
+  "metadataOnly": true,
+  "wheelMembers": [
+    "importlib-1.0.4.dist-info/licenses/LICENSE",
+    "importlib-1.0.4.dist-info/METADATA",
+    "importlib-1.0.4.dist-info/WHEEL",
+    "importlib-1.0.4.dist-info/top_level.txt",
+    "importlib-1.0.4.dist-info/RECORD"
+  ],
+  "sourceChanges": 0
+}

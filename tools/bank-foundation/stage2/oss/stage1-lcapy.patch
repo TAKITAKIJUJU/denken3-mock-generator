@@ -1,0 +1,12 @@
+--- a/tools/bank-foundation/adapters/adapters.py
++++ b/tools/bank-foundation/adapters/adapters.py
+@@ -86,5 +86,7 @@
+     from functools import reduce
+     from operator import add
+     z=reduce(add,(R(r) for r in resistances)).Z
+-    if float(z)!=sum(resistances):raise Hold("series-disagreement")
+-    return Evidence("lcapy",v,float(z))
++    # Lcapy wraps a SymPy quantity. Check units and exact scalar before conversion.
++    from sympy.physics.units import ohm
++    if z.units != ohm or z.sympy != sum(resistances):raise Hold("series-disagreement")
++    return Evidence("lcapy",v,float(z.sympy))

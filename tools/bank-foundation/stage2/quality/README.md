@@ -2,11 +2,11 @@
 
 リポジトリで `cd tools/bank-foundation`。既存 contracts.bank_ir と contracts.fault_suite を利用。追加依存なし。Python 3.12、SQLite 3.37以降。オンライン・本番仕様・教材の承認／署名を変更しない。
 
-    python -B -m unittest -v quality.test_quality
-    python -B -m quality.mutations
+    python -B -m unittest -v stage2.quality.test_quality
+    python -B -m stage2.quality.mutations
     demo=$(mktemp -d)
-    python -B -m quality.difficulty "$demo/private.sqlite" --append quality/synthetic.jsonl
-    python -B -m quality.difficulty "$demo/private.sqlite"
+    python -B -m stage2.quality.difficulty "$demo/private.sqlite" --append stage2/quality/synthetic.jsonl
+    python -B -m stage2.quality.difficulty "$demo/private.sqlite"
 
 ## F07
 

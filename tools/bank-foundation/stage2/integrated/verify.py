@@ -18,7 +18,7 @@ MAX_DEADLINE=120
 PROFILES={
     "production":("python","stage2.production.test_production"),
     "quality":("discover","stage2/quality"),
-    "oss":("discover","stage2/oss"),
+    "oss":("python-file","stage2/oss/test-guards.py"),
     "bench":("node-tests","stage2/bench"),
 }
 def environment(scratch):
@@ -36,6 +36,8 @@ def command(prof,root,node=None):
     if kind=="python":
         return [sys.executable,"-B","-m","unittest","-v",target] if (root/Path(*target.split(".")).with_suffix(".py")).is_file() else None
     path=root/target
+    if kind=="python-file":
+        return [sys.executable,"-B",str(path)] if path.is_file() else None
     if kind=="discover":
         return [sys.executable,"-B","-m","unittest","discover","-s",str(path),"-t",str(root),"-p","test_*.py","-v"] if list(path.glob('test_*.py')) else None
     actual=node or shutil.which("node")

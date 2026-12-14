@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "python": "3.12.16",
+  "os": "Linux x86_64 / glibc 2.41",
+  "wheelCount": 44,
+  "upstreamWheelCount": 43,
+  "upstreamWheelTotalBytes": 134346118,
+  "upstream": {
+    "path": "wheels.json",
+    "sha256": "45e9455fd6158a0ec6889afb1877eef481d85f0f3167cfbb6ec3ca8eb5303c18"
+  },
+  "locallyBuilt": [
+    {
+      "name": "importlib",
+      "version": "1.0.4",
+      "wheel": "importlib-1.0.4-py3-none-any.whl",
+      "source": "https://files.pythonhosted.org/packages/31/77/3781f65cafe55480b56914def99022a5d2965a4bb269655c89ef2f1de3cd/importlib-1.0.4.zip",
+      "sourceSha256": "b6ee7066fea66e35f8d0acee24d98006de1a0a8a94a8ce6efe73a9a23c8d9826",
+      "sha256": "54129e14acd52bd1b6cd61585f9ef3ffe58e1df574bba949bf9723353b5253ef",
+      "wheelBytes": 5921,
+      "license": "Python Software Foundation License",
+      "packagedPythonModules": 0
+    }
+  ]
+}

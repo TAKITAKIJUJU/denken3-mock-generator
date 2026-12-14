@@ -1,0 +1,32 @@
+{
+  "numpy": {
+    "status": "mechanical-only",
+    "version": "2.3.5",
+    "mayApprove": false
+  },
+  "scipy": {
+    "status": "mechanical-only",
+    "version": "1.17.0",
+    "mayApprove": false
+  },
+  "networkx": {
+    "status": "mechanical-only",
+    "version": "3.4.2",
+    "mayApprove": false
+  },
+  "rapidfuzz": {
+    "status": "mechanical-only",
+    "version": "3.14.3",
+    "mayApprove": false
+  },
+  "ortools": {
+    "status": "mechanical-only",
+    "version": "9.14.6206",
+    "mayApprove": false
+  },
+  "lcapy": {
+    "status": "mechanical-only",
+    "version": "1.26",
+    "mayApprove": false
+  }
+}

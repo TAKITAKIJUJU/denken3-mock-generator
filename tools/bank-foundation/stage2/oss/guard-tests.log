@@ -1,0 +1,10 @@
+test_bad_digest_refused_offline (__main__.Guards.test_bad_digest_refused_offline) ... ok
+test_foreign_origin_refused (__main__.Guards.test_foreign_origin_refused) ... ok
+test_no_approval_and_no_read_on_failure (__main__.Guards.test_no_approval_and_no_read_on_failure) ... ok
+test_shadow_module_rejected (__main__.Guards.test_shadow_module_rejected) ... ok
+test_traversal_from_metadata_rejected (__main__.Guards.test_traversal_from_metadata_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+OK

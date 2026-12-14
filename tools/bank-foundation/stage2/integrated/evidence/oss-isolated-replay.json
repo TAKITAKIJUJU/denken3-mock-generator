@@ -1,0 +1,72 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "versions": {
+    "lcapy": "1.26",
+    "ortools": "9.14.6206",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "networkx": "3.4.2",
+    "rapidfuzz": "3.14.3"
+  },
+  "coexistence": "PASS",
+  "circuits": {
+    "resistive-polarity": {
+      "status": "PASS",
+      "mayApprove": false
+    },
+    "reverse-reference": {
+      "status": "PASS",
+      "mayApprove": false
+    },
+    "RC-step": {
+      "status": "PASS",
+      "mayApprove": false
+    },
+    "RL-step": {
+      "status": "PASS",
+      "mayApprove": false
+    },
+    "RLC-Laplace-and-final-value": {
+      "status": "PASS",
+      "mayApprove": false
+    }
+  },
+  "selection": {
+    "OPTIMAL": {
+      "status": "PASS",
+      "mayReadSolution": true,
+      "provesOptimum": true,
+      "mayApprove": false,
+      "objective": 47,
+      "upperBound": 47.0
+    },
+    "FEASIBLE": {
+      "status": "PASS",
+      "mayReadSolution": true,
+      "provesOptimum": false,
+      "mayApprove": false,
+      "objective": 16,
+      "upperBound": 47.0
+    },
+    "INFEASIBLE": {
+      "status": "FAIL",
+      "mayReadSolution": false,
+      "provesOptimum": false,
+      "mayApprove": false
+    },
+    "UNKNOWN": {
+      "status": "HOLD",
+      "mayReadSolution": false,
+      "provesOptimum": false,
+      "mayApprove": false
+    },
+    "MODEL_INVALID": {
+      "status": "ERROR",
+      "mayReadSolution": false,
+      "provesOptimum": false,
+      "mayApprove": false
+    }
+  },
+  "scope": "synthetic mechanics only; no approval; not independent proof"
+}
