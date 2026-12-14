@@ -12,7 +12,7 @@ def apply(db, path):
 
 def test_backward_compatible_schema_and_backup_restore(tmp_path):
     paths = sorted(MIGRATIONS.glob("*.sql"))
-    assert [p.name[:4] for p in paths] == ["0001","0002","0003","0004","0005","0006"]
+    assert [p.name[:4] for p in paths] == ["0001","0002","0003","0004","0005","0006","0007","0008"]
     with sqlite3.connect(tmp_path / "empty") as empty, sqlite3.connect(tmp_path / "old") as db:
         empty.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA foreign_keys=ON")
@@ -38,6 +38,8 @@ def test_backward_compatible_schema_and_backup_restore(tmp_path):
         assert db.execute("PRAGMA quick_check").fetchall()==[("ok",)]
         assert db.execute("PRAGMA foreign_key_check").fetchall()==[]
         assert db.execute("SELECT count(*) FROM admission_head").fetchone()==(0,)
+        assert db.execute("SELECT count(*) FROM material_life").fetchone()==(0,)
+        assert db.execute("SELECT count(*) FROM instant_members").fetchone()==(0,)
         schema="SELECT type,name,sql FROM sqlite_master ORDER BY type,name"
         assert db.execute(schema).fetchall()==empty.execute(schema).fetchall()
         with sqlite3.connect(tmp_path / "restored") as restored:

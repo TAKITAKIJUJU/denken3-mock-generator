@@ -256,6 +256,7 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
         : !chosen?"unanswered":chosen===String(keys[p.slot].correct)?"correct":"wrong";
       return {slot:p.slot,id:meta.id,revision:meta.revision,family:meta.family,source,
         topic:meta.topic,secondary:meta.secondary,prior:{member,family,source:original},
+        ...(meta.demand?.skills?.length ? {skills:[...new Set(meta.demand.skills)]} : {}),
         first:member||family||original ? false : source && original===null ? null : true,
         choice:chosen?order[j][Number(chosen)-1]:null,
         status,points:p.points,earned:status==="correct"?p.points:0};

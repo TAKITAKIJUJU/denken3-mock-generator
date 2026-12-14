@@ -87,7 +87,7 @@ export async function reinforce(db,catalog,hash,owner,doc,load,auth) {
 
 // Return only links into already-graded, owner-scoped sessions. The normal
 // session endpoint checks eligibility again before it can supply any content.
-export async function mistakes(db,catalog,owner,params,now,auth) {
+export async function mistakes(db,catalog,owner,params,now,auth,life=null) {
   const f = {subject:"theory",mode:"all",topic:"",days:"90",status:"all"};
   const seen = new Set();
   for (const [key,value] of params) {
@@ -101,16 +101,19 @@ export async function mistakes(db,catalog,owner,params,now,auth) {
   const since = f.days==="all" ? 0 : now-(f.days==="90" ? days90 : 30*86400);
   const {results} = await db.prepare(withPlan).bind(owner,f.subject,since,now,limit+1).all();
   const rows=[];
+  const states=life && await life.states(db,owner,results.slice(0,limit).map(r=>JSON.parse(r.plan)));
   let partTruncated=false;
   outer: for (const row of results.slice(0,limit)) {
     const s=checkedSnapshot(row,f.subject);
     if (f.mode!=="all" && s.mode!==f.mode) continue;
-    const available=evidence(row,s,catalog,auth);
+    const generated=life && JSON.parse(row.plan).generated;
+    const archived=Boolean(generated && !life.readable(states.get(row.plan_id)));
+    const available=!archived && evidence(row,s,catalog,auth);
     for (const p of s.parts) {
       if (!["wrong","unanswered"].includes(p.status) ||
           (f.status!=="all" && p.status!==f.status) || (f.topic && p.topic!==f.topic)) continue;
       if (rows.length===limit) { partTruncated=true; break outer; }
-      rows.push({id:available ? row.id : null,available,finished:row.finished,mode:s.mode,
+      rows.push({id:available ? row.id : null,available,...(archived?{archived:true}:{}),finished:row.finished,mode:s.mode,
         topic:p.topic,slot:available ? p.slot : null,position:available ? Number(p.slot.split(".")[0]) : null,
         status:p.status,first:p.first});
     }

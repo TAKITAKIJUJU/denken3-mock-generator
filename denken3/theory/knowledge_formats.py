@@ -5,9 +5,9 @@ from random import Random
 
 from pydantic import TypeAdapter
 
-from ..knowledge.logic import Bindings, Expression, Signature, prove
+from ..knowledge.logic import Bindings, Expression, Signature
 from ..models import Choice, Part
-from .concepts import assess
+from .concepts import assess, checked_truths
 
 AST = TypeAdapter(Expression)
 FORMATS = {
@@ -91,8 +91,8 @@ def make(name, seed, *, revision=3):
             # positive power by Joule's law, independently of voltmeter loading.
             constraints.append(comparison("meter-loss", "gt", "0"))
         bindings = Bindings(numbers={"ideal-a": "0", "ideal-v-current": "0"})
-        truths = {key: prove(signature, constraints, comparison(*predicate), bindings).truth
-                  for key, _, predicate in definitions}
+        truths = checked_truths(signature, constraints, bindings,
+                                ((key, comparison(*predicate)) for key, _, predicate in definitions))
         choices = {key: text for key, text, _ in definitions}
         answers = [key for key, truth in truths.items() if truth == "FALSE"]
         if len(answers) != 1 or "UNKNOWN" in truths.values():

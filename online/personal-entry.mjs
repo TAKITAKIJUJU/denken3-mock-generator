@@ -1,0 +1,93 @@
+// Explicit private entry. Not imported by the public deployment script.
+// An environment pin grants one owner's educational use, not redistribution.
+import {handler} from "./worker.mjs";
+import {browserCode,codeFormat} from "./browser-owner.mjs";
+import * as study from "./completion-study.mjs";
+import * as life from "./material-life.mjs";
+import * as instant from "./personal-generation.mjs";
+import {components} from "./contracts.mjs";
+
+const hash=/^[a-f0-9]{64}$/;
+const cookieName="__Host-cbt_private";
+const headers={"X-Robots-Tag":"noindex, nofollow, noarchive","Cache-Control":"private, no-store",
+  "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
+  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+const denied=()=>new Response("Unavailable",{status:404,headers});
+const login=(bad=false)=>new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>電験三種 CBT · 本人確認</title><style>body{background:#f4f6fc;color:#182840;font:1rem system-ui;margin:1rem}main{max-width:28rem;margin:3rem auto}label,input,button{display:block}input,button{box-sizing:border-box;width:100%;min-height:3rem;font:inherit;margin:.5rem 0 1rem}</style><main><h1>電験三種 CBT</h1><p>個人専用学習サイト</p>${bad?"<p role=alert>アクセスキーを確認してください。</p>":""}<form method="post" action="/private-login"><label for="private">アクセスキー</label><input id="private" name="key" type="password" autocomplete="current-password" required maxlength="64"><button>学習を始める</button></form></main></html>`,
+  {status:bad?401:200,headers:{...headers,"Referrer-Policy":"same-origin","Content-Type":"text/html; charset=utf-8"}});
+
+async function equal(a,b) {
+  if(!hash.test(a||"")||!hash.test(b||""))return false;
+  const enc=s=>new TextEncoder().encode(s);
+  const key=(s,op)=>crypto.subtle.importKey("raw",enc(s),{name:"HMAC",hash:"SHA-256"},false,[op]);
+  const msg=enc("denken3-private-web-v1");
+  const sig=await crypto.subtle.sign("HMAC",await key(a,"sign"),msg);
+  return crypto.subtle.verify("HMAC",await key(b,"verify"),sig,msg);
+}
+
+export async function authorizePersonal(catalog) {
+  const fail={mode:"owner-personal",ok:false};
+  if(catalog?.schema!==2 || catalog.personal?.purpose!=="denken3-owner-only-v1" ||
+     catalog.release!==undefined || catalog.ownerHold!==undefined ||
+     !Array.isArray(catalog.courses) || !Array.isArray(catalog.pools) ||
+     !Array.isArray(catalog.enemies) || !Array.isArray(catalog.retained) || !catalog.members)
+    return fail;
+  const ownerMembers=new Map();
+  for(const [k,m] of Object.entries(catalog.members)){
+    const kind=m?.binding?.meta?.origin?.kind;
+    if(!hash.test(k)||m.state!=="owner-personal"||!["original","source","modified"].includes(kind)||
+       !components.every(c=>hash.test(m.versions?.[c]||""))||
+       (kind==="original"?m.scope!=="private-original":m.scope!=="official-written-educational"))return fail;
+    ownerMembers.set(k,m);
+  }
+  return {mode:"owner-personal",ok:true,ownerMembers,enforceDisplay:true};
+}
+
+export function personalHandler(page,csp){
+  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant});
+  return {async fetch(req,env){
+    try{
+      const u=new URL(req.url);
+      if(!["cbt.tshr-admin.com","denken3-final-isolated.toughstar.workers.dev","denken3-final.test"].includes(u.hostname)||
+        u.host!==env.HOST||u.protocol!=="https:"||env.PERSONAL_OWNER!=="yes"||
+        !hash.test(env.PERSONAL_KEY||"")||!codeFormat.test(env.PERSONAL_HISTORY_KEY||"")||
+        !hash.test(env.CATALOG||"")||!env.DB||!env.BANK||!env.API_LIMIT||!env.START_LIMIT||
+        env.RELEASE_TRUST!==undefined||env.OWNER_HOLD_TRUST!==undefined)return denied();
+      // Temporary staging must stop even if the operator's connection drops;
+      // the production-ready candidate has no 600-second admission clock.
+      if(u.hostname==="denken3-final-isolated.toughstar.workers.dev" &&
+        (!/^\d{13}$/.test(env.PERSONAL_UNTIL||"")||Number(env.PERSONAL_UNTIL)<=Date.now()||
+          Number(env.PERSONAL_UNTIL)>Date.now()+3600000))return denied();
+      const matches=(req.headers.get("Cookie")||"").split(";").map(c=>c.trim()).filter(c=>c.startsWith(cookieName+"="));
+      const signedIn=matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
+      if(u.pathname==="/robots.txt")return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain"}});
+      if(u.pathname==="/private-login"&&req.method==="POST"){
+        if(req.headers.get("origin")!==u.origin||req.headers.get("sec-fetch-site")==="cross-site"||
+           req.headers.get("content-type")!=="application/x-www-form-urlencoded"||!req.body||
+           !(await env.START_LIMIT.limit({key:"private-login"})).success)return denied();
+        const input=req.body.getReader(),buf=new Uint8Array(96);let used=0;
+        for(;;){
+          const {value,done}=await input.read();if(done)break;
+          if(used+value.length>buf.length){await input.cancel();return denied();}
+          buf.set(value,used);used+=value.length;
+        }
+        const params=new URLSearchParams(new TextDecoder("utf-8",{fatal:true}).decode(buf.subarray(0,used)));
+        if([...params].length!==1 || !await equal(env.PERSONAL_KEY,params.get("key")))return login(true);
+        return new Response(null,{status:303,headers:{...headers,Location:"/",
+          "Set-Cookie":cookieName+"="+env.PERSONAL_KEY+"; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict"}});
+      }
+      if(!signedIn)return req.method==="GET"&&!u.pathname.startsWith("/api/")?login():denied();
+      // Preserve the existing browser recovery identity on the production domain.
+      // A newly authenticated browser defaults to the stable owner identity.
+      let forwarded=req;
+      if(!browserCode(req)){
+        const h=new Headers(req.headers);
+        const other=(h.get("Cookie")||"").split(";").filter(c=>!c.trim().startsWith("__Host-cbt_session="));
+        h.set("Cookie",[...other,"__Host-cbt_session="+env.PERSONAL_HISTORY_KEY].join(";"));
+        forwarded=new Request(req,{headers:h});
+      }
+      return app.fetch(forwarded,{HOST:env.HOST,ISOLATED:"yes",DB:env.DB,BANK:env.BANK,
+        API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG});
+    }catch{return denied();}
+  }};
+}

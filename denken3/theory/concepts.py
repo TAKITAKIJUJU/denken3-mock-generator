@@ -5,7 +5,9 @@ from random import Random
 
 from pydantic import TypeAdapter
 
-from ..knowledge.logic import Bindings, Expression, Signature, prove
+from ..knowledge.logic import (
+    Bindings, Expression, ProofUnavailable, Signature, isolated_proof_arena, prove,
+)
 
 AST = TypeAdapter(Expression)
 
@@ -106,12 +108,33 @@ def propositions(name, seed):
     return stem, negative_prompt, assigned, signature, premises, bindings, truth_expressions
 
 
+def checked_truths(signature, premises, bindings, keyed_claims):
+    """Check a closed, authored theory option set. Never equate UNKNOWN with FALSE.
+
+    Keep the default per-query cutoffs. Allow at most one fresh replay in the
+    whole option set, only after a wall-clock timeout (e.g. descheduling).
+    No retry for budget exhaustion, inconsistency or insufficient evidence.
+    A fresh solver is created by prove for every claim, including retries.
+    """
+    findings = {}
+    replayed = False
+    with isolated_proof_arena():
+        for key, claim in keyed_claims:
+            result = prove(signature, premises, claim, bindings)
+            if result.diagnostic == "timeout" and not replayed:
+                replayed = True
+                with isolated_proof_arena():
+                    result = prove(signature, premises, claim, bindings)
+            if (result.truth, result.diagnostic) not in (
+                    ("TRUE", "entailed"), ("FALSE", "refuted")):
+                raise ProofUnavailable(result.diagnostic)
+            findings[key] = result.truth
+    return findings
+
+
 def assess(name, seed):
     stem, negative_prompt, statements, signature, premises, bindings, expressions = propositions(name, seed)
-    findings = {key: prove(signature, premises, expression, bindings).truth
-                for key, expression in zip(statements, expressions, strict=True)}
-    if "UNKNOWN" in findings.values():
-        raise ValueError("at least one proposition is unresolved")
+    findings = checked_truths(signature, premises, bindings, zip(statements, expressions, strict=True))
     expected = "FALSE" if negative_prompt else "TRUE"
     matches = [key for key, truth in findings.items() if truth == expected]
     if len(matches) != 1:

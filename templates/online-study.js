@@ -54,10 +54,20 @@ function renderStudy(data) {
       document.title = title;
     } else anchor.removeAttribute("aria-current");
   }
-  document.querySelector(".site-head .notice").textContent = "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  document.querySelector(".site-head .notice").textContent = data.personal ? "本人専用 · 学習履歴はこのサイトに保存されます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
   if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
   if (path === "/analysis") return studyAnalysis(data);
   if (path === "/" || path === "/history") resumeRows(data.history);
+  if ((path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
+    const box=studyPanel("生成済み・未受験");
+    for(const p of data.ready){
+      const line=element("div",undefined,box);line.className="course-row";
+      const detail=element("div",undefined,line);
+      element("p",p.label,detail);
+      studyNote(detail,courseFacts(p));
+      button(line,"開始する",()=>open({planId:p.planId},true),true);
+    }
+  }
   if (path === "/mock" || path === "/") {
     if (path === "/") {
       const next = studyPanel("次の学習");
@@ -71,7 +81,9 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      studyNote(guide, data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
+      if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
       const absent = [...studyModes].filter(([key]) => !["E","F"].includes(key) &&
         !courseList.some(c => c.mode === key) && !data.variableMocks.some(c => c.mode === key));
       if (absent.length) studyNote(guide, "提供なし：" + absent.map(([code,label]) => code + " " + label).join("、"));
@@ -94,6 +106,7 @@ function renderStudy(data) {
       element("p", "分野別演習の教材は未登録です。", app);
     if (target) studyPool(target, topic);
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
+    if (!data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
     if (data.completionStudy) studyReinforce(data);
     else studyNote(app, "分野を自分で選ぶ演習です。弱点からの自動編成（F）は利用できません。");
   }
@@ -345,6 +358,12 @@ async function studyAnalysis(catalog) {
     const fields = studyPanel("主分野別",holder);
     studyNote(fields,"各欄は主分野に一度だけ計上。副分野は絞り込み専用です。");
     for (const row of topics) studyMetric(fields,topicName(row.topic),row);
+    if(data.skills?.length) {
+      const skills=studyPanel("要求技能別",holder);
+      studyNote(skills,"技能が登録された欄のみ。複数の技能を含む欄はそれぞれに集計します。弱点候補は表示中の条件で2受験・10欄以上から判定します。");
+      for(const row of data.skills)
+        studyMetric(skills,row.topic+(row.state==="weak"?" · 弱点候補":row.state==="insufficient_data"?" · データ不足":""),row);
+    }
     const seen = studyPanel("初見と再受験",holder);
     studyNote(seen,"サイト内での観測のみ。初見かどうか不明な欄は初見に含めません。");
     studyMetric(seen,"初見",exposure.firstSeen);
@@ -482,6 +501,37 @@ function studyJobs(allowRequest) {
   refresh();
 }
 
+function studyInstant(data,mode) {
+  const section=studyPanel(mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試を生成":"F 弱点から新しい問題を作る");
+  if(mode==="F")section.id="fresh-weakness";
+  studyNote(section,mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
+  const choices=data.instant.filter(x=>x[mode]).map(x=>[x.subject,x.label]);
+  const preferred=new URLSearchParams(location.search).get("subject");
+  const subject=studySelect(section,"科目",choices,preferred||choices[0][0]);
+  const status=element("p",undefined,section);status.setAttribute("role","status");
+  let previous=null;
+  button(section,mode==="D"?"模試を生成する":mode==="C"?"改変模試を生成する":"弱点から新規作問",async()=>{
+    if(busy||modal)return;
+    if(previous?.subject!==subject.value)previous={subject:subject.value,request:crypto.randomUUID()};
+    busy=true;status.textContent="出題と採点条件を検算しています。";
+    try {
+      const p=await api("instant",{...previous,mode});
+      previous=null;
+      if(!section.isConnected)return;
+      if(p.stage!=="ready"){status.textContent=p.message||"条件を満たす問題を生成できませんでした。";return;}
+      status.textContent="";
+      createDialog("生成結果","sheet",(inside,dialog)=>{
+        element("p",p.label,inside);
+        element("p",courseFacts(p),inside);
+        studyNote(inside,p.note);
+        studyNote(inside,"開始するまで計時しません。");
+        button(inside,"開始する",()=>{if(dialog.open){dialog.close();open({planId:p.planId},true);}},true);
+      });
+    }catch{status.textContent="生成結果を受け取れません。同じ条件で再試行できます。";}
+    finally{busy=false;}
+  },true);
+}
+
 function studyReinforce(catalog) {
   const box = studyPanel("F 弱点補強");
   box.id = "reinforce";
@@ -589,7 +639,7 @@ function studyMistakes(catalog) {
           rememberPosition();
           renderFrame("review");
         });
-        else studyNote(row,"該当問題は配信停止中です。");
+        else studyNote(row,r.archived?"復習完了・生成教材は削除対象です。":"該当問題は配信停止中です。");
         if (nativeTopics().has(r.topic))
           studyLink(row,"この分野を演習","/practice?"+new URLSearchParams({subject:terms.subject,topic:r.topic}));
       }

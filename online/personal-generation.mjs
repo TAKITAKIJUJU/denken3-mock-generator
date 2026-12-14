@@ -1,0 +1,169 @@
+// Bounded, request-time personal generation; no network inference and no paid APIs.
+import {makeInstant,instantTopics} from "./instant.mjs";
+import {generateVariant} from "./variant-recipes.mjs";
+import {analysis} from "./analysis.mjs";
+import {fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
+import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
+const subjects=["theory","power","law"];
+const second=()=>Math.floor(Date.now()/1000);
+const valid=condition=>{if(!condition)throw new RangeError("generation unavailable");};
+const fail=(reasonCode,message)=>({stage:"insufficient",planId:null,reasonCode,message});
+const names={theory:"理論",power:"電力",law:"法規"};
+const findCourse=(catalog,s,mode="D")=>catalog.courses.find(c=>c.mode===mode&&c.rules?.profile?.subject===s);
+
+export function offerings(catalog){
+  return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
+    C:Boolean(findCourse(catalog,subject,"C")),F:instantTopics(subject).length>0}));
+}
+function result(row){
+  const p=JSON.parse(row.frozen);
+  return {stage:"ready",planId:row.id,mode:p.edition.mode,subject:p.edition.rules.profile.subject,
+    label:p.label,note:p.note,maximum:p.maximum,seconds:p.seconds,count:p.count,listed:p.listed,
+    graded:p.graded,optional:p.choices.length,select:p.choices.length?1:0,
+    generated:p.generated.generated,kind:p.generated.kind,topic:p.generated.topic??null};
+}
+export async function readyPlans(db,owner){
+  const {results}=await db.prepare(`SELECT p.id,p.frozen FROM plans p JOIN material_life l
+    ON l.owner=p.owner AND l.plan_id=p.id WHERE p.owner=? AND l.state IN ('active','pinned')
+    AND l.unstarted_until>unixepoch() AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id)
+    ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
+  return results.map(result);
+}
+function validateRows(output,rules,mode) {
+  valid(output && Array.isArray(output.rows)&&output.rows.length>0&&output.rows.length<=20&&
+    Array.isArray(output.choices)&&typeof output.note==="string" && typeof output.label==="string");
+  if(["C","D"].includes(mode)){
+    valid(output.rows.length===rules.slots.length);
+    output.rows.forEach(({row},i)=>{
+      const t=rules.slots[i];
+      valid(row.number===t.number && row.parts.length===t.points.length &&
+        row.parts.every((p,j)=>p.points===t.points[j]));
+    });
+    const facts=summary({rules,keys:output.rows.map(x=>x.meta.id),choices:output.choices,shuffled:false});
+    valid(output.maximum===facts.maximum&&output.seconds===facts.seconds);
+    return facts;
+  }
+  valid(mode==="F"&&output.rows.length===1&&!output.choices.length&&
+    Number.isSafeInteger(output.seconds)&&output.seconds>=60&&output.seconds<=1200);
+  const {row}=output.rows[0], listed=row.parts.length, maximum=row.parts.reduce((a,p)=>a+p.points,0);
+  valid(listed>=1&&listed<=2&&maximum===output.maximum);
+  return {seconds:output.seconds,maximum,listed,count:1,graded:listed,gradedQuestions:1,optional:0,select:0};
+}
+async function studyInputs(db,owner,subject,mode){
+  const {results}=await db.prepare("SELECT member FROM instant_members WHERE owner=?").bind(owner).all();
+  const seen=new Set(results.map(r=>r.member));
+  // A reviewed generated sitting may itself be below the weakness evidence
+  // threshold. Use confirmed snapshots, not deleted bodies, and do not
+  // silently replace an unavailable weak topic with an unrelated drill.
+  if(mode!=="F")return {seen,topic:null};
+  const report=await analysis(db,owner,new URLSearchParams({subject,days:"90"}),second());
+  if(!report.weaknessComplete)return {failure:fail("incomplete_window","直近90日の確認範囲を超えています。")};
+  const weak=report.weaknesses.filter(w=>w.state==="weak");
+  if(!weak.length)return {failure:fail("insufficient_data","弱点判定には分野ごとに直近90日・2受験・10欄以上の採点が必要です。")};
+  const topics=new Set(instantTopics(subject));
+  const target=weak.find(w=>topics.has(w.topic));
+  if(!target)return {failure:fail("supply_insufficient","確認できた弱点に対応する新規作問ルールは未登録です。")};
+  return {seen,topic:target.topic,basis:target};
+}
+
+export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load){
+  const {subject,mode,request}=doc;
+  valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && ["C","D","F"].includes(mode) &&
+    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===3);
+  const signature=await fingerprint({mode,subject});
+  const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
+      EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
+    ON g.owner=p.owner AND g.plan_id=p.id JOIN material_life l ON l.owner=p.owner AND l.plan_id=p.id
+    WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
+  const replay=async()=>{
+    const row=await find();
+    if(!row)return null;
+    const p=JSON.parse(row.frozen);
+    valid(p.generated?.signature===signature);
+    if(!["active","pinned"].includes(row.state)||(!row.started&&row.unstarted_until<=second()))
+      return fail("expired","生成した教材は期限切れか削除済みです。新しく生成してください。");
+    return result(row);
+  };
+  const prior=await replay();if(prior)return prior;
+  await reapExpired(db,bucket,owner);
+  const now=second();
+  const quota=await db.prepare("SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?")
+    .bind(owner,now-3600).first();
+  if(quota.n>=12)return fail("quota","生成回数の上限です。時間をおいてください。");
+  const course=findCourse(catalog,subject,mode==="C"?"C":"D");
+  if(!course)return fail("supply_insufficient","この科目の作問基準を確認できません。");
+  const context=await studyInputs(db,owner,subject,mode);
+  if(context.failure)return context.failure;
+  const sourceRows=[];
+  if(["C","D"].includes(mode)){
+    // Use one hash-pinned packet of existing rows; check every row against
+    // its authoritative component hashes. A corrupt/missing declared packet
+    // is a data error, never silently replaced with another paper.
+    const template=catalog.personal?.templates?.[mode+":"+subject];
+    const packet=template?await load(template):null;
+    if(template)valid(Array.isArray(packet?.rows)&&packet.rows.length===course.keys.length);
+    for(let i=0;i<course.keys.length;i+=5){
+      const batch=await Promise.all(course.keys.slice(i,i+5).map(async(key,j)=>{
+        const m=catalog.members[key];valid(allowedMember(m,key,auth));
+        const row=packet?packet.rows[i+j]:await load(m.binding.object);
+        const v=await versions(row,course.rules);
+        valid(Object.keys(v).every(k=>v[k]===m.versions[k]));
+        return {row,meta:m.binding.meta};
+      }));
+      sourceRows.push(...batch);
+    }
+  }
+  let built;
+  try{
+    built=(mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed:crypto.getRandomValues(new Uint32Array(1))[0],
+      sourceRows,rules:course.rules,avoid:context.seen});
+  }catch(e){
+    if(!(e instanceof RangeError))throw e;
+    return fail("supply_insufficient","条件に合う未出題の問題を検算できませんでした。");
+  }
+  const facts=validateRows(built,course.rules,mode);
+  const entries=await Promise.all(built.rows.map(async({row,meta},i)=>{
+    valid(meta?.origin?.kind===(mode==="C"?"modified":"original") && row.parts.every(p=>Array.isArray(p.choices) &&
+      p.choices.length===5 && new Set(p.choices.map(c=>c.id)).size===5 &&
+      Number.isSafeInteger(p.correct) && p.correct>=1 && p.correct<=5 &&
+      Number.isSafeInteger(p.points)&&p.points>0));
+    const source=provenance(meta,course.rules,course.rules.slots[i],mode==="C"?"C":"D",auth);
+    requireDisplay(row,meta.origin.kind,auth);
+    const v=await versions(row,course.rules);
+    return {binding:{meta,slot:row.number},versions:v,id:meta.id,family:meta.family,source,
+      order:row.parts.map(p=>p.choices.map(c=>c.id))};
+  }));
+  valid(new Set(entries.map(e=>e.id)).size===entries.length&&new Set(entries.map(e=>e.family)).size===entries.length);
+  const existingIds=new Set(sourceRows.map(x=>x.meta.id));
+  const createdIds=entries.map(e=>e.id).filter(id=>!existingIds.has(id));
+  valid(createdIds.length===built.generated && createdIds.length>0);
+  const id=crypto.randomUUID();
+  const {digest}=await putBody(bucket,id,built.rows.map(x=>x.row));
+  const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
+    keys:entries.map(e=>e.id),choices:built.choices,label:built.label,
+    note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
+    generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic},
+    ...facts};
+  try {
+    const created=second();
+    const [ins]=await db.batch([
+      db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
+        SELECT ?,?,?,-900,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND course_index=-900 AND created>?)<12
+        AND NOT EXISTS(SELECT 1 FROM generation_jobs WHERE owner=? AND dedupe=?)
+        AND NOT EXISTS(SELECT 1 FROM instant_members WHERE owner=? AND member IN (SELECT value FROM json_each(?)))`)
+        .bind(id,owner,request,created,JSON.stringify(plan),owner,created-3600,owner,request,owner,JSON.stringify(createdIds)),
+      db.prepare('INSERT INTO instant_members(owner,member,plan_id) SELECT p.owner,j.value,p.id FROM plans p,json_each(?) j WHERE p.id=? AND p.owner=?')
+        .bind(JSON.stringify(createdIds),id,owner),
+      registerLife(db,owner,plan),
+      db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
+        SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE owner=? AND id=?`)
+        .bind(crypto.randomUUID(),mode==="C"?"variant":"authoring",owner,id),
+    ]);
+    if(!ins.meta.changes)await dropUnused(db,bucket,owner,{id,digest});
+  }catch(e){
+    // An error may mean a committed write whose reply was lost. Never
+    // delete an ambiguously committed body; quiesced reconciliation owns it.
+    throw e;
+  }
+  return await replay()??fail("quota","他の生成が先に確定しました。必要なら再試行してください。");
+}

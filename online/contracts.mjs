@@ -176,7 +176,8 @@ export function provenance(meta,rules,slot,mode,auth) {
   assert(typeof mode==="string" && origin && typeof origin==="object" && !Array.isArray(origin),"origin");
   const joined = auth?.mode === "signed"
     ? auth.ok && auth.multi===true && origin.status === "registry-linked"
-    : origin.status === "synthetic-match";
+    : auth?.mode === "owner-personal"
+      ? auth.ok && origin.status==="official-written" : origin.status === "synthetic-match";
   if (mode === "E") {
     if (origin.kind === "original") {
       assert(Object.keys(origin).length === 1,"original");
@@ -267,6 +268,7 @@ export function allowedMember(m,key,auth) {
   if (!auth?.ok) return false;
   if (auth.mode === "signed") return allowedSigned(m,key);
   if (auth.mode === "synthetic") return allowedSynthetic(m,key);
+  if (auth.mode === "owner-personal") return m?.state==="owner-personal" && auth.ownerMembers?.get(key)===m;
   if (auth.mode === "owner-hold") return m?.state==="owner-hold" &&
     auth.ownerMembers?.get(key)===m && m.binding?.meta?.origin?.kind==="original" &&
     m.rights==="not_granted" && m.specialist==="not_granted";
@@ -290,6 +292,11 @@ export function permitted(catalog,plan,auth) {
   if (mode==="owner-hold" && (plan.assembly || plan.edition.mode!=="D" ||
       !resolved.admission || plan.admission!==resolved.admission ||
       plan.catalog!==resolved.admittedPin)) return false;
+  // Instant plans are created only by the private validated server, then
+  // frozen by D1. This path never authorizes mutable or public catalog content.
+  if (plan.generated) return mode==="owner-personal" && plan.generated.catalog===plan.catalog &&
+      /^[0-9a-f]{64}$/.test(plan.generated.catalog) && /^[0-9a-f]{64}$/.test(plan.generated.digest) &&
+      /^[0-9a-f-]{36}$/.test(plan.generated.id) && ["C","D","F"].includes(plan.edition.mode);
   if (!Array.isArray(plan.keys) || !plan.keys.length || plan.keys.length !== plan.entries?.length) return false;
   if (catalog.enemies.some(pair=>pair.every(k=>plan.keys.includes(k)))) return false;
   const membersOk = plan.keys.every((k,i)=>{

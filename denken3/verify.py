@@ -168,6 +168,11 @@ def verify(item, rules, *, supplied_svg=None):
 
 
 def require_current_result(item, rules, result):
+    if result["status"] == "hold":
+        for issue in result.get("diagnostics", ()):
+            if issue["code"] == "E_THEORY_PROOF_UNAVAILABLE":
+                from .knowledge.logic import ProofUnavailable
+                raise ProofUnavailable(issue["evidence"], "theory HOLD: ")
     current = hashes(item, [result["figure"], result["solution_figure"]], rules)
     if (result["status"] != "audit_pending" or result["revision"] != item.revision
             or result["checker_version"] != CHECKER_VERSION or result["hashes"] != current):

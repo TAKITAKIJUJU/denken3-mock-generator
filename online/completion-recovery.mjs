@@ -24,12 +24,13 @@ async function databaseSeal(db) {
     WHERE tbl_name NOT GLOB 'sqlite_*' AND tbl_name NOT GLOB '_cf_*'
       AND tbl_name <> 'd1_migrations' ORDER BY type,name`);
   const present=structure.filter(r=>r.type==="table");
-  check(present.length===tables.length && present.every(r=>tables.includes(r.name)));
+  const required=[...tables,...["material_life","instant_members"].filter(key=>present.some(r=>r.name===key))];
+  check(present.length===required.length && present.every(r=>required.includes(r.name)));
   const hash=createHash("sha256");
   record(hash,structure);
   const counts={};
   // rowid is intentional: equal-second history uses it as a tiebreaker.
-  for (const name of tables) {
+  for (const name of required) {
     let last=null;
     counts[name]=0;
     do {
@@ -53,7 +54,7 @@ async function inventory(bucket,readBytes) {
   let objects=0,bytes=0;
   // Include retained history, scope sidecars and immutable receipts. Do not
   // enumerate unrelated keys. ETags detect local drift, NOT content equality.
-  for (const prefix of ["cbt/v1/","isolated/admission/","isolated/fixed-d/"]) {
+  for (const prefix of ["cbt/v1/","isolated/admission/","isolated/fixed-d/","generated/v1/"]) {
     let cursor,previous="";
     do {
       const page=await bucket.list({prefix,limit:128,...(cursor ? {cursor} : {})});
@@ -69,6 +70,7 @@ async function inventory(bucket,readBytes) {
           check(raw.length===size);
           const digest=createHash("sha256").update(raw).digest("hex");
           if (prefix==="cbt/v1/") check(key===prefix+digest);
+          if (prefix==="generated/v1/") check(key.endsWith("/"+digest));
           record(contents,[key,size,digest]);
         }
         bytes+=size;

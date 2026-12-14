@@ -310,8 +310,15 @@ function historyRows(parent, rows, title) {
     const status = item.result ? item.result.score + " / " + item.result.maximum + "点" : "中断中・時間は進みます";
     if (study) element("p", studyFormat(item) + (!item.result && item.maximum ? " · " + item.maximum + "点満点" : ""), description).className = "secondary";
     element("p", date + " · " + status, description).className = "course-facts";
-    if (study && item.result) element("p", item.available === false ? "復習不可（配信停止）" : "復習可", description).className = "secondary";
-    if (item.available === false) element("span", item.result ? "旧版の得点記録" : "再開不可", line);
+    const state=item.retention?.state;
+    const statusLabel=state==="removed" ? "復習完了・教材削除済み" : state==="retiring" ? "復習完了・削除処理中" :
+      item.available===false ? "復習不可（配信停止）" : state==="pinned" ? "教材を保持中" : "復習可";
+    if (study && item.result) element("p",statusLabel,description).className="secondary";
+    if (state==="retiring") button(description,"削除処理を再試行",async () => {
+      try {await api("material-life",{id:item.id,action:"finish",revision:item.retention.revision}); await home();}
+      catch {showMessage("削除完了を確認できません。履歴は保持されています。");}
+    });
+    if (item.available === false) element("span", item.result ? state ? "成績保持" : "旧版の得点記録" : "再開不可", line);
     else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false), !item.result);
   }
 }
@@ -909,8 +916,9 @@ function zoomMedia(node, name) {
   const dialog = createDialog(name + "の拡大表示", "zoom", inner => {
     const size = node.getBoundingClientRect();
     const svg = node.querySelector("svg");
-    const intrinsic = Math.max(1, svg?.viewBox?.baseVal?.width || node.scrollWidth || size.width);
-    const displayRatio = svg?.viewBox?.baseVal?.width > 0 ? intrinsic / Math.max(1, size.width) : 1;
+    const nativeImage=node.querySelector("img")?.naturalWidth;
+    const intrinsic = Math.max(1, nativeImage || svg?.viewBox?.baseVal?.width || node.scrollWidth || size.width);
+    const displayRatio = nativeImage || svg?.viewBox?.baseVal?.width > 0 ? intrinsic / Math.max(1, size.width) : 1;
     const tools = element("div", undefined, inner);
     tools.className = "actions";
     const pan = element("div", undefined, inner);
@@ -967,8 +975,16 @@ function wrapMedia(content, parent, name) {
 function safeMarkup(text, parent, name = "") {
   if (!text) return;
   const wrapper = element("figure");
-  // Only the existing, server-validated markup projection reaches this sink.
-  wrapper.innerHTML = text;
+  // Official question crops are opaque raster images, never HTML markup.
+  if (text.startsWith("data:")) {
+    if (text.length > 500000 || !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(text)) return;
+    const img = element("img", undefined, wrapper);
+    img.alt = name || "公表筆記の問題原図";
+    img.src = text;
+  } else {
+    // Only the existing server-validated markup projection reaches this sink.
+    wrapper.innerHTML = text;
+  }
   if (name) wrapMedia(wrapper, parent, name);
   else parent.append(wrapper);
 }
@@ -1228,6 +1244,48 @@ function focusAt(node) {
   node.scrollIntoView({block:"start"});
 }
 
+function retentionControls(card,s) {
+  const status=element("p",undefined,card);
+  status.className="secondary"; status.setAttribute("role","status");
+  const controls=element("div",undefined,card);
+  controls.className="actions";
+  let lock=false;
+  const apply=async(action,dialog)=>{
+    if(lock || current!==s || (dialog && !dialog.open))return;
+    lock=true;
+    const revision=s.retention.revision;
+    if(dialog)dialog.close();
+    status.textContent="保存内容を確認しています。";
+    try{
+      s.retention=await api("material-life",{id:s.id,action,revision});
+      if(current!==s)return;
+      if(s.retention.state==="removed"){
+        await leave(false,"/history"); return;
+      }
+      paint();
+    }catch{
+      if(current===s){
+        controls.replaceChildren();
+        status.textContent="処理結果を確認できません。別タブや通信状態を確認し、履歴を開き直してください。";
+      }
+    }finally{lock=false;}
+  };
+  function paint(){
+    controls.replaceChildren();
+    const pinned=s.retention.state==="pinned";
+    status.textContent=pinned ? "教材を保持中です。削除には保持の解除が必要です。" :
+      "復習が済むまでこの回の問題と解説は残ります。";
+    button(controls,pinned?"保持を解除":"教材を保持",()=>apply(pinned?"unpin":"keep"));
+    if(!pinned)button(controls,"復習を完了",()=>createDialog("復習を完了しますか？","sheet",(inner,dialog)=>{
+      element("p",s.view.label,inner);
+      element("p","今回生成した問題・図・解説を削除し、同じ回の復習はできなくなります。得点・正誤・学習時間・分野別の記録は残ります。",inner);
+      button(inner,"戻る",()=>dialog.close());
+      button(inner,"復習を完了して教材を削除",()=>apply("finish",dialog));
+    }));
+  }
+  paint();
+}
+
 function renderResult() {
   const {view, result, review} = current;
   const card = element("section", undefined, examContent);
@@ -1266,6 +1324,7 @@ function renderResult() {
   }
   if (study) button(actions,"成績分析へ",() => leave(false, "/analysis"));
   button(actions,"受験一覧・履歴へ",() => leave());
+  if(study && current.retention)retentionControls(card,current);
 }
 
 function renderFrame(mode) {

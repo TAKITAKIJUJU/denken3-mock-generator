@@ -69,8 +69,31 @@ function choose(catalog, intent, seen) {
     note:`${best.length}問。` + (best.length < size ? `希望より${size-best.length}問不足。` : "")};
 }
 
+async function orderedReads(keys, load) {
+  const values=new Array(keys.length); let next=0;
+  await Promise.all(Array.from({length:Math.min(5,keys.length)},async()=>{
+    for(let i=next++;i<keys.length;i=next++) values[i]=await load(keys[i]);
+  }));
+  return values;
+}
+
 async function questions(env, plan) {
-  return Promise.all(plan.objects.map(k => object(env,k)));
+  return orderedReads(plan.objects,k=>object(env,k));
+}
+
+// Course preparation and pool verification also use many member reads.
+// Limit concurrent reads per request, not global across owners/requests.
+function boundedLoader(env) {
+  const active=new Set(), values=new Map();
+  return key=>{
+    if(values.has(key))return values.get(key);
+    const job=(async()=>{
+      while(active.size>=5)await Promise.race(active).catch(()=>{});
+      const item=object(env,key);active.add(item);
+      try{return await item;}finally{active.delete(item);}
+    })();
+    values.set(key,job);return job;
+  };
 }
 
 function projection(plan, rows) {
@@ -182,15 +205,17 @@ const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/sav
 async function api(request, env, path, extension, verifyRelease) {
   const jobs = env.ISOLATED === "yes" ? extension?.jobs : null;
   const study = env.ISOLATED === "yes" ? extension?.study : null;
+  const personal=extension?.personal && env.ISOLATED==="yes";
   const read = request.method === "GET" && (reads.includes(path) || (jobs && path === "/api/jobs") || (study && path === "/api/mistakes"));
-  const write = request.method === "POST" && (writes.includes(path) || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
+  const life=extension?.personal && env.ISOLATED==="yes" ? extension.life : null;
+  const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
     return reply(403,{error:"この接続元からの操作はできません。"});
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const {success} = await env.API_LIMIT.limit({key:ip});
-  if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
+  if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce","/api/instant"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
   const doc = write ? await body(request) : null;
   const existing = browserCode(request);
   const code = existing || (read ? newCode() : null);
@@ -215,6 +240,8 @@ async function api(request, env, path, extension, verifyRelease) {
     return reply(200,{code});
   }
   const owner = await ownerHash(code);
+  if (life && path==="/api/material-life")
+    return reply(200,await life.change(db,env.BANK,owner,doc));
   if (path === "/api/analysis") {
     if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
     const response = reply(200,await analysis(db,owner,new URL(request.url).searchParams,nowSeconds(),{activity:Boolean(study)}));
@@ -247,6 +274,11 @@ async function api(request, env, path, extension, verifyRelease) {
         catalog=emptySigned;
       }
     }
+  } else if(personal) {
+    // Cache only the immutable, byte-verified object, keyed by the exact
+    // mounted bucket and pin. An environment pin change always reloads.
+    try {catalog=await extension.readPersonal(env,e=>object(e,catalogPin,4*1024*1024));}
+    catch(error) {if(!["/api/history","/api/courses","/api/mistakes"].includes(path))throw error;catalog=emptySigned;}
   } else catalog = await object(env,catalogPin,jobs || study ? 2*1024*1024 : undefined);
   const versioned = catalog.schema === 2;
   if (versioned ? env.ISOLATED !== "yes" : catalog.schema !== 1) throw new Error("unsupported bank");
@@ -272,6 +304,12 @@ async function api(request, env, path, extension, verifyRelease) {
       guard = {sql:boundary.activeAdmissionSQL,args:boundary.admissionBindings(head)};
     }
   }
+  if (personal && path === "/api/instant") {
+    if (!auth?.ok) throw new RangeError("HOLD");
+    return reply(200,await extension.instant.createInstant(db,catalog,catalogPin,owner,doc,auth,env.BANK,k=>object(env,k)));
+  }
+  const objectLoader=personal ? boundedLoader(env) : k=>object(env,k);
+  if(personal && auth?.ok)auth.personalPin=catalogPin;
   const params = new URL(request.url).searchParams;
   if (jobs && path === "/api/jobs") {
     if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
@@ -284,17 +322,17 @@ async function api(request, env, path, extension, verifyRelease) {
   if (study && ["/api/reinforce","/api/mistakes","/api/activity"].includes(path)) {
     if (!versioned) return reply(404,{error:"隔離の学習機能は利用できません。"});
     if (path === "/api/reinforce")
-      return reply(200,await study.reinforce(db,catalog,catalogPin,owner,doc,k=>object(env,k),auth));
+      return reply(200,await study.reinforce(db,catalog,catalogPin,owner,doc,objectLoader,auth));
     if (path === "/api/activity")
       return reply(200,await study.recordActivity(db,owner,doc,nowSeconds(),catalog,auth));
-    const response = reply(200,await study.mistakes(db,catalog,owner,params,nowSeconds(),auth));
+    const response = reply(200,await study.mistakes(db,catalog,owner,params,nowSeconds(),auth,life));
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
-    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,k=>object(env,k),auth));
+    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth));
   }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
@@ -306,14 +344,18 @@ async function api(request, env, path, extension, verifyRelease) {
       : db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND rowid<(SELECT rowid FROM attempts WHERE owner=? AND id=?) ORDER BY rowid DESC LIMIT 101`).bind(owner,owner,cursor);
     const rows = (await recent.all()).results;
     const page = rows.slice(0,100);
-    const history = page.map(r => {
-      const plan = JSON.parse(r.plan);
+    const plans=page.map(r=>JSON.parse(r.plan));
+    const retentionStates=life && await life.states(db,owner,plans);
+    const history = page.map((r,i) => {
+      const plan = plans[i];
+      const retention=plan.generated && retentionStates?.get(plan.generated.id);
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
         ...(versioned ? {mode,format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
-        available:permitted(catalog,plan,auth)};
+        ...(retention ? {retention} : {}),
+        available:(!plan.generated || Boolean(life?.readable(retention))) && permitted(catalog,plan,auth)};
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
@@ -321,14 +363,17 @@ async function api(request, env, path, extension, verifyRelease) {
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
-    const response = reply(200,{...packet,courses,
-      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
+    const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
+      await extension.instant.readyPlans(db,owner) : [];
+    const response = reply(200,{...packet,courses,...(personal?{ready}:{}),
+      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant:auth.ok?extension.instant.offerings(catalog):[]} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
   let row, prepared;
-  const load = async plan => projection(plan,await questions(env,plan));
+  const load = async plan => projection(plan,plan.generated && personal ?
+    await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
   if (path === "/api/start") {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
@@ -348,9 +393,18 @@ async function api(request, env, path, extension, verifyRelease) {
     await viewed(db,row,doc,nowSeconds());
     return reply(200,{received:true});
   }
-  const {view,keys} = prepared ?? await load(plan);
   const change = path === "/api/save" || path === "/api/submit";
   const now = nowSeconds();
+  // An ordinary answer save needs the immutable slot structure, not the
+  // original raster pages, explanations or answer key. Finalization still
+  // reads and hashes the exact body before grading. Preserve the old API on
+  // every non-personal route and for legacy (non-versioned) attempts.
+  const compactSave=personal && path==="/api/save" && row.plan_id &&
+    !row.result && now<row.deadline && plan.entries.every(e=>Array.isArray(e.order)&&e.order.length>0);
+  const {view,keys} = compactSave ? {view:{questions:plan.entries.map((e,i)=>({
+    number:String(i+1),optional:plan.choices.includes(i),
+    parts:e.order.map((_,j)=>({slot:(i+1)+"."+(j+1)})),
+  }))}} : prepared ?? await load(plan);
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;
   let result = JSON.parse(row.result);
   if (change && Object.keys(doc).length!==5) throw new RangeError();
@@ -380,9 +434,14 @@ async function api(request, env, path, extension, verifyRelease) {
   // Do not deliver stale material after an intervening authority change.
   // A previously committed attempt/score remains valid history.
   if (checkAdmission) await checkAdmission();
+  if(compactSave)return reply(200,{id:row.id,write_version:row.version});
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
   if (study && row.plan_id) response.activityClock = now;
+  if(result && plan.generated && life) {
+    response.retention=(await life.states(db,owner,[plan])).get(row.plan_id);
+    if(!life.readable(response.retention))throw new RangeError();
+  }
   if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
     [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));
   return reply(200,response);
@@ -394,9 +453,23 @@ export function handler(page, csp, extension = null) {
   // raw SHA-256 pin (including all shard hash checks) + receipt + public key
   // imply identical signed data. Re-read all three and run current admission
   // checks on EACH request; history's missing-material fallback is excluded.
-  let verified;
+  let verified, personalBank, personalAuth;
+  if(extension?.personal){
+    extension={...extension,readPersonal:async(env,load)=>{
+      if(personalBank?.bucket===env.BANK && personalBank?.pin===env.CATALOG)return personalBank.value;
+      const value=await load(env);
+      personalBank={bucket:env.BANK,pin:env.CATALOG,value};
+      return value;
+    }};
+  }
   async function verifyRelease(catalog,pem,head) {
     if (extension?.ownerHold) return extension.ownerHold(catalog,pem,head);
+    if (extension?.personal) {
+      if(personalAuth?.catalog===catalog)return {...personalAuth.value};
+      const value=await extension.personal(catalog);
+      personalAuth={catalog,value};
+      return {...value};
+    }
     if (!head) return authorizeCatalog(catalog,pem);
     const pin=head.receipt.statement.catalog;
     if (verified && verified.digest===head.digest && verified.pin===pin && verified.pem===pem)

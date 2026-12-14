@@ -8,6 +8,7 @@ import sympy as sp
 from ..choices import numeric_issue, shown_number
 from ..circuits import SVG, validate_markup
 from ..models import Choice, Item, Part
+from ..knowledge.logic import ProofUnavailable
 from ..recipes import build_numeric, decimal_string
 from .concepts import CONCEPTS, assess
 from . import compose, knowledge_formats
@@ -223,6 +224,9 @@ def verify_presentation(item, issue, supplied_svg=None):
             validate_markup(svg, SVG, "svg")
         if supplied_svg is not None and supplied_svg != svg:
             issue("E_FIGURE_MISMATCH", "figure", "Rendered figure differs from the staged figure.")
+    except ProofUnavailable as exc:
+        issue("E_THEORY_PROOF_UNAVAILABLE", "item", exc.diagnostic, "hold")
+        return svg, "hold"
     except (ValueError, ArithmeticError, TypeError, ParseError, StopIteration) as exc:
         issue("E_THEORY_INVALID", "item", str(exc))
         return svg, "fail"

@@ -222,6 +222,8 @@ function verifyVariableSelection(chosen, pool, enemySet) {
   chosen.forEach((cand,i)=>{
     const slot = slots[i];
     assert(cand.section === slot.section && same(cand.points,slot.points),"slot");
+    if (pool.mode==="B" && cand.meta.origin.status==="official-written")
+      assert(cand.meta.origin.position===slot.section+slot.number,"written position");
     if (c.slotTopics?.[i]) assert(c.slotTopics[i].includes(cand.meta.topic),"slotTopic");
     assert(!ids.has(cand.meta.id) && !families.has(cand.meta.family),"duplicate");
     ids.add(cand.meta.id);
@@ -275,8 +277,9 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
   // Only the signed multi reader establishes this pin, after D1 authority,
   // receipt, all catalog bytes and admission checks. Use the entire ordered
   // candidate stream; storage availability must never change the selection.
-  const selective = resolved.mode==="signed" && resolved.multi===true &&
-    hex64(resolved.admission) && hex64(catalogHash) && resolved.admittedPin===catalogHash;
+  const selective = (resolved.mode==="signed" && resolved.multi===true &&
+    hex64(resolved.admission) && hex64(catalogHash) && resolved.admittedPin===catalogHash) ||
+    (resolved.mode==="owner-personal" && hex64(catalogHash) && resolved.personalPin===catalogHash);
   const inspected = await Promise.all(pool.keys.map(k => selective
     ? inspectMetadata(catalog,k,pool,memberRulesHash,resolved)
     : inspectCandidate(catalog,k,pool,memberRulesHash,load,resolved)));
@@ -398,6 +401,10 @@ export async function assemblePoolPlan(catalog, pool, catalogHash, req, exposure
     const base = approved.filter(cand =>
       cand.section === slot.section &&
       same(cand.points, slot.points) &&
+      // The printed question and choices are one image. Keep its original
+      // section, number and elective position when drawing across sittings.
+      (pool.mode!=="B" || cand.meta.origin.status!=="official-written" ||
+        cand.meta.origin.position===slot.section+slot.number) &&
       (!c.slotTopics?.[i] || c.slotTopics[i].includes(cand.meta.topic)) &&
       (!c.requireDemand || cand.demand !== null));
     const filtered = policy === "unseen_strict"

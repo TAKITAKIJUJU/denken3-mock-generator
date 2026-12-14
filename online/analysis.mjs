@@ -101,6 +101,8 @@ export function checkedSnapshot(row,subject) {
   let maximum = 0, earned = 0, unselected = 0;
   for (const p of s.parts) {
     if (!tag(p.topic) || !Array.isArray(p.secondary) || !p.secondary.every(tag) ||
+        (p.skills!==undefined && (!Array.isArray(p.skills) || !p.skills.every(tag) ||
+          new Set(p.skills).size!==p.skills.length)) ||
         !["correct","wrong","unanswered","excluded","unselected"].includes(p.status) ||
         ![true,false,null].includes(p.first) || !nonnegative(p.points) || !p.points ||
         p.earned !== (p.status === "correct" ? p.points : 0))
@@ -181,6 +183,7 @@ export async function analysis(db,owner,params,now,extension=null) {
   const exposure = {firstSeen:counters(),repeat:counters(),unknown:counters()};
   const options = {sittings:new Set(),topics:new Set(),secondary:new Set()};
   const trend = [], benchmark = {eligible:0,reached:0};
+  const bySkill=new Map();
   const matched = [], observations = new Map();
   let elapsed = 0;
   for (const row of current.results.slice(0,limit)) {
@@ -208,6 +211,7 @@ export async function analysis(db,owner,params,now,extension=null) {
       count(totals,p,visited);
       count(group(formats,sample.format),p,visited);
       count(group(byPrimary,p.topic),p,visited);
+      for (const skill of p.skills??[]) count(group(bySkill,skill),p,visited);
       count(p.first === true ? exposure.firstSeen : p.first === false ? exposure.repeat : exposure.unknown,p,visited);
     }
     if (!visited.has(totals)) continue;
@@ -235,6 +239,8 @@ export async function analysis(db,owner,params,now,extension=null) {
   if (extension?.eligible) for (const row of weaknesses) row.exposure = observations.get(row.topic);
   return {subject:f.subject,limit,truncated:overflow !== undefined || old.results.length > limit,weaknessComplete,
     totals:metrics(totals),topics:breakdown(byPrimary),trend,legacy,benchmark,
+    ...(bySkill.size ? {skills:breakdown(bySkill).map(weakness).sort((a,b)=>
+      b.lostPoints-a.lostPoints || byTopic(a,b))} : {}),
     formats:Array.from(formats,([format,c])=>({format,...metrics(c)})),
     exposure:Object.fromEntries(Object.entries(exposure).map(([k,c])=>[k,metrics(c)])),
     elapsedSeconds:trend.length ? elapsed : null,...measured,weaknesses,

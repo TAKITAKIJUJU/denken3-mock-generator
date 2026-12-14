@@ -1,0 +1,39 @@
+// Miniflare only. No deployment, production binding, or external traffic.
+import {Miniflare} from "miniflare";
+import {readFile,readdir} from "node:fs/promises";
+import {randomBytes} from "node:crypto";
+import {join,resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+const root=fileURLToPath(new URL("./",import.meta.url));
+const host="denken3-final.test";
+const origin="https://"+host;
+export const runtimeModules=[
+  "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
+  "personal-generation","instant","variant-recipes","material-life",
+];
+export async function privateRuntime({pin,objects,page="",policy="",persist}){
+  const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
+  const instance=new Miniflare({compatibilityDate:"2026-07-30",modulesRoot:root,
+    modules:[{type:"ESModule",path:resolve(root,"local-private.mjs"),
+      contents:`import {personalHandler} from "./personal-entry.mjs";export default personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)});`},
+      ...runtimeModules.map(n=>({type:"ESModule",path:resolve(root,n+".mjs")}))],
+    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin},
+    ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
+      START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
+    d1Databases:{DB:"one-owner"},r2Buckets:{BANK:"workbooks"},
+    ...(persist?{d1Persist:join(persist,"d1"),r2Persist:join(persist,"r2")}:{})
+  });
+  try{
+    const db=await instance.getD1Database("DB"),bucket=await instance.getR2Bucket("BANK");
+    for(const f of (await readdir(join(root,"migrations"))).filter(x=>x.endsWith(".sql")).sort()){
+      const m=await readFile(join(root,"migrations",f),"utf8");
+      await db.batch(m.split(/;(?!\s*END;)/).map(x=>x.trim()).filter(Boolean).map(s=>db.prepare(s)));
+    }
+    for(const [k,b] of objects)await bucket.put("cbt/v1/"+k,b);
+    const request=async(path,doc,{cookie="__Host-cbt_private="+key,site=origin,extra={}}={})=>
+      instance.dispatchFetch(origin+path,{method:doc==null?"GET":"POST",
+        headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,"Content-Type":"application/json"}),...extra},
+        body:doc==null?undefined:JSON.stringify(doc)});
+    return {instance,db,bucket,host,origin,key,history,request,close:()=>instance.dispose()};
+  }catch(e){await instance.dispose();throw e;}
+}
