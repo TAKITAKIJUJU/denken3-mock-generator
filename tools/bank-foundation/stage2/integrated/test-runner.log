@@ -1,0 +1,7 @@
+test_noop_and_skip_do_not_pass (stage2.integrated.test_verify.Runner.test_noop_and_skip_do_not_pass) ... ok
+test_timeout_and_output_cap (stage2.integrated.test_verify.Runner.test_timeout_and_output_cap) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.340s
+
+OK

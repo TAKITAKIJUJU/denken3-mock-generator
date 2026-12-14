@@ -1,0 +1,29 @@
+{
+  "schema": "bank-stage2-suite/1",
+  "scope": "offline fixtures; never approval",
+  "deadlinePerSuite": 45,
+  "results": [
+    {
+      "gate": "production",
+      "status": "PASS",
+      "reason": "tests_only",
+      "exitCode": 0,
+      "tests": 9,
+      "skipped": 0,
+      "outputSha256": "1b343b0b735cc1ee2d0dc3e163cf88a568471c65a1f356d803221ef6d33f8a9c",
+      "outputBytes": 1320,
+      "mayApprove": false
+    },
+    {
+      "gate": "quality",
+      "status": "PASS",
+      "reason": "tests_only",
+      "exitCode": 0,
+      "tests": 5,
+      "skipped": 0,
+      "outputSha256": "11eb9a6337a75fce7d2edf66d798841bdf63df1bb9e05e1b412320b7c0f6866f",
+      "outputBytes": 515,
+      "mayApprove": false
+    }
+  ]
+}

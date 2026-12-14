@@ -1,0 +1,455 @@
+{
+  "categories": {
+    "choice_rounding": 1,
+    "exception": 1,
+    "facts": 1,
+    "key_explanation": 1,
+    "law_scope": 2,
+    "network": 4,
+    "numeric": 4,
+    "part_dependency": 2,
+    "review_invalidation": 1,
+    "text_diagram": 1
+  },
+  "fixture_sha256": "70d6f7de0e309356205ce176316378256c5943fab2d466d52f2cbad354f699da",
+  "implementation_sha256": "82161f1caab20b31346337d7446607b564072814024843e19b16711cec34637c",
+  "python": "3.12.16",
+  "release": "FORBIDDEN",
+  "results": [
+    {
+      "case": "sign",
+      "category": "numeric",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "8b2f56475772aaad18dfb5f00f91e32c7f60db7d5ba75b36c4274ad9d06715be",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "sign",
+      "category": "numeric",
+      "descriptor": "0b49663b27d65a259dfef5d825beb11570685d8d93aed1802f40e4279451a9d6",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "8b2f56475772aaad18dfb5f00f91e32c7f60db7d5ba75b36c4274ad9d06715be",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "coefficient",
+      "category": "numeric",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "6799dd7be14c438ccad9c402b909543da966c79b1c8e6664804661ad233a235e",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "coefficient",
+      "category": "numeric",
+      "descriptor": "93cbf59c6f2bde955b4daecd6a67ff54b39f6de671caea68e622931f0fa881ef",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "6799dd7be14c438ccad9c402b909543da966c79b1c8e6664804661ad233a235e",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "unit",
+      "category": "numeric",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "27380749b329edd77abb1e7c4dbdccdeb9949ba173e26a6c4c9572c46f4180bc",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "unit",
+      "category": "numeric",
+      "descriptor": "99a94cb80ce2c2f7a326fae6be6b514642998d70fccddc7d7bd6d2b6ce6607be",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "27380749b329edd77abb1e7c4dbdccdeb9949ba173e26a6c4c9572c46f4180bc",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "orphan",
+      "category": "network",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "cd949a699cef0c2667a31e5ee9ac44a32c6de66ac27e0b1e308811b010223ecc",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "orphan",
+      "category": "network",
+      "descriptor": "e1a14defc3ae886fb3c08f15ef86ea213ae0cd8f0a1c111c26f88d0fb52bd05b",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "cd949a699cef0c2667a31e5ee9ac44a32c6de66ac27e0b1e308811b010223ecc",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "polarity",
+      "category": "network",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "be8732bdcb43978d3f401d38f0b5ba25db3573a9e9be76aac134b563920b9532",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "polarity",
+      "category": "network",
+      "descriptor": "39ddef28e52e6e269651297a37f3855f5dcf573c77a6d5c855c57f2b80f5888b",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "be8732bdcb43978d3f401d38f0b5ba25db3573a9e9be76aac134b563920b9532",
+      "semantics": "MISSED",
+      "structure": "N/A"
+    },
+    {
+      "case": "phase",
+      "category": "network",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "4d1434e7439aca40385a0bc8f2d36222442c1610e68dbb992235f887bb7f361e",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "phase",
+      "category": "network",
+      "descriptor": "b3684576902edffe557b5b5210c746b660d0af8867bc6c19286f2f94033a1c47",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "4d1434e7439aca40385a0bc8f2d36222442c1610e68dbb992235f887bb7f361e",
+      "semantics": "MISSED",
+      "structure": "N/A"
+    },
+    {
+      "case": "probe",
+      "category": "network",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "f257c7b4902023aae589d851c9e580c679505956f87cda3813b8a8d09cf44221",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "probe",
+      "category": "network",
+      "descriptor": "54e34de6df3381b845f4646e709284146ff55269140af8811e590911de7439e5",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "f257c7b4902023aae589d851c9e580c679505956f87cda3813b8a8d09cf44221",
+      "semantics": "MISSED",
+      "structure": "N/A"
+    },
+    {
+      "case": "caption",
+      "category": "text_diagram",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "224695d5d619cd920f1d777055b15cf5ce6d213f5c309dd0af1eebfa5361eb9d",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "caption",
+      "category": "text_diagram",
+      "descriptor": "b8a927a949d3fb6c568f1d560dead6b62d66cd63b83c589080abd89b31bd71c7",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "224695d5d619cd920f1d777055b15cf5ce6d213f5c309dd0af1eebfa5361eb9d",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "collision",
+      "category": "choice_rounding",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "0978957d569cf1190c74138f586ca215d0c556f0dad816db571ca0ccb6133d7f",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "collision",
+      "category": "choice_rounding",
+      "descriptor": "1ce1123beeb727c798e91bcc8b891968ab14181f6763eb7264c7fb97a8b4ee4c",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "0978957d569cf1190c74138f586ca215d0c556f0dad816db571ca0ccb6133d7f",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "explanation",
+      "category": "key_explanation",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "81db994411b649e396bdd93eb448bd33a83412be94932b7ea653c16691647354",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "explanation",
+      "category": "key_explanation",
+      "descriptor": "8c640ae0679384def1a2d63db0331108273d5a69307db0e076fdb30649a3b432",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "81db994411b649e396bdd93eb448bd33a83412be94932b7ea653c16691647354",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "cycle",
+      "category": "part_dependency",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "b7efafd343009e412c8966eb560d1c5fbd361ed09e788f41ab56b259b7a692ab",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "cycle",
+      "category": "part_dependency",
+      "descriptor": "9fe881699243276447414ac30e64955651f1fa48d8fdd96dc40f29adbe2b5a3b",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "b7efafd343009e412c8966eb560d1c5fbd361ed09e788f41ab56b259b7a692ab",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "missing_input",
+      "category": "part_dependency",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "1d9f15b9ba2b9e658a14963dedd5c8f11949618076e9a3cf9d921f6c89076481",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "missing_input",
+      "category": "part_dependency",
+      "descriptor": "e6d8ab5a32b6fe5df3a2cdf2a426a45f75e4a956bf432c5669aac489dd937e17",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "1d9f15b9ba2b9e658a14963dedd5c8f11949618076e9a3cf9d921f6c89076481",
+      "semantics": "DETECTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "applicability",
+      "category": "law_scope",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "9f680407035f3c45aceffa6117b4c5de891394c7ffa8e072b6be5cb2c78dabca",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "applicability",
+      "category": "law_scope",
+      "descriptor": "08ad50d8b0b32df72d51172d07611157d267f39339788b164c7053524c1d9bcf",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "9f680407035f3c45aceffa6117b4c5de891394c7ffa8e072b6be5cb2c78dabca",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "exception_removed",
+      "category": "exception",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "fb6a50480b3d7cf5fd345a5c91e76e8cf790cda4aa0519a6448d210e776f80c9",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "exception_removed",
+      "category": "exception",
+      "descriptor": "09a7f2f3923bbb0457d0de2d085da48ee9a447ccc0ed3e8264d51b48fefaf36f",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "fb6a50480b3d7cf5fd345a5c91e76e8cf790cda4aa0519a6448d210e776f80c9",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "missing_condition",
+      "category": "facts",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "05fbddea1c7c548ff54393545652a673a1496bd50a8c87c3766e5e0e8b7ca375",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "missing_condition",
+      "category": "facts",
+      "descriptor": "0a26ad15b5a22881e462c54a84acaa52af42b75ebbb8779221574c26d807e695",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "05fbddea1c7c548ff54393545652a673a1496bd50a8c87c3766e5e0e8b7ca375",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "N/A"
+    },
+    {
+      "case": "changed_revision",
+      "category": "review_invalidation",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "85d2083d90c412664a43389d9c1c95e36245013c21ccab8347c7e7dc50a561b7",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "changed_revision",
+      "category": "review_invalidation",
+      "descriptor": "edc4a2e420c2189b565e3e35f12a773248e229ac7288bea29cf483c17f066e2a",
+      "integrity": "N/A",
+      "invalidation": "UNIMPLEMENTED",
+      "mode": "rehash",
+      "mutant": "85d2083d90c412664a43389d9c1c95e36245013c21ccab8347c7e7dc50a561b7",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "law_date",
+      "category": "law_scope",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "dc144ba1bd77b33f0178cb544cd006f3d0058730be2b5a1d606c155d59d433ec",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "law_date",
+      "category": "law_scope",
+      "descriptor": "f8c7ab3534b5913b9853238a2e344f4386d18a800285a71ed31932f5b532dbbe",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "dc144ba1bd77b33f0178cb544cd006f3d0058730be2b5a1d606c155d59d433ec",
+      "semantics": "UNIMPLEMENTED",
+      "structure": "DETECTED"
+    },
+    {
+      "case": "lexical",
+      "category": "numeric",
+      "descriptor": "b980f097cb0da2fbbd85ca1fc417d55dbea663fc85a02adf1736b3748a2e59b1",
+      "integrity": "DETECTED",
+      "invalidation": "N/A",
+      "mode": "stale",
+      "mutant": "80d8950e260bb9bd2fd8926edd6a997a8a9289e3b184e788c0892c0705414fca",
+      "semantics": "N/A",
+      "structure": "N/A"
+    },
+    {
+      "case": "lexical",
+      "category": "numeric",
+      "descriptor": "e633f6bed59fc6e22cee1cef1280e0453d229c909b5f4e64d0b7709d2a6de2d2",
+      "integrity": "N/A",
+      "invalidation": "N/A",
+      "mode": "rehash",
+      "mutant": "80d8950e260bb9bd2fd8926edd6a997a8a9289e3b184e788c0892c0705414fca",
+      "semantics": "EQUIVALENT",
+      "structure": "N/A"
+    }
+  ],
+  "schema": "offline-mutations/v1",
+  "scope": "synthetic offline only",
+  "specialist": "HOLD",
+  "totals": {
+    "rehash": {
+      "integrity": {
+        "N/A": 18
+      },
+      "invalidation": {
+        "N/A": 17,
+        "UNIMPLEMENTED": 1
+      },
+      "semantics": {
+        "DETECTED": 6,
+        "EQUIVALENT": 1,
+        "MISSED": 3,
+        "N/A": 1,
+        "UNIMPLEMENTED": 7
+      },
+      "structure": {
+        "DETECTED": 1,
+        "N/A": 17
+      }
+    },
+    "stale": {
+      "integrity": {
+        "DETECTED": 18
+      },
+      "invalidation": {
+        "N/A": 18
+      },
+      "semantics": {
+        "N/A": 18
+      },
+      "structure": {
+        "N/A": 18
+      }
+    }
+  }
+}

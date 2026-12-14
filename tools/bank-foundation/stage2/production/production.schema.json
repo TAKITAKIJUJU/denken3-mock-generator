@@ -1,0 +1,831 @@
+{
+    "$defs": {
+        "Binary": {
+            "additionalProperties": false,
+            "properties": {
+                "left": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Binary"
+                        }
+                    ]
+                },
+                "op": {
+                    "enum": [
+                        "add",
+                        "sub",
+                        "mul",
+                        "div"
+                    ]
+                },
+                "right": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Binary"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "left",
+                "right"
+            ],
+            "type": "object"
+        },
+        "Circuit": {
+            "additionalProperties": false,
+            "properties": {
+                "elements": {
+                    "items": {
+                        "$ref": "#/$defs/Element"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "nets": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "relations": {
+                    "items": {
+                        "$ref": "#/$defs/Relation"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                }
+            },
+            "required": [
+                "nets",
+                "elements",
+                "relations"
+            ],
+            "type": "object"
+        },
+        "Constant": {
+            "additionalProperties": false,
+            "properties": {
+                "decimal": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "decimal"
+            ],
+            "type": "object"
+        },
+        "Constraint": {
+            "additionalProperties": false,
+            "properties": {
+                "lhs": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Binary"
+                        }
+                    ]
+                },
+                "relation": {
+                    "enum": [
+                        "eq",
+                        "lt",
+                        "gt",
+                        "le",
+                        "ge"
+                    ]
+                },
+                "rhs": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Binary"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "lhs",
+                "relation",
+                "rhs"
+            ],
+            "type": "object"
+        },
+        "Draft": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "circuit": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Circuit"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "constraints": {
+                    "items": {
+                        "$ref": "#/$defs/Constraint"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "depends_on": {
+                    "items": {
+                        "items": {
+                            "type": "integer"
+                        },
+                        "maxItems": 512,
+                        "type": "array"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "facts": {
+                    "items": {
+                        "$ref": "#/$defs/Fact"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "lineage": {
+                    "$ref": "#/$defs/Lineage"
+                },
+                "method": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "observation_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "observed": {
+                    "enum": [
+                        "R0",
+                        "R1",
+                        "R2",
+                        "N",
+                        "U"
+                    ]
+                },
+                "quantities": {
+                    "items": {
+                        "$ref": "#/$defs/Quantity"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "schema": {
+                    "enum": [
+                        "production-ir/2"
+                    ]
+                },
+                "similarities": {
+                    "items": {
+                        "$ref": "#/$defs/Similarity"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "unknowns": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "observed",
+                "observation_sha256",
+                "lineage",
+                "unknowns",
+                "method",
+                "quantities",
+                "constraints",
+                "circuit",
+                "depends_on",
+                "facts",
+                "similarities"
+            ],
+            "type": "object"
+        },
+        "Element": {
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "quantity": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "terminals": {
+                    "items": {
+                        "$ref": "#/$defs/Terminal"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "terminals",
+                "quantity"
+            ],
+            "type": "object"
+        },
+        "Engine": {
+            "additionalProperties": false,
+            "properties": {
+                "code_sha256": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "enum": [
+                        "solver",
+                        "diagram",
+                        "similarity",
+                        "difficulty",
+                        "logic",
+                        "audit"
+                    ]
+                },
+                "version": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "role",
+                "name",
+                "version",
+                "code_sha256"
+            ],
+            "type": "object"
+        },
+        "Fact": {
+            "additionalProperties": false,
+            "properties": {
+                "conditions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "evidence": {
+                    "items": {
+                        "$ref": "#/$defs/Span"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "exceptions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "proposition": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "proposition",
+                "conditions",
+                "exceptions",
+                "evidence"
+            ],
+            "type": "object"
+        },
+        "Incidence": {
+            "additionalProperties": false,
+            "properties": {
+                "role": {
+                    "type": "string"
+                },
+                "terminal": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "terminal",
+                "role"
+            ],
+            "type": "object"
+        },
+        "Lineage": {
+            "additionalProperties": false,
+            "properties": {
+                "engine": {
+                    "type": "string"
+                },
+                "recipe_sha256": {
+                    "type": "string"
+                },
+                "route": {
+                    "enum": [
+                        "source",
+                        "recipe",
+                        "blueprint",
+                        "direct_ai",
+                        "knowledge_graph"
+                    ]
+                },
+                "source": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Source"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "route",
+                "engine",
+                "recipe_sha256",
+                "source"
+            ],
+            "type": "object"
+        },
+        "Outcome": {
+            "additionalProperties": false,
+            "properties": {
+                "output_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "role": {
+                    "enum": [
+                        "solver",
+                        "diagram",
+                        "similarity",
+                        "difficulty",
+                        "logic",
+                        "audit"
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "PASS",
+                        "FAIL",
+                        "HOLD",
+                        "UNSUPPORTED",
+                        "ERROR",
+                        "TIMEOUT"
+                    ]
+                }
+            },
+            "required": [
+                "role",
+                "status",
+                "output_sha256"
+            ],
+            "type": "object"
+        },
+        "Quantity": {
+            "additionalProperties": false,
+            "properties": {
+                "symbol": {
+                    "type": "string"
+                },
+                "unit": {
+                    "type": "string"
+                },
+                "value": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "symbol",
+                "unit",
+                "value"
+            ],
+            "type": "object"
+        },
+        "Record": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "blind_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "engines": {
+                    "items": {
+                        "$ref": "#/$defs/Engine"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "environment_sha256": {
+                    "type": "string"
+                },
+                "job": {
+                    "type": "string"
+                },
+                "outcomes": {
+                    "items": {
+                        "$ref": "#/$defs/Outcome"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "schema": {
+                    "enum": [
+                        "production-evidence/2"
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "PASS",
+                        "FAIL",
+                        "HOLD",
+                        "UNSUPPORTED",
+                        "ERROR",
+                        "TIMEOUT"
+                    ]
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "job",
+                "environment_sha256",
+                "blind_sha256",
+                "engines",
+                "outcomes",
+                "status"
+            ],
+            "type": "object"
+        },
+        "Relation": {
+            "additionalProperties": false,
+            "properties": {
+                "coefficient": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "enum": [
+                        "mutual",
+                        "control",
+                        "measurement",
+                        "phase"
+                    ]
+                },
+                "ports": {
+                    "items": {
+                        "$ref": "#/$defs/Incidence"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                }
+            },
+            "required": [
+                "id",
+                "kind",
+                "ports",
+                "coefficient"
+            ],
+            "type": "object"
+        },
+        "Similarity": {
+            "additionalProperties": false,
+            "properties": {
+                "evidence_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "kind": {
+                    "enum": [
+                        "duplicate",
+                        "numeric_substitution",
+                        "shared_structure_other_skill",
+                        "independent",
+                        "unknown"
+                    ]
+                },
+                "method": {
+                    "enum": [
+                        "unassessed",
+                        "retrieval",
+                        "review"
+                    ]
+                },
+                "peer_sha256": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "peer_sha256",
+                "kind",
+                "method",
+                "evidence_sha256"
+            ],
+            "type": "object"
+        },
+        "Source": {
+            "additionalProperties": false,
+            "properties": {
+                "key_basis_sha256": {
+                    "type": "string"
+                },
+                "original_sha256": {
+                    "type": "string"
+                },
+                "reference_day": {
+                    "type": "string"
+                },
+                "rights_sha256": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "original_sha256",
+                "rights_sha256",
+                "key_basis_sha256",
+                "reference_day"
+            ],
+            "type": "object"
+        },
+        "Span": {
+            "additionalProperties": false,
+            "properties": {
+                "end": {
+                    "type": "integer"
+                },
+                "source_sha256": {
+                    "type": "string"
+                },
+                "start": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "source_sha256",
+                "start",
+                "end"
+            ],
+            "type": "object"
+        },
+        "Teaching": {
+            "additionalProperties": false,
+            "properties": {
+                "lines_by_part": {
+                    "items": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "maxItems": 512,
+                        "type": "array"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "solution_figure": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "solution_figure",
+                "lines_by_part"
+            ],
+            "type": "object"
+        },
+        "Terminal": {
+            "additionalProperties": false,
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "net": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "id",
+                "net",
+                "role"
+            ],
+            "type": "object"
+        },
+        "Variable": {
+            "additionalProperties": false,
+            "properties": {
+                "ref": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "ref"
+            ],
+            "type": "object"
+        },
+        "Visible": {
+            "additionalProperties": false,
+            "properties": {
+                "figure": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "string"
+                },
+                "parts": {
+                    "items": {
+                        "$ref": "#/$defs/VisiblePart"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "stem": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "number",
+                "stem",
+                "figure",
+                "parts"
+            ],
+            "type": "object"
+        },
+        "VisibleChoice": {
+            "additionalProperties": false,
+            "properties": {
+                "cells": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "math": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "text",
+                "cells",
+                "math"
+            ],
+            "type": "object"
+        },
+        "VisiblePart": {
+            "additionalProperties": false,
+            "properties": {
+                "choices": {
+                    "items": {
+                        "$ref": "#/$defs/VisibleChoice"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "columns": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "number": {
+                    "type": "string"
+                },
+                "points": {
+                    "type": "integer"
+                },
+                "prompt": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "number",
+                "points",
+                "prompt",
+                "columns",
+                "choices"
+            ],
+            "type": "object"
+        }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "oneOf": [
+        {
+            "$ref": "#/$defs/Draft"
+        },
+        {
+            "$ref": "#/$defs/Visible"
+        },
+        {
+            "$ref": "#/$defs/Teaching"
+        },
+        {
+            "$ref": "#/$defs/Record"
+        }
+    ]
+}

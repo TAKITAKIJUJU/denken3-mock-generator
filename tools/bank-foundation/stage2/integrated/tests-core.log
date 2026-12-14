@@ -1,0 +1,33 @@
+test_b_dependency_and_admission (stage2.production.test_production.Production.test_b_dependency_and_admission) ... ok
+test_durable_source_and_evidence_readback (stage2.production.test_production.Production.test_durable_source_and_evidence_readback) ... ok
+test_recovery_versions_and_cas (stage2.production.test_production.Production.test_recovery_versions_and_cas) ... ok
+test_relation_nodes_and_similarity_roundtrip (stage2.production.test_production.Production.test_relation_nodes_and_similarity_roundtrip) ... ok
+test_required_evidence_and_independence (stage2.production.test_production.Production.test_required_evidence_and_independence) ... ok
+test_structure_only_expression_bounds (stage2.production.test_production.Production.test_structure_only_expression_bounds) ... ok
+test_supported_intake_and_blind_boundary (stage2.production.test_production.Production.test_supported_intake_and_blind_boundary) ... ok
+test_timeout_exceptions_missing_adapter_and_untrusted_claims (stage2.production.test_production.Production.test_timeout_exceptions_missing_adapter_and_untrusted_claims) ... ok
+test_unsupported_routes_never_execute (stage2.production.test_production.Production.test_unsupported_routes_never_execute) ... ok
+test_equivalent_requires_proof (stage2.quality.test_quality.Tests.test_equivalent_requires_proof) ... ok
+test_missing_does_not_impute (stage2.quality.test_quality.Tests.test_missing_does_not_impute) ... ok
+test_nonresults (stage2.quality.test_quality.Tests.test_nonresults) ... ok
+test_report (stage2.quality.test_quality.Tests.test_report) ... ok
+test_storage (stage2.quality.test_quality.Tests.test_storage) ... ok
+test_blind_disagreement_and_hold (contracts.test_bank_ir.TestBank.test_blind_disagreement_and_hold) ... ok
+test_negative_matrix (contracts.test_bank_ir.TestBank.test_negative_matrix) ... ok
+test_same_code_rejected (contracts.test_bank_ir.TestBank.test_same_code_rejected) ... ok
+test_strict_input (contracts.test_bank_ir.TestBank.test_strict_input) ... ok
+test_synthetic_receipt_reaches_pending_review_only (contracts.test_bank_ir.TestBank.test_synthetic_receipt_reaches_pending_review_only) ... ok
+test_three_subjects (contracts.test_bank_ir.TestBank.test_three_subjects) ... ok
+test_corrupt_cache_ref_and_bad_lease (ledger.test_batch_ledger.Offline.test_corrupt_cache_ref_and_bad_lease) ... ok
+test_exhaust_expired_leases_and_bounds (ledger.test_batch_ledger.Offline.test_exhaust_expired_leases_and_bounds) ... ok
+test_input_rejection_stop_resume_and_no_override (ledger.test_batch_ledger.Offline.test_input_rejection_stop_resume_and_no_override) ... ok
+test_no_requeue_and_version_isolation (ledger.test_batch_ledger.Offline.test_no_requeue_and_version_isolation) ... ok
+test_parallel_budget_and_day_stop (ledger.test_batch_ledger.Offline.test_parallel_budget_and_day_stop) ... ok
+test_retry_interruption_and_stale_cas (ledger.test_batch_ledger.Offline.test_retry_interruption_and_stale_cas) ... ok
+test_rollback_on_log_failure (ledger.test_batch_ledger.Offline.test_rollback_on_log_failure) ... ok
+test_transient_and_permanent (ledger.test_batch_ledger.Offline.test_transient_and_permanent) ... ok
+
+----------------------------------------------------------------------
+Ran 28 tests in 0.516s
+
+OK

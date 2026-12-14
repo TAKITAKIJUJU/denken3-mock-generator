@@ -1,0 +1,48 @@
+{
+  "anchors": [
+    {
+      "count": 1,
+      "sha256": "67b4c56ab911522594111c07b89c8ffb8022682afe623541ded79e18bc9da076",
+      "version": "synthetic-v1"
+    }
+  ],
+  "available_load_axes": {
+    "calculation": {
+      "algebra": 1,
+      "steps": 1,
+      "unit_changes": 1
+    },
+    "knowledge": {
+      "inference": 1,
+      "premises": 1,
+      "reading": 1
+    },
+    "law": {
+      "exceptions": 1,
+      "provisions": 1,
+      "scope": 1
+    }
+  },
+  "estimates": {
+    "4": 1
+  },
+  "items": 3,
+  "measured": [
+    {
+      "correct": 3,
+      "rate": 0.375,
+      "total": 8
+    }
+  ],
+  "missing_measured": 2,
+  "missing_personal": 2,
+  "personal": {
+    "2": 1
+  },
+  "schema": "bank-load/v1",
+  "status": {
+    "ESTIMATED": 1,
+    "HOLD": 1,
+    "NOT_RUN": 1
+  }
+}

@@ -1,0 +1,10 @@
+test_equivalent_requires_proof (quality.test_quality.Tests.test_equivalent_requires_proof) ... ok
+test_missing_does_not_impute (quality.test_quality.Tests.test_missing_does_not_impute) ... ok
+test_nonresults (quality.test_quality.Tests.test_nonresults) ... ok
+test_report (quality.test_quality.Tests.test_report) ... ok
+test_storage (quality.test_quality.Tests.test_storage) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.020s
+
+OK

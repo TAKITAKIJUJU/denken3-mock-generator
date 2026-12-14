@@ -1,0 +1,361 @@
+{
+  "$comment": "Structural envelope only. Use difficulty.validate to enforce intervals and status-specific fields.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "axes": {
+      "additionalProperties": false,
+      "properties": {
+        "calculation": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "algebra": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "steps": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "unit_changes": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "steps",
+                "algebra",
+                "unit_changes"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "knowledge": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "inference": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "premises": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "reading": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "premises",
+                "reading",
+                "inference"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "law": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "exceptions": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "provisions": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "provisions",
+                "scope",
+                "exceptions"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "calculation",
+        "knowledge",
+        "law"
+      ],
+      "type": "object"
+    },
+    "estimate": {
+      "additionalProperties": false,
+      "properties": {
+        "anchor_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "pattern": "^(?!0{64}$)[a-f0-9]{64}$",
+              "type": "string"
+            }
+          ]
+        },
+        "anchor_version": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "pattern": "^[a-zA-Z0-9._:-]{1,80}$",
+              "type": "string"
+            }
+          ]
+        },
+        "basis_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "pattern": "^(?!0{64}$)[a-f0-9]{64}$",
+              "type": "string"
+            }
+          ]
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ]
+        },
+        "lower": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ]
+        },
+        "reason": {
+          "enum": [
+            null,
+            "INSUFFICIENT",
+            "CONFLICT",
+            "NO_ANCHOR",
+            "NOT_RUN"
+          ]
+        },
+        "status": {
+          "enum": [
+            "ESTIMATED",
+            "HOLD",
+            "NOT_RUN"
+          ]
+        },
+        "upper": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "level",
+        "lower",
+        "upper",
+        "anchor_version",
+        "anchor_sha256",
+        "basis_sha256",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "item_hash": {
+      "pattern": "^(?!0{64}$)[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "measured": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cohort_sha256": {
+              "pattern": "^(?!0{64}$)[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "correct": {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "total": {
+              "maximum": 1000000000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "correct",
+            "total",
+            "cohort_sha256"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "personal": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "observation_sha256": {
+              "pattern": "^(?!0{64}$)[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "rating": {
+              "maximum": 5,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rating",
+            "observation_sha256"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "revision": {
+      "maximum": 2147483647,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "schema": {
+      "const": "bank-load/v1"
+    }
+  },
+  "required": [
+    "schema",
+    "item_hash",
+    "revision",
+    "axes",
+    "estimate",
+    "measured",
+    "personal"
+  ],
+  "type": "object"
+}
