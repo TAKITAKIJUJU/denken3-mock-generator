@@ -227,6 +227,7 @@ function courseMeta(course) {
 }
 
 function courseMode(label, versioned = false) {
+  if (versioned && / [EF] 承認済みバンク · /.test(label)) return "承認済みバンク · 部分演習";
   if (versioned) return "隔離検証用教材";
   if (label.includes("基礎練習")) return "基礎練習";
   if (label.includes("固定模試")) return "固定模試";

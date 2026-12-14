@@ -56,6 +56,27 @@ try:
      fits()
     else:
      expect(button("再現型を生成する")).to_have_count(0)
+    if len(sys.argv)<6:
+     page.goto(origin+"/practice?subject=law")
+     panel=page.get_by_role("button",name="承認済みの大問を選ぶ",exact=True)
+     expect(panel).to_have_count(2 if owner else 0)
+     fits()
+     if owner:
+      for i in range(2):
+       if i:page.goto(origin+"/practice?subject=law&topic=")
+       panel.nth(i).click()
+       expect(page.get_by_role("dialog")).to_be_visible(timeout=9000)
+       page.locator("dialog").get_by_role("button",name="開始する",exact=True).click()
+       expect(page.locator("#question-heading")).to_be_visible()
+       fits()
+       page.locator("label.choice").first.click()
+       button("メニュー").click()
+       button("終了確認へ").click()
+       button("提出して採点").click()
+       button("問題別に復習").click()
+       expect(page.get_by_text("試験用解説",exact=False).first).to_be_visible()
+       fits()
+      print(w,"isolated synthetic E and F practice and review OK",flush=True)
     print(w,"local owner (course, generate, start, answer, submit, counts, review)" if owner else "guest gate","OK",flush=True);ctx.close()
 finally:
  p.stdin.close()
