@@ -1,0 +1,305 @@
+{
+  "scope": "Before versus isolated S3 release candidate. No deployed change. Same sampled selectors, no live learner data. Historical composition bounds unchanged. No optimization or proof of maximal disjoint exam count.",
+  "method": "32 independent runs starting with empty D history; within each run, draw 5 consecutive forms, retaining the previous draws. Measure all unordered pairs within prefixes of 2,3,5, using all displayed positions, including both theory electives. Percent is mean related positions / displayed positions \u00d7 100. Any match on ID, family, source reference or common ancestor counts, taking the larger direction. Reuse of an observed profile is separated because overlap can be high within profiles. Sets of pairs in shorter prefixes are contained in longer ones.",
+  "seed": "s3-common-20261215#0..159, first 32 bits of SHA256, in order, shared between releases",
+  "subjects": {
+    "theory": {
+      "displayed": 18,
+      "unchangedInputsReused": false,
+      "windows": {
+        "2": {
+          "meanRelatedPct": [
+            40.10417,
+            37.5
+          ],
+          "meanRelated": [
+            7.21875,
+            6.75
+          ],
+          "sameProfilePairs": [
+            17,
+            17
+          ],
+          "sameProfileMean": [
+            13.58824,
+            12.70588
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            7.21875,
+            6.75
+          ],
+          "identicalIdSets": [
+            0,
+            0
+          ],
+          "pairsPerRunGroup": 32
+        },
+        "3": {
+          "meanRelatedPct": [
+            42.41898,
+            39.81481
+          ],
+          "meanRelated": [
+            7.63542,
+            7.16667
+          ],
+          "sameProfilePairs": [
+            52,
+            52
+          ],
+          "sameProfileMean": [
+            14.09615,
+            13.23077
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            14.09375,
+            12.96875
+          ],
+          "identicalIdSets": [
+            0,
+            0
+          ],
+          "pairsPerRunGroup": 96
+        },
+        "5": {
+          "meanRelatedPct": [
+            38.68056,
+            36.90972
+          ],
+          "meanRelated": [
+            6.9625,
+            6.64375
+          ],
+          "sameProfilePairs": [
+            156,
+            156
+          ],
+          "sameProfileMean": [
+            14.28205,
+            13.62821
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            15.84375,
+            15.5625
+          ],
+          "identicalIdSets": [
+            0,
+            0
+          ],
+          "pairsPerRunGroup": 320
+        }
+      }
+    },
+    "power": {
+      "displayed": 17,
+      "unchangedInputsReused": false,
+      "windows": {
+        "2": {
+          "meanRelatedPct": [
+            36.94853,
+            33.27206
+          ],
+          "meanRelated": [
+            6.28125,
+            5.65625
+          ],
+          "sameProfilePairs": [
+            17,
+            17
+          ],
+          "sameProfileMean": [
+            11.82353,
+            10.64706
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            6.28125,
+            5.65625
+          ],
+          "identicalIdSets": [
+            0,
+            0
+          ],
+          "pairsPerRunGroup": 32
+        },
+        "3": {
+          "meanRelatedPct": [
+            40.93137,
+            37.43873
+          ],
+          "meanRelated": [
+            6.95833,
+            6.36458
+          ],
+          "sameProfilePairs": [
+            52,
+            52
+          ],
+          "sameProfileMean": [
+            12.84615,
+            11.75
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            13.0625,
+            11.84375
+          ],
+          "identicalIdSets": [
+            0,
+            0
+          ],
+          "pairsPerRunGroup": 96
+        },
+        "5": {
+          "meanRelatedPct": [
+            38.49265,
+            35.73529
+          ],
+          "meanRelated": [
+            6.54375,
+            6.075
+          ],
+          "sameProfilePairs": [
+            156,
+            156
+          ],
+          "sameProfileMean": [
+            13.42308,
+            12.46154
+          ],
+          "otherProfileMean": [
+            0,
+            0
+          ],
+          "meanOfWindowMaximum": [
+            15.15625,
+            14.46875
+          ],
+          "identicalIdSets": [
+            2,
+            1
+          ],
+          "pairsPerRunGroup": 320
+        }
+      }
+    },
+    "law": {
+      "displayed": 13,
+      "unchangedInputsReused": true,
+      "windows": {
+        "2": {
+          "meanRelatedPct": [
+            25,
+            25
+          ],
+          "meanRelated": [
+            3.25,
+            3.25
+          ],
+          "sameProfilePairs": [
+            6,
+            6
+          ],
+          "sameProfileMean": [
+            13,
+            13
+          ],
+          "otherProfileMean": [
+            1,
+            1
+          ],
+          "meanOfWindowMaximum": [
+            3.25,
+            3.25
+          ],
+          "identicalIdSets": [
+            3,
+            3
+          ],
+          "pairsPerRunGroup": 32
+        },
+        "3": {
+          "meanRelatedPct": [
+            28.52564,
+            28.52564
+          ],
+          "meanRelated": [
+            3.70833,
+            3.70833
+          ],
+          "sameProfilePairs": [
+            22,
+            22
+          ],
+          "sameProfileMean": [
+            13,
+            13
+          ],
+          "otherProfileMean": [
+            0.94595,
+            0.94595
+          ],
+          "meanOfWindowMaximum": [
+            8.875,
+            8.875
+          ],
+          "identicalIdSets": [
+            11,
+            11
+          ],
+          "pairsPerRunGroup": 96
+        },
+        "5": {
+          "meanRelatedPct": [
+            36.00962,
+            36.00962
+          ],
+          "meanRelated": [
+            4.68125,
+            4.68125
+          ],
+          "sameProfilePairs": [
+            98,
+            98
+          ],
+          "sameProfileMean": [
+            13,
+            13
+          ],
+          "otherProfileMean": [
+            1.00901,
+            1.00901
+          ],
+          "meanOfWindowMaximum": [
+            13,
+            13
+          ],
+          "identicalIdSets": [
+            61,
+            61
+          ],
+          "pairsPerRunGroup": 320
+        }
+      }
+    }
+  },
+  "legend": "Arrays: [before, isolated candidate]. Means in positions except meanRelatedPct. Unchanged law reused after admission, manifest and selector check."
+}
