@@ -220,8 +220,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
-  if(withdrawn(catalog,plan,auth)){
-    // A retry of an already committed start reads the attempt itself. No
+  if(withdrawn(catalog,plan,auth)||!startableC(auth,plan)){
+    // A retry of a committed retired/withdrawn start reads the attempt itself. No
     // INSERT on this path, even if a plan was pinned before the cutover.
     const prior=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();
@@ -229,7 +229,6 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
     return {row:prior};
   }
   if ((retireSource && plan.edition?.mode === "A") ||
-      !startableC(auth,plan) ||
       (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
     // An already-started attempt may be replayed while its members remain permitted.
     const started = await db.prepare("SELECT 1 FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
@@ -240,11 +239,17 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   const prepared = await load(plan);
   if (checkAdmission) await checkAdmission();
   const id = crypto.randomUUID(), now = seconds();
+  const fixedC=plan.generated?.kind==="fixed-c";
+  const fixedCUntil=fixedC?auth.cEditions.find(e=>e.key===plan.generated.edition&&
+    e.approval===plan.generated.approval&&e.object===plan.generated.packet&&
+    e.sitting===plan.edition.rules.sitting)?.until:null;
+  if(fixedC&&(!Number.isSafeInteger(fixedCUntil)||fixedCUntil<=now))
+    throw new RangeError("supply retired");
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
-      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
-      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
+      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
+      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src
