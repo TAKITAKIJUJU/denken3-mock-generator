@@ -1,7 +1,7 @@
 import {analysis} from "./analysis.mjs";
 import {describePools} from "./assembly.mjs";
 import {allowedMember,authorizeCatalog,permitted} from "./contracts.mjs";
-import {createPlan,startPlan,viewed,snapshot} from "./plans.mjs";
+import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
 const hex = b => Array.from(new Uint8Array(b), n => n.toString(16).padStart(2, "0")).join("");
@@ -287,6 +287,9 @@ async function api(request, env, path, extension, verifyRelease) {
     throw new Error("incompatible legacy catalog");
   const auth = versioned ? await verifyRelease(catalog,env.RELEASE_TRUST,
     catalog!==emptySigned && head?.receipt.statement.purpose===boundary?.multiPurpose ? head : null) : null;
+  // Static code policy, not a binding, cookie or request parameter. Only
+  // pre-cutover Miniflare fixtures opt out. Preserve all trust pins for review.
+  if(personal && auth?.ok && catalog.personal)auth.retireAuthored=extension.retireAuthored!==false;
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
@@ -362,14 +365,20 @@ async function api(request, env, path, extension, verifyRelease) {
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => extension?.retireSource && c.mode === "A" ? [] : [{...pick(c,exposed),versioned,...(extension?.retireSource ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
+    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
     const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
       await extension.instant.readyPlans(db,owner,auth) : [];
-    const response = reply(200,{...packet,courses,...(personal?{ready}:{}),
-      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant:auth.ok?extension.instant.offerings(catalog,auth):[]} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
+    // Keep the full catalog and trust decisions intact for started attempts.
+    // Suppress withdrawn offers, not their immutable records.
+    const supply=auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!withdrawn(catalog,p,auth))}:catalog;
+    let instant=personal&&auth?.ok?extension.instant.offerings(catalog,auth):[];
+    if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:false,F:false}));
+    const authoredSupply=auth?.retireAuthored?{authoredSupply:{status:"preparing",modes:["D","E","F"]}}:{};
+    const response = reply(200,{...packet,...authoredSupply,courses,...(personal?{ready}:{}),
+      ...(versioned ? {...describePools(supply,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
@@ -498,6 +507,8 @@ export function handler(page, csp, extension = null) {
     try {
       return await api(request,env,url.pathname,extension,verifyRelease);
     } catch (e) {
+      if(e instanceof RangeError && e.message==="supply retired")
+        return reply(409,{error:"この教材は新規受験を終了しました。開始済みの受験は履歴から開けます。",reasonCode:"supply_retired"});
       return e instanceof RangeError ? reply(409,{error:"操作を保存できません。状態を再読み込みしてください。"})
         : reply(503,{error:"教材または履歴を読み込めません。"});
     }

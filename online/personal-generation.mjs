@@ -53,6 +53,7 @@ export async function readyPlans(db,owner,auth){
   const {results}=await db.prepare(`SELECT p.id,p.frozen FROM plans p JOIN material_life l
     ON l.owner=p.owner AND l.plan_id=p.id WHERE p.owner=? AND l.state IN ('active','pinned')
     AND l.unstarted_until>unixepoch() AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id)
+    ${auth?.retireAuthored?"AND json_extract(p.frozen,'$.edition.mode')='C'":""}
     ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
   return results.filter(row=>{
     const plan=JSON.parse(row.frozen);
@@ -153,6 +154,9 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
   valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && (topicRequest||["C","D","F"].includes(mode)) &&
     typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest||set?5:bank?4:3));
+  // Before nonce replay, budget accounting, cleanup, reads and any body writes.
+  if(auth.retireAuthored && mode!=="C")
+    return fail("supply_retired","新方式の教材は供給準備中です。開始済みの受験は履歴から開けます。");
   const release=auth.empirical?.[subject];
   const unavailable=()=>practice?fail("practice_hold","この演習の承認・利用条件を確認できません。"):fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
   if(bank&&(!release||release.catalog!==pin))return unavailable();
@@ -178,7 +182,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   };
   const prior=await replay();if(prior)return prior;
   if(guest && await guestBudgetFull(db,guestDay(second())))return await replay()??guestQuota();
-  await reapExpired(db,bucket,owner);
+  await reapExpired(db,bucket,owner,auth.retireAuthored);
   const now=second();
   const quotaSql="SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?";
   // Same owner + subject; at most four recent papers. No grades or

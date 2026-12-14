@@ -196,14 +196,18 @@ async function retire(db,bucket,item) {
 
 // No scheduler or scans of the entire bank. Expire only UNSTARTED plans;
 // retry interrupted tombstones. Every call is owner-scoped and bounded.
-export async function reapExpired(db,bucket,owner) {
+export async function reapExpired(db,bucket,owner,cOnly=false) {
+  // After cutover, creating C must not garbage-collect pre-cutover D/E/F
+  // material. A learner's explicit reviewed-copy operation is independent.
+  const keepOld=cOnly?`AND EXISTS(SELECT 1 FROM plans p
+    WHERE p.id=m.plan_id AND p.owner=m.owner AND json_extract(p.frozen,'$.edition.mode')='C')`:"";
   const [,pending]=await db.batch([
     db.prepare(`UPDATE material_life SET state='retiring',revision=revision+1,changed=unixepoch(),reason='expired'
       WHERE owner=? AND plan_id IN (SELECT plan_id FROM material_life m WHERE m.owner=?
         AND m.state='active' AND m.unstarted_until<=unixepoch()
         AND NOT EXISTS(SELECT 1 FROM attempts WHERE plan_id=m.plan_id)
-        ORDER BY m.unstarted_until LIMIT 8)`).bind(owner,owner),
-    db.prepare("SELECT * FROM material_life WHERE owner=? AND state='retiring' ORDER BY changed LIMIT 8").bind(owner)
+        ${keepOld} ORDER BY m.unstarted_until LIMIT 8)`).bind(owner,owner),
+    db.prepare(`SELECT m.* FROM material_life m WHERE m.owner=? AND m.state='retiring' ${keepOld} ORDER BY m.changed LIMIT 8`).bind(owner)
   ]);
   const batch=await Promise.allSettled(pending.results.map(row=>retire(db,bucket,row)));
   return {removed:batch.filter(x=>x.status==="fulfilled").length,pending:batch.filter(x=>x.status==="rejected").length};

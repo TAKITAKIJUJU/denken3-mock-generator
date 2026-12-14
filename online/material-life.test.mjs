@@ -62,6 +62,8 @@ test("personal CBT: pin, expire only unstarted, verified retirement, uncertain R
   await call(path,{id,action:"finish",revision:0},409);
   const form={id,flags:["1"],answers:{"1.1":"2"},selected:"17",write_version:0};
   const paused=await call("save",form);
+  assert.deepEqual(await life.reapExpired(db,bucket,owner,true),{removed:0,pending:0});
+  assert(await get(timeout));
   assert.deepEqual(await life.reapExpired(db,bucket,owner),{removed:1,pending:0});
   assert.equal(await get(timeout),null);
   assert(await get(a));

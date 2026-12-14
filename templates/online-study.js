@@ -85,7 +85,8 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, guest ? "Bは公式過去問の再編成です。問題は公式PDFで開き、採点と振り返りはここで行えます。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      studyNote(guide, guest ? "Bは公式過去問の再編成です。問題は公式PDFで開き、採点と振り返りはここで行えます。" : data.authoredSupply ? "Cは年度別の改変模試、Bは公式過去問の組み合わせです。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      if(data.authoredSupply && !guest)studyNote(guide,"Dの新しい教材は供給準備中です。開始済みの受験は履歴から開けます。");
       if (!data.hold && !guest && data.instant?.some(p=>p.empirical)) studyInstant(data,"D",true);
       if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
@@ -102,6 +103,7 @@ function renderStudy(data) {
     }
   }
   if (path === "/practice") {
+    if(data.authoredSupply)studyNote(app,"E・Fの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。");
     const query = new URLSearchParams(location.search);
     const topic = query.get("topic"), subject = query.get("subject");
     const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));

@@ -47,7 +47,7 @@ function settings(active){
   assert(code.includes(JSON.stringify(trust)));
   return {compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:[{type:"ESModule",path:join(root,"cbt-rollover-fixture.mjs"),
-      contents:'import {personalHandler} from "./personal-entry.mjs"; export default personalHandler("","",{retireSource:true});'},
+      contents:'import {personalHandler} from "./personal-entry.mjs"; export default personalHandler("","",{retireSource:true,retireAuthored:false});'},
       ...runtimeModules.map(n=>({type:"ESModule",path:join(root,n+".mjs"),...(n==="empirical-runtime"?{contents:code}:{})}))],
     bindings:{HOST:host,CATALOG:catalog,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972181011"},

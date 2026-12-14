@@ -120,7 +120,7 @@ async function setup(db,bank,p,guest){
 async function local(active){
  const m=new Miniflare({
   compatibilityDate:"2026-07-30",modulesRoot:root,
-  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";export default guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)});`},
+  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";export default guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)},{retireAuthored:false});`},
     ...[...runtimeModules,"guest-entry"].map(n=>({type:"ESModule",path:join(root,n+".mjs"),
      ...(n==="empirical-runtime"?{contents:active?injected:disabled}:{})}))],
   bindings:{HOST:"cbt.tshr-admin.com",CATALOG:pp,PERSONAL_OWNER:"yes",PERSONAL_KEY:login,PERSONAL_HISTORY_KEY:identity,

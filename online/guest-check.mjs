@@ -16,7 +16,7 @@ const login=randomBytes(32).toString("hex"),identity=randomBytes(32).toString("h
 const modules=[...runtimeModules,"guest-entry"];
 const m=new Miniflare({
   compatibilityDate:"2026-07-30",modulesRoot:root,
-  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";const live=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)}), old=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)},{retireSource:false}); export default {fetch:(r,e)=> (r.headers.get("x-test-old")==="yes"?old:live).fetch(r,e)};`},
+  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";const live=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)},{retireAuthored:false}), old=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)},{retireSource:false,retireAuthored:false}); export default {fetch:(r,e)=> (r.headers.get("x-test-old")==="yes"?old:live).fetch(r,e)};`},
     ...modules.map(n=>({type:"ESModule",path:join(root,n+".mjs")}))],
   bindings:{HOST:"cbt.tshr-admin.com",CATALOG:pp,PERSONAL_OWNER:"yes",PERSONAL_KEY:login,PERSONAL_HISTORY_KEY:identity,
     GUEST_READY:"yes",GUEST_CATALOG:gp},

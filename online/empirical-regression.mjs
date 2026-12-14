@@ -27,7 +27,7 @@ const out={test:'owner-personal actual bank: existing modes only, not empirical 
 const instance=new Miniflare({
  compatibilityDate:'2026-07-30',modulesRoot:root,
  modules:[{type:'ESModule',path:join(root,'private-test-local.mjs'),
- contents:'import {personalHandler} from "./personal-entry.mjs"; export default personalHandler("","",{retireSource:true});'},...modules],
+ contents:'import {personalHandler} from "./personal-entry.mjs"; export default personalHandler("","",{retireSource:true,retireAuthored:false});'},...modules],
  bindings:{HOST:host,PERSONAL_OWNER:'yes',PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin},
  ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:'972179011'},START_LIMIT:{simple:{limit:200,period:60},namespace_id:'972179012'}},
  d1Databases:{DB:'one-owner'},r2Buckets:{BANK:'workbooks'},outboundService:()=>{throw Error('egress forbidden');}

@@ -82,6 +82,24 @@ export function studyMode(plan) {
   return plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode;
 }
 
+// New use only. Never apply this filter to permitted(), snapshots, review,
+// recovery or existing attempts. D pins and old variant recipes are archival.
+// E/F source drills are disjoint from the authored bank, also for guests.
+// Unknown/mixed lineages are quarantined as a whole (no pool rewriting).
+export function withdrawn(catalog,item,auth) {
+  if(!auth?.retireAuthored)return false;
+  const mode=item?.edition?.mode ?? item?.mode;
+  if(mode==="C" || mode==="A")return false;
+  if(!["B","E","F"].includes(mode) || item.generated)return true;
+  return !Array.isArray(item.keys)||!item.keys.length||item.keys.some(key=>{
+    const origin=catalog.members?.[key]?.binding?.meta?.origin;
+    return origin?.kind!=="source"||origin.status!=="official-written";
+  });
+}
+const requireCurrent=(catalog,item,auth)=>{
+  if(withdrawn(catalog,item,auth))throw new RangeError("supply retired");
+};
+
 const currentPin = (plan,hash,auth) => !auth?.admission ||
   (plan.catalog===hash && plan.admission===auth.admission);
 
@@ -111,6 +129,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
       throw new RangeError();
     if (retireSource && catalog.courses[index]?.mode === "A") throw new RangeError("source course retired");
+    requireCurrent(catalog,catalog.courses[index],auth);
     const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
       ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
     let row = await find();
@@ -126,11 +145,13 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     }
     if (!row || row.course_index!==index) throw new RangeError();
     const plan = JSON.parse(row.frozen);
+    requireCurrent(catalog,plan,auth);
     if (!currentPin(plan,hash,auth) || !permitted(catalog,plan,auth)) throw new RangeError();
     return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
   }
 
   const parsed = parsePoolIntent(catalog, doc);
+  requireCurrent(catalog,parsed.pool,auth);
   if (autoSelect) {
     if (parsed.pool.kind !== "topic_drill" || parsed.topic !== "all") throw new RangeError();
     parsed.intentKey.kind = "weakness_drill";
@@ -178,6 +199,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
   if (existing.stage === "ready") {
     if (existing.course_index !== -(parsed.poolIndex + 1) || !existing.frozen) throw new RangeError();
     const plan = JSON.parse(existing.frozen);
+    requireCurrent(catalog,plan,auth);
     if (plan.assembly?.intentSig !== intentSig || !currentPin(plan,hash,auth) || !permitted(catalog,plan,auth) ||
         !await currentAssemblyContract(catalog,plan)) throw new RangeError();
     return {planId:existing.plan_id,jobId:existing.id,stage:"ready",...planSummaryResponse(plan)};
@@ -198,6 +220,14 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
+  if(withdrawn(catalog,plan,auth)){
+    // A retry of an already committed start reads the attempt itself. No
+    // INSERT on this path, even if a plan was pinned before the cutover.
+    const prior=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
+      .bind(owner,planId,request).first();
+    if(!prior || prior.plan!==row.frozen)throw new RangeError("supply retired");
+    return {row:prior};
+  }
   if ((retireSource && plan.edition?.mode === "A") ||
       (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
     // An already-started attempt may be replayed while its members remain permitted.
