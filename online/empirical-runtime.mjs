@@ -3,7 +3,7 @@
 // catalog hash -> subject -> {manifest, admission, until} (UTC Unix seconds).
 import {composeEmpiricalD,resolveEmpiricalRows,measureProfile} from "./empirical-d.mjs";
 import {fingerprint,versions,components} from "./contracts.mjs";
-const TRUSTED=Object.freeze({});
+const TRUSTED=Object.freeze({"9236afa693664440844b5e18bc75a7ae6513417558f74e2ea1da9a1abec5f89c":{"law":{"manifest":"ada1d347c357544f247e64512f1ce2d64ca7976177af38fbdea9749aba475f91","admission":"e8a72ae1add946fd09f1d2d7326b2c7d135024dc1e129c3776e1e356ee84bef0","until":1806505200}}});
 const hash=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)&&s!=="0".repeat(64);
 const insist=ok=>{if(!ok)throw new RangeError("empirical HOLD");};
 const text=x=>typeof x==="string"&&x.trim().length>0;
