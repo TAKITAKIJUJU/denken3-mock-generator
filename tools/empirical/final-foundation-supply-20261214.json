@@ -111,5 +111,20 @@
         "lower": 3
       }
     }
+  },
+  "production": {
+    "active": true,
+    "deployment": "e7a292af-f0c2-45a5-bb0a-f6524b8800b2",
+    "version": "219c0a7a-9f05-460e-8b5b-698934ed4fa6",
+    "previousVersion": "8eb73277-f443-4c4f-a184-3af8883b3868",
+    "commit": "17f6703f62974daff9d8b83ea12689e2f49ade6e",
+    "moduleDelta": "TRUSTED pins only, 16 module hashes compared",
+    "retainedPriorPairsPerChangedSubject": 3,
+    "privateR2Readback": 7,
+    "runtimeAndBindingsUnchanged": true,
+    "publicProbeUnchanged": true,
+    "noD1Change": true,
+    "liveOwnerAttempt": "NOT_RUN; staged local Miniflare runs only",
+    "rollback": "Activate previous Worker version at 100%; leave immutable objects and D1 intact"
   }
 }
