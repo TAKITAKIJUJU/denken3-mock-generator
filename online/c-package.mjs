@@ -89,6 +89,16 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
     assert(hash(digest)&&createHash("sha256").update(await readEvidence(digest)).digest("hex")===digest,
       "C: evidence missing or changed");
   }
+  if(v2){
+    assert(hash(pkg.keyTranscriptSha256)&&receipt.evidence.keyTranscript===pkg.keyTranscriptSha256&&
+      receipt.evidence.answers!==pkg.keyTranscriptSha256,"C: independently pinned original key transcription required");
+    const keyed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await readEvidence(pkg.keyTranscriptSha256)));
+    assert(keyed.sitting===sitting&&keyed.answer_sha256===receipt.evidence.answers&&
+      Array.isArray(keyed.key_pages)&&keyed.key_pages.length&&keyed.key_pages.every(p=>Number.isSafeInteger(p)&&p>0)&&
+      Array.isArray(keyed.rows)&&keyed.rows.length===slots.length&&keyed.rows.every((r,i)=>
+        r.number===slots[i].number&&Array.isArray(r.positions)&&r.positions.length===slots[i].points.length&&
+        r.positions.every(c=>Number.isSafeInteger(c)&&c>=1&&c<=5)),"C: key transcription frame mismatch");
+  }
   assert(items.length===slots.length&&items.length<=20&&profile.maximum===100&&
     (subject==="law"?day(sourceDay)&&sourceDay<=profile.session&&day(profile.legal_reference_day):
      sourceDay===null&&profile.legal_reference_day===null),"C: incomplete or unsupported");
@@ -97,6 +107,8 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   const label=subjects[subject]+" C · "+rules.year+"年度"+terms[rules.term]+" 改変"+tag+" v"+revision;
   const course={mode:"C",rules,keys:[],shuffled:false,choices:[],label,
     note:"公表筆記の年度別改変版（固定）。当該回の出題構成。難易度は未校正。"+
+      (v2?" 出典：電気技術者試験センター公表 "+rules.year+"年度"+terms[rules.term]+
+        " 第三種電気主任技術者試験・"+subjects[subject]+"（問題を改変）。":"")+
       (sourceDay?"法令基準日：原典 "+sourceDay+" / 改変 "+profile.legal_reference_day+"。":"")};
   const members={},objects=new Map(),rows=[],seen=new Set();
   for(const [i,x] of items.entries()){
@@ -130,7 +142,7 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   await prepare(temp,course,packageSha,k=>objects.get(k),{ok:true,mode:"owner-personal",
     ownerMembers:new Map(Object.entries(members)),enforceDisplay:true});
   const traces=v2?{set_id:pkg.set_id,sourceDay,
-    sourceSha:await fingerprint([receipt.evidence.paper,items.map(i=>i.occurrence)]),
+    sourceSha:await fingerprint([receipt.evidence.paper,receipt.evidence.answers,pkg.keyTranscriptSha256,items.map(i=>i.occurrence)]),
     units:await Promise.all(items.map(unitOf))}:{};
   return {schema:v2?"c-fixed-v2":"c-fixed-v1",...traces,packageSha,pin,revision,frameSha,rules,rows,label,note:course.note,
     choices:course.choices,maximum:course.maximum,seconds:course.seconds};

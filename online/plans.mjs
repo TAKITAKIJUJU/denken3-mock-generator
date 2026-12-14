@@ -220,13 +220,13 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
-  let fixedReplay=null;
-  if(plan.generated?.kind==="fixed-c"||withdrawn(catalog,plan,auth)){
-    fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
+  const fixedC=plan.generated?.kind==="fixed-c",retired=withdrawn(catalog,plan,auth);
+  if(fixedC||retired){
+    const fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();
     if(fixedReplay?.plan===row.frozen)return {row:fixedReplay};
   }
-  if(withdrawn(catalog,plan,auth)||!startableC(auth,plan))
+  if(retired||!startableC(auth,plan))
     throw new RangeError("supply retired");
   if ((retireSource && plan.edition?.mode === "A") ||
       (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
@@ -240,7 +240,6 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   const prepared = await load(plan);
   if (checkAdmission) await checkAdmission();
   const id = crypto.randomUUID(), now = seconds();
-  const fixedC=plan.generated?.kind==="fixed-c";
   const fixedCUntil=fixedC?auth.cEditions.find(e=>e.key===plan.generated.edition&&
     e.approval===plan.generated.approval&&e.object===plan.generated.packet&&
     e.sitting===plan.edition.rules.sitting)?.until:null;
@@ -303,13 +302,16 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
   const parts = view.questions.flatMap((q,i)=>{
     const {binding:{meta},source,order} = plan.entries[i];
     const {prior_member:member,prior_family:family,prior_source:original} = events[i];
+    // Newly approved C packages bind the designated skill without
+    // requiring a calibrated difficulty or step count.
+    const skills=meta.demand?.skills??(plan.generated?.set_id&&mode==="C"?meta.secondary:[]);
     return q.parts.map((p,j)=>{
       const chosen = answers[p.slot];
       const status = q.optional && selected!==q.number ? (selected===null?"unselected":"excluded")
         : !chosen?"unanswered":chosen===String(keys[p.slot].correct)?"correct":"wrong";
       return {slot:p.slot,id:meta.id,revision:meta.revision,family:meta.family,source,
         topic:meta.topic,secondary:meta.secondary,prior:{member,family,source:original},
-        ...(meta.demand?.skills?.length ? {skills:[...new Set(meta.demand.skills)]} : {}),
+        ...(skills?.length ? {skills:[...new Set(skills)]} : {}),
         first:member||family||original ? false : source && original===null ? null : true,
         choice:chosen?order[j][Number(chosen)-1]:null,
         status,points:p.points,earned:status==="correct"?p.points:0};

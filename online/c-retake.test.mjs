@@ -74,7 +74,10 @@ test("B01–08: independent fixed C sets, first start, revision, recovery, and n
   const graded=await api("submit",save);
   assert.equal(graded.review[answerSlot].correct,alpha.pkg.items[0].row.parts[0].correct);
   assert.equal(graded.result.maximum,100);
-  assert.equal((await api("analysis?subject=theory&mode=C")).totals.attempts,1);
+  const analytics=await api("analysis?subject=theory&mode=C");
+  assert.equal(analytics.totals.attempts,1);
+  assert.equal(analytics.topics[0].topic,"theory:静電気");
+  assert.equal(analytics.skills[0].topic,alpha.pkg.items[0].skill);
   const life=await api("material-life",{id:opened.id,action:"finish",revision:graded.retention.revision});
   assert.equal(life.state,"removed");
   const b=await api("start",open(pending));clean(b);
@@ -90,4 +93,11 @@ test("B01–08: independent fixed C sets, first start, revision, recovery, and n
   assert.equal((await api("start",open(pending),409)).reasonCode,"supply_retired");
   assert.equal((await api("instant",choose())).reasonCode,"no_new_c_set");
   assert.equal((await api("history")).history.length,2);
+  const recovery=await api("recovery-code",{});
+  const restored=await app.request("/api/recover",{code:recovery.code},secondBrowser);
+  assert.equal(restored.status,200);
+  const session=restored.headers.get("set-cookie").split(";")[0];
+  const cookie="__Host-cbt_private="+app.key+"; "+session;
+  assert.equal((await api("session",{id:b.id},200,{cookie})).id,b.id);
+  assert.equal((await api("history",undefined,200,{cookie})).history.length,2);
 });

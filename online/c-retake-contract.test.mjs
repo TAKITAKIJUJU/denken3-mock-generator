@@ -69,6 +69,9 @@ test("A09/B05: receipt, edition, stored bytes and packet metadata must agree",as
   const original=await fixtureSet(0,"alpha");
   const image=await build(original),e=image.index.editions[0];
   for(const change of [
+    f=>delete f.pkg.keyTranscriptSha256,f=>delete f.receipt.evidence.keyTranscript,
+    f=>{f.pkg.keyTranscriptSha256=f.receipt.evidence.keyTranscript=f.receipt.evidence.answers;},
+    f=>{f.pkg.keyTranscriptSha256=f.receipt.evidence.keyTranscript=f.receipt.evidence.paper;},
     f=>f.pkg.set_id="bravo",f=>f.receipt.set_id="bravo",f=>delete f.receipt.evidence.specialist,
     f=>f.receipt.schema="c-approval-v1",f=>f.receipt.state="withdrawn",f=>f.receipt.until=1,
     f=>f.pkg.set_id=f.receipt.set_id="a/b",f=>f.pkg.set_id=f.receipt.set_id="a".repeat(49),

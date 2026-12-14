@@ -607,7 +607,7 @@ function studyInstant(data,mode,empirical=false) {
       if(!grouped)return;
       element("option","未出題の改変セットを優先",cVersion).value="";
       for(const item of selected().cEditions.filter(e=>"sitting:"+e.sitting===edition.value))
-        element("option",item.label+"（指定して受験）",cVersion).value=item.key;
+        element("option",item.label.replace(/^.*?改変(?=セット )/,"")+"（指定して受験）",cVersion).value=item.key;
     };
     const update=()=>{
       const {cEditions:entries=[],cSittings:sittings=[]}=selected()??{};

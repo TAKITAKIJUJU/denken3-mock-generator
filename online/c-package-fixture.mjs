@@ -14,9 +14,12 @@ const base={schema:2,personal:{purpose:"denken3-owner-only-v1",revision:1},membe
 export const basePin=await fingerprint(base);
 const evidenceObjects=new Map();
 export const readEvidence=k=>evidenceObjects.get(k);
-async function fake(tag){
-  const value=["synthetic-ONLY",tag],k=await fingerprint(value);
+export async function storeSyntheticEvidence(value){
+  const k=await fingerprint(value);
   evidenceObjects.set(k,canonicalBytes(value));return k;
+}
+async function fake(tag){
+  return storeSyntheticEvidence(["synthetic-ONLY",tag]);
 }
 export async function fixture(index,revision=1){
   const rules=structuredClone([primary,second,other.power,other.law][index]);
