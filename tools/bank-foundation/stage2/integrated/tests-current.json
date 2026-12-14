@@ -10,7 +10,7 @@
       "exitCode": 0,
       "tests": 9,
       "skipped": 0,
-      "outputSha256": "9d820a077b50ab09c21a7742ab75eb7f3ad442d9f08edeb4a256d64a2522a039",
+      "outputSha256": "6bc6d450f04e579dd47e5d8d0c18019e2d0ee3cbc17cce11c1e39f774113345a",
       "outputBytes": 1320,
       "mayApprove": false
     },
@@ -21,7 +21,7 @@
       "exitCode": 0,
       "tests": 5,
       "skipped": 0,
-      "outputSha256": "145aeb5fce0151c793ab5b33e325a8f8c617a5cfc625c3a9bd06d3329559834c",
+      "outputSha256": "11eb9a6337a75fce7d2edf66d798841bdf63df1bb9e05e1b412320b7c0f6866f",
       "outputBytes": 515,
       "mayApprove": false
     },
@@ -32,8 +32,19 @@
       "exitCode": 0,
       "tests": 5,
       "skipped": 0,
-      "outputSha256": "771d3873d19a30cae0e8efae59fbc92f822e05486ef48b902e35bc3a63634d34",
+      "outputSha256": "1b80a5aabf083992d41b296c519cbe8b4daa60bba6a4588fd3903f728968b317",
       "outputBytes": 555,
+      "mayApprove": false
+    },
+    {
+      "gate": "bench",
+      "status": "PASS",
+      "reason": "tests_only",
+      "exitCode": 0,
+      "tests": 7,
+      "skipped": 0,
+      "outputSha256": "f764aa5efa80cc87347a4a1b78c122b613324ba6d98c64033dc4a743b975e0a8",
+      "outputBytes": 818,
       "mayApprove": false
     }
   ]

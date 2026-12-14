@@ -44,13 +44,16 @@ def command(prof,root,node=None):
     tests=sorted(str(x) for x in path.glob("*.test.mjs") if x.is_file())
     return [str(Path(actual).resolve()),"--test",*tests] if actual and tests else None
 
-def run(prof,argv,root,deadline):
+def run(prof,argv,root,deadline,online=None):
     if not argv:return {"gate":prof,"status":"NOT_RUN","reason":"suite_or_runtime_unavailable","mayApprove":False}
     with tempfile.TemporaryDirectory(prefix="bank-stage2-") as p:
         path=Path(p)
+        env=environment(path)
+        if prof=="bench" and online is not None:
+            env["BENCH_ONLINE"]=str(online)
         with (path/"test.log").open("w+b") as log:
             proc=subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
-                            env=environment(path),start_new_session=True,preexec_fn=limit)
+                            env=env,start_new_session=True,preexec_fn=limit)
             timeout=False
             try:code=proc.wait(timeout=deadline)
             except subprocess.TimeoutExpired:
@@ -91,10 +94,14 @@ def main():
     ap.add_argument("--suite",action="append",choices=tuple(PROFILES))
     ap.add_argument("--deadline",type=int,default=45)
     ap.add_argument("--node",type=Path,help="absolute path to pinned node executable")
+    ap.add_argument("--online",type=Path,help="explicit path to vetted Worker modules for bench fixtures")
     args=ap.parse_args()
     if not 1<=args.deadline<=MAX_DEADLINE:ap.error("deadline must be 1..120 seconds per process")
     if args.node and not args.node.is_absolute():ap.error("node path must be absolute")
-    report=[run(x,command(x,HERE,args.node),HERE,args.deadline) for x in dict.fromkeys(args.suite or PROFILES)]
+    online=(args.online or HERE.parents[1]/"online").resolve()
+    chosen=dict.fromkeys(args.suite or PROFILES)
+    report=[run(x,command(x,HERE,args.node) if x!="bench" or (online/"empirical-d.mjs").is_file() else None,
+                HERE,args.deadline,online=online) for x in chosen]
     print(json.dumps({"schema":"bank-stage2-suite/1","scope":"offline fixtures; never approval",
                       "deadlinePerSuite":args.deadline,"results":report},indent=2))
     return 0 if all(x["status"]=="PASS" for x in report) else 1
