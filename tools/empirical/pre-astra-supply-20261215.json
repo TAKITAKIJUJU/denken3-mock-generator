@@ -1,0 +1,153 @@
+{
+  "scope": "owner-only; staged local, production activation separate",
+  "basis": "04fbdda1c66f815eed999fc797dc6e4617f8d8d0",
+  "total": 138,
+  "diagnosticState": "HOLD",
+  "subjects": {
+    "theory": {
+      "approved": 49,
+      "reachable": 49,
+      "uniqueFamilies": 49,
+      "added": 2,
+      "addedFamilies": 2,
+      "profiles": 2,
+      "compositions": 192,
+      "diagnostic": "HOLD",
+      "gaps": {
+        "alternative-family": 5,
+        "depends-on-token-vector": 8,
+        "single-id": 23
+      },
+      "minimumRelatedPairMaximumFor2": null,
+      "minimumRelatedPairMaximumFor3": null,
+      "minimumRelatedPairMaximumFor5": null,
+      "staged": {
+        "http": {
+          "subject": "theory",
+          "cases": 4,
+          "profiles": 2,
+          "attempts": 4,
+          "allRequired": true,
+          "egress": 0
+        },
+        "coverage": {
+          "subject": "theory",
+          "eligible": 49,
+          "profiles": 2,
+          "reachedProfiles": 2,
+          "exact": 192,
+          "reached": 189,
+          "unreached": 3,
+          "common": 0,
+          "commonFamilies": 0,
+          "commonAncestorOrFamily": 0,
+          "potentialProduction": 12,
+          "seeds": 1024,
+          "rejectedSeeds": 0,
+          "fallbacks": 0,
+          "repeatSuppression": {
+            "avoided": 189
+          }
+        },
+        "refusal": {
+          "subject": "theory",
+          "checks": 28,
+          "originalWorking": true
+        }
+      }
+    },
+    "power": {
+      "approved": 45,
+      "reachable": 45,
+      "uniqueFamilies": 45,
+      "added": 1,
+      "addedFamilies": 1,
+      "profiles": 2,
+      "compositions": 96,
+      "diagnostic": "HOLD",
+      "gaps": {
+        "alternative-family": 9,
+        "depends-on-token-vector": 2,
+        "single-id": 23
+      },
+      "minimumRelatedPairMaximumFor2": {
+        "cap": 0,
+        "lower": 2,
+        "upper": 2
+      },
+      "minimumRelatedPairMaximumFor3": {
+        "cap": 11,
+        "lower": 3,
+        "upper": 3
+      },
+      "minimumRelatedPairMaximumFor5": {
+        "cap": 13,
+        "lower": 6,
+        "upper": 6
+      },
+      "staged": {
+        "http": {
+          "subject": "power",
+          "cases": 2,
+          "profiles": 2,
+          "attempts": 2,
+          "allRequired": true,
+          "egress": 0
+        },
+        "coverage": {
+          "subject": "power",
+          "eligible": 45,
+          "profiles": 2,
+          "reachedProfiles": 2,
+          "exact": 96,
+          "reached": 96,
+          "unreached": 0,
+          "common": 0,
+          "commonFamilies": 0,
+          "commonAncestorOrFamily": 0,
+          "potentialProduction": 18,
+          "seeds": 1024,
+          "rejectedSeeds": 0,
+          "fallbacks": 0,
+          "repeatSuppression": {
+            "avoided": 96
+          }
+        },
+        "refusal": {
+          "subject": "power",
+          "checks": 28,
+          "originalWorking": true
+        }
+      }
+    },
+    "law": {
+      "approved": 44,
+      "reachable": 44,
+      "uniqueFamilies": 36,
+      "added": 0,
+      "addedFamilies": 0,
+      "profiles": 3,
+      "compositions": 20,
+      "diagnostic": "PASS",
+      "gaps": {
+        "single-family": 3,
+        "single-id": 36
+      },
+      "minimumRelatedPairMaximumFor2": {
+        "cap": 0,
+        "lower": 2,
+        "upper": 2
+      },
+      "minimumRelatedPairMaximumFor3": {
+        "cap": 2,
+        "lower": 3,
+        "upper": 3
+      },
+      "minimumRelatedPairMaximumFor5": {
+        "cap": 13,
+        "lower": 20,
+        "upper": 20
+      }
+    }
+  }
+}
