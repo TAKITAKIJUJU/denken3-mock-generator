@@ -91,7 +91,9 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
         forwarded=new Request(req,{headers:h});
       }
       return app.fetch(forwarded,{HOST:env.HOST,ISOLATED:"yes",DB:env.DB,BANK:env.BANK,
-        API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG});
+        API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG,
+        // C addenda are test-host only. No production, preview or guest pin.
+        ...(u.hostname==="denken3-final.test" ? {PERSONAL_C_PIN:env.PERSONAL_C_PIN} : {})});
     }catch{return denied();}
   }};
 }

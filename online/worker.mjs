@@ -293,6 +293,12 @@ async function api(request, env, path, extension, verifyRelease) {
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
+  if(personal && auth?.ok && env.PERSONAL_C_PIN && extension.instant?.readCAddendum &&
+      ["/api/courses","/api/instant","/api/start"].includes(path)){
+    // Fail closed on this optional addendum only. Preserve the base catalog
+    // and all started attempts if the isolated addendum is absent or broken.
+    auth.cEditions=await extension.instant.readCAddendum(catalog,catalogPin,()=>object(env,env.PERSONAL_C_PIN));
+  }
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
   let checkAdmission, guard;

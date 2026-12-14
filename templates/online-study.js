@@ -590,15 +590,28 @@ function studyBank(bank,mode,subject,topic) {
 function studyInstant(data,mode,empirical=false) {
   const section=studyPanel(empirical?"D 筆記試験再現型":mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試を生成":"F 弱点から新しい問題を作る");
   if(mode==="F")section.id="fresh-weakness";
-  studyNote(section,empirical?"公開された筆記試験を基準に、分野・配点・形式を保って承認済みの設問を組み合わせます。再出題の区分が未確定の箇所は、観測と矛盾しない範囲に限ります。非公開のCBT問題を集計したものではありません。":mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
+  studyNote(section,empirical?"公開された筆記試験を基準に、分野・配点・形式を保って承認済みの設問を組み合わせます。再出題の区分が未確定の箇所は、観測と矛盾しない範囲に限ります。非公開のCBT問題を集計したものではありません。":mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点を保った改変模試です。固定版では再出題、数値変種では対応設問のみ再生成します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
   const choices=data.instant.filter(x=>x[empirical?"empirical":mode]).map(x=>[x.subject,x.label]);
   const preferred=new URLSearchParams(location.search).get("subject");
   const subject=studySelect(section,"科目",choices,preferred||choices[0][0]);
+  const edition=mode==="C"?studySelect(section,"年度・試験回",[],""):null;
+  if(edition){
+    const update=()=>{
+      const entries=data.instant.find(x=>x.subject===subject.value)?.cEditions??[];
+      edition.replaceChildren();
+      if(entries.length!==1)element("option","試験回を選択",edition).value="";
+      for(const entry of entries)element("option",entry.label,edition).value=entry.key;
+    };
+    subject.addEventListener("change",update);
+    update();
+  }
   const status=element("p",undefined,section);status.setAttribute("role","status");
   let previous=null;
   button(section,empirical?"再現型を生成する":mode==="D"?"模試を生成する":mode==="C"?"改変模試を生成する":"弱点から新規作問",async()=>{
     if(busy||modal)return;
-    if(previous?.subject!==subject.value)previous={subject:subject.value,request:crypto.randomUUID()};
+    if(edition&&!edition.value){status.textContent="年度・試験回を選んでください。";return;}
+    if(previous?.subject!==subject.value||previous?.edition!==edition?.value)
+      previous={subject:subject.value,...(edition?{edition:edition.value}:{}),request:crypto.randomUUID()};
     busy=true;status.textContent="出題と採点条件を検算しています。";
     try {
       const p=await api("instant",{...previous,mode,...(empirical?{variant:"empirical"}:{})});

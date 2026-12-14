@@ -11,18 +11,19 @@ export const runtimeModules=[
   "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
-export async function privateRuntime({pin,objects,page="",policy="",persist}){
+export async function privateRuntime({pin,objects,page="",policy="",persist,cPin}){
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
-  const instance=new Miniflare({compatibilityDate:"2026-07-30",modulesRoot:root,
+  const options={compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:[{type:"ESModule",path:resolve(root,"local-private.mjs"),
       contents:`import {personalHandler} from "./personal-entry.mjs";export default personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)});`},
       ...runtimeModules.map(n=>({type:"ESModule",path:resolve(root,n+".mjs")}))],
-    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin},
+    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(cPin?{PERSONAL_C_PIN:cPin}:{})},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
       START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
     d1Databases:{DB:"one-owner"},r2Buckets:{BANK:"workbooks"},
     ...(persist?{d1Persist:join(persist,"d1"),r2Persist:join(persist,"r2")}:{})
-  });
+  };
+  const instance=new Miniflare(options);
   try{
     const db=await instance.getD1Database("DB"),bucket=await instance.getR2Bucket("BANK");
     for(const f of (await readdir(join(root,"migrations"))).filter(x=>x.endsWith(".sql")).sort()){
@@ -34,6 +35,8 @@ export async function privateRuntime({pin,objects,page="",policy="",persist}){
       instance.dispatchFetch(origin+path,{method:doc==null?"GET":"POST",
         headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,"Content-Type":"application/json"}),...extra},
         body:doc==null?undefined:JSON.stringify(doc)});
-    return {instance,db,bucket,host,origin,key,history,request,close:()=>instance.dispose()};
+    return {instance,db,bucket,host,origin,key,history,request,
+      mountC:digest=>instance.setOptions({...options,bindings:{...options.bindings,PERSONAL_C_PIN:digest}}),
+      close:()=>instance.dispose()};
   }catch(e){await instance.dispose();throw e;}
 }

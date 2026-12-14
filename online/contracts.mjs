@@ -114,6 +114,15 @@ export async function authorizeCatalog(catalog,trustPem) {
   return {mode:"synthetic",ok:true};
 }
 
+// An admission may authorize starts, not rewrite an attempt. Withdrawing
+// an edition blocks pending plans; prior personal snapshots remain private.
+export function startableC(auth,plan) {
+  const g=plan.generated;
+  if(g?.kind!=="fixed-c")return true;
+  return Boolean(auth?.cEditions?.some(e=>e.key===g.edition&&e.approval===g.approval&&
+    e.object===g.packet&&e.sitting===plan.edition.rules.sitting&&e.until*1000>Date.now()));
+}
+
 export function summary(course) {
   const {rules,keys,choices} = course;
   const {profile:p,slots,year,term,sitting} = rules;

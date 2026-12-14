@@ -1,5 +1,5 @@
 import {assemblePoolPlan} from "./assembly.mjs";
-import {fingerprint,prepare,permitted,summary} from "./contracts.mjs";
+import {fingerprint,prepare,permitted,summary,startableC} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
@@ -229,6 +229,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
     return {row:prior};
   }
   if ((retireSource && plan.edition?.mode === "A") ||
+      !startableC(auth,plan) ||
       (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
     // An already-started attempt may be replayed while its members remain permitted.
     const started = await db.prepare("SELECT 1 FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
