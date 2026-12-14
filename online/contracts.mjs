@@ -283,6 +283,29 @@ function sameContract(a,b) {
   catch { return false; }
 }
 
+// Only the server's explicit, still-valid pair for this subject/catalogue may
+// reopen a frozen plan. Updating the active pool must not strand saved attempts;
+// nor can a former pool be chosen for a new request. Keep each original expiry.
+export function empiricalIdentity({catalog,manifest,admission,until}) {
+  return {catalog,manifest,admission,until};
+}
+export function empiricalPlanPin(auth,plan) {
+  const subject=plan.edition?.rules?.profile?.subject;
+  const saved=plan.generated?.empirical, live=auth?.empirical?.[subject];
+  if(!auth?.ok||auth.mode!=="owner-personal"||plan.authorization!==auth.mode||
+    !saved||plan.edition?.mode!=="D"||plan.generated.kind!=="empirical"||
+    !["theory","power","law"].includes(subject)||!hex64(live?.catalog)||
+    live.catalog!==plan.catalog||plan.generated.catalog!==plan.catalog)return null;
+  const valid=r=>r&&positive(r.until)&&r.until*1000>Date.now()&&
+    hex64(r.manifest)&&hex64(r.admission)&&r.manifest!==r.admission&&
+    ![r.manifest,r.admission].includes("0".repeat(64));
+  if(!valid(live))return null;
+  const pairs=[live,...(Array.isArray(live.resumeOnly)?live.resumeOnly:[])];
+  const pin=pairs.find(r=>valid(r)&&(!Object.hasOwn(r,"catalog")||r.catalog===plan.catalog)&&
+    r.manifest===saved.manifest&&r.admission===saved.admission);
+  return pin?empiricalIdentity({...pin,catalog:live.catalog}):null;
+}
+
 export function permitted(catalog,plan,auth) {
   if (!plan.edition) return catalog.schema === 1 && plan.keys.every(k=>Object.hasOwn(catalog.members,k));
   const resolved = effectiveAuth(catalog,auth);
@@ -295,12 +318,7 @@ export function permitted(catalog,plan,auth) {
   // Instant plans are created only by the private validated server, then
   // frozen by D1. This path never authorizes mutable or public catalog content.
   if (plan.generated?.kind==="empirical" || plan.generated?.empirical) {
-    const pin=resolved.empirical?.[plan.edition.rules.profile.subject];
-    if(!pin||plan.edition.mode!=="D"||plan.generated.kind!=="empirical"||
-      catalog.personal?.purpose!=="denken3-owner-only-v1"||
-      pin.catalog!==plan.catalog||pin.until*1000<=Date.now()||
-      pin.admission!==plan.generated.empirical?.admission||
-      pin.manifest!==plan.generated.empirical?.manifest)return false;
+    if(catalog.personal?.purpose!=="denken3-owner-only-v1"||!empiricalPlanPin(resolved,plan))return false;
   }
   if (plan.generated) return mode==="owner-personal" && plan.generated.catalog===plan.catalog &&
       /^[0-9a-f]{64}$/.test(plan.generated.catalog) && /^[0-9a-f]{64}$/.test(plan.generated.digest) &&

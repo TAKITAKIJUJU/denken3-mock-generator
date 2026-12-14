@@ -9,6 +9,7 @@ const studySubjects = new Map([["theory","理論"], ["power","電力"], ["law","
 
 function studyFormat(item) {
   if (!studyModes.has(item.mode)) return "旧履歴・形式不明";
+  if (item.mode==="D" && item.label?.endsWith(" D 筆記試験再現型")) return "D 筆記試験再現型";
   const kind = ["E","F"].includes(item.mode) ? "部分演習" : item.format === "variable_mock" ? "可変模試" : "固定模試";
   return item.mode + " " + studyModes.get(item.mode) + " · " + kind;
 }
@@ -513,7 +514,7 @@ function studyJobs(allowRequest) {
 function studyInstant(data,mode,empirical=false) {
   const section=studyPanel(empirical?"D 筆記試験再現型":mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試を生成":"F 弱点から新しい問題を作る");
   if(mode==="F")section.id="fresh-weakness";
-  studyNote(section,empirical?"筆記試験の観測に基づく再現型（部分確定・許容範囲）。分野・配点・形式を保ち、承認済みの設問から編成します。固定模試や従来の生成とは別方式です。非公開CBTとの一致を保証しません。":mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
+  studyNote(section,empirical?"公開された筆記試験を基準に、分野・配点・形式を保って承認済みの設問を組み合わせます。再出題の区分が未確定の箇所は、観測と矛盾しない範囲に限ります。非公開のCBT問題を集計したものではありません。":mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
   const choices=data.instant.filter(x=>x[empirical?"empirical":mode]).map(x=>[x.subject,x.label]);
   const preferred=new URLSearchParams(location.search).get("subject");
   const subject=studySelect(section,"科目",choices,preferred||choices[0][0]);

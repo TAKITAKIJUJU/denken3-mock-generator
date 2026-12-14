@@ -14,7 +14,7 @@ import {bodyKey} from "./material-life.mjs";
 import {checkedSnapshot} from "./analysis.mjs";
 import {versions,fingerprint} from "./contracts.mjs";
 import {profileKey} from "./empirical-d.mjs";
-import {buildEmpirical,releaseFor} from "./empirical-runtime.mjs";
+import {buildEmpirical} from "./empirical-runtime.mjs";
 const [guestRoot,privateRoot,shell]=process.argv.slice(2,5).map(x=>resolve(x));
 const pin=async p=>(await readFile(join(p,"catalog.sha256"),"utf8")).trim();
 const [gp,pp,page,csp]=await Promise.all([pin(guestRoot),pin(privateRoot),readFile(join(shell,"index.html"),"utf8"),readFile(join(shell,"csp.txt"),"utf8")]);
@@ -87,9 +87,12 @@ const checkStore={get:async path=>{
 }};
 for(const s of subjects)await buildEmpirical({bucket:checkStore,release:{...fake[s],catalog:pp},subject:s,rules:course(s).rules,seed:45,label:"TEST"});
 const source=await readFile(join(root,"empirical-runtime.mjs"),"utf8");
-const injected=source.replace("const TRUSTED=Object.freeze({});","const TRUSTED=Object.freeze("+JSON.stringify({[pp]:fake})+");");
-assert.notEqual(injected,source);
-assert.deepEqual(releaseFor(catalog,pp),{});
+// Replace pins in Miniflare memory only. Never let a checked-in release
+// activate unrelated subjects in this test or affect the disabled case.
+const replaceTrust=trust=>source.replace(/^const TRUSTED=Object[.]freeze[(][{].*[}][)];$/m,
+  "const TRUSTED=Object.freeze("+JSON.stringify(trust)+");");
+const disabled=replaceTrust({}),injected=replaceTrust({[pp]:fake});
+assert.notEqual(injected,disabled);
 const mg=await Promise.all((await readdir(join(root,"migrations"))).filter(x=>x.endsWith(".sql")).sort()
   .map(name=>readFile(join(root,"migrations",name),"utf8")));
 async function setup(db,bank,p,guest){
@@ -103,7 +106,7 @@ async function local(active){
   compatibilityDate:"2026-07-30",modulesRoot:root,
   modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";export default guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)});`},
     ...[...runtimeModules,"guest-entry"].map(n=>({type:"ESModule",path:join(root,n+".mjs"),
-     ...(active&&n==="empirical-runtime"?{contents:injected}:{})}))],
+     ...(n==="empirical-runtime"?{contents:active?injected:disabled}:{})}))],
   bindings:{HOST:"cbt.tshr-admin.com",CATALOG:pp,PERSONAL_OWNER:"yes",PERSONAL_KEY:login,PERSONAL_HISTORY_KEY:identity,
     GUEST_READY:"yes",GUEST_CATALOG:gp},
   d1Databases:{DB:"private",GUEST_DB:"guest"},r2Buckets:{BANK:"private-bank",GUEST_BANK:"guest-bank"},

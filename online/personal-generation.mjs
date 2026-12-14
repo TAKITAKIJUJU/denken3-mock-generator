@@ -4,7 +4,7 @@ import {generateVariant} from "./variant-recipes.mjs";
 import {buildEmpirical} from "./empirical-runtime.mjs";
 export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
 import {analysis} from "./analysis.mjs";
-import {fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
+import {empiricalIdentity,empiricalPlanPin,fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
 const subjects=["theory","power","law"];
 const second=()=>Math.floor(Date.now()/1000);
@@ -38,9 +38,7 @@ export async function readyPlans(db,owner,auth){
   return results.filter(row=>{
     const plan=JSON.parse(row.frozen);
     if(plan.generated?.kind!=="empirical")return true;
-    const release=auth?.empirical?.[plan.edition.rules.profile.subject];
-    return release&&release.admission===plan.generated.empirical?.admission&&
-      release.manifest===plan.generated.empirical?.manifest&&release.catalog===plan.catalog;
+    return Boolean(empiricalPlanPin(auth,plan));
   }).map(result);
 }
 function validateRows(output,rules,mode) {
@@ -90,7 +88,10 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const release=auth.empirical?.[subject];
   const unavailable=()=>fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
   if(empirical&&(!release||release.catalog!==pin))return unavailable();
-  const signature=await fingerprint({mode,subject,...(empirical?{variant:"empirical",release}:{})});
+  // Preserve the original nonce signature across expansion of the approved pool.
+  // The resume-only list is *not* a user-selectable generation parameter.
+  const requestHash=pin=>fingerprint({mode,subject,...(empirical?{variant:"empirical",release:empiricalIdentity(pin)}:{})});
+  const signature=await requestHash(release);
   const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
       EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
     ON g.owner=p.owner AND g.plan_id=p.id JOIN material_life l ON l.owner=p.owner AND l.plan_id=p.id
@@ -99,7 +100,10 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     const row=await find();
     if(!row)return null;
     const p=JSON.parse(row.frozen);
-    valid(p.generated?.signature===signature);
+    if(empirical){
+      const priorPin=empiricalPlanPin(auth,p);
+      valid(priorPin&&p.edition.rules.profile.subject===subject&&p.generated.signature===await requestHash(priorPin));
+    }else valid(p.generated?.signature===signature);
     if(!["active","pinned"].includes(row.state)||(!row.started&&row.unstarted_until<=second()))
       return fail("expired","生成した教材は期限切れか削除済みです。新しく生成してください。");
     return result(row);
