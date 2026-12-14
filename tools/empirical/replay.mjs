@@ -8,7 +8,9 @@ import {randomUUID,randomBytes} from "node:crypto";
 import {createRequire} from "node:module";
 import {pathToFileURL} from "node:url";
 import {context,raw,sha,sig,checkAssignment} from "./multi-lib.mjs";
-const [source,privateBank,guestBank,packet,out,ledgerPath]=process.argv.slice(2);
+const cli=process.argv.slice(2);
+const previousOnly=cli.includes("--previous-only");
+const [source,privateBank,guestBank,packet,out,ledgerPath]=cli.filter(x=>x!=="--previous-only");
 assert(out,"node replay.mjs ONLINE PRIVATE_BANK GUEST_BANK PACKET PRIVATE_OUTPUT [LEDGER.json]");
 const root=resolve(source);
 const {Miniflare}=createRequire(join(root,"package.json"))("miniflare");
@@ -75,7 +77,7 @@ try{
   assert.equal((await db.prepare("SELECT count(*) n FROM plans").first()).n,0);
   const coverage=new Map(m.profiles.map(p=>[p.id,new Set(subject==="theory"?["17","18"]:["all"])]));
   const more=()=>[...coverage.values()].some(s=>s.size);
-  let prev=null,parts=0,total=0;
+  const recent=[];let prev=null,parts=0,total=0;
   for(let i=0;i<12&&more();i++){
     const doc=ask(),plan=await api("instant",doc);
     assert.equal(plan.stage,"ready");assert.equal(plan.generated,0);assert.equal(plan.kind,"empirical");tidy(plan);
@@ -86,15 +88,15 @@ try{
     assert(ep.manifest===pins.manifest&&ep.admission===pins.admission);
     const p=m.profiles.find(prof=>prof.id===ep.profile);
     const drawn=d.composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,
-      seed:frozen.generated.seed,previousDigests:prev});
+      seed:frozen.generated.seed,previousDigests:prev,recentDigests:previousOnly?[]:recent});
     assert(drawn.stage==="ready"&&drawn.profileId===p.id&&!drawn.alternative);
-    assert.equal(sig(drawn.rows),JSON.stringify(ep.items));assert.equal(ep.repeat,drawn.repeat);
+    assert(sig(drawn.rows)===JSON.stringify(ep.items),"worker selection differed from expected history policy");assert.equal(ep.repeat,drawn.repeat);
     checkAssignment(ctx,p,drawn,ep.items.map(h=>m.candidates.find(c=>c.digest===h)));
     if(prev&&JSON.stringify(prev)===JSON.stringify(ep.items)){
       assert(["fixed-vector","budget"].includes(ep.repeat));assert(/同じ構成/.test(plan.note));
     }
     record.draws.push({profile:p.id,seed:frozen.generated.seed,repeat:ep.repeat,composition:sha(sig(drawn.rows))});
-    prev=ep.items;
+    prev=ep.items;recent.unshift(ep.items);if(recent.length>4)recent.pop();
     const needed=coverage.get(p.id);if(!needed.size)continue;
     const route=[...needed][0],selected=route==="all"?null:route;
     const start={planId:plan.planId,request:randomUUID()},initial=await api("start",start);

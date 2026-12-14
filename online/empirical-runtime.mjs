@@ -68,7 +68,7 @@ export function comparablePapers(profiles,rules) {
 }
 // Exact content-addressed packet {row,meta}. A historic classification gap
 // never bypasses approval for the actual question selected at this position.
-export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null}){
+export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null,recentDigests=[]}){
   insist(release&&Number.isSafeInteger(release.until)&&release.until*1000>Date.now());
   const [m,a]=await Promise.all([artifact(bucket,release.manifest),artifact(bucket,release.admission)]);
   const rulesHash=await fingerprint(rules);
@@ -106,7 +106,7 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label,pr
   if(m.profiles.length>1){
     insist(new Set(a.proofs.map(x=>x.versions.body)).size===a.proofs.length);
   }
-  const selected=composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,seed,previousDigests});
+  const selected=composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,seed,previousDigests,recentDigests});
   insist(selected.stage==="ready");
   let remaining=3*1024*1024;
   const rows=await resolveEmpiricalRows(selected,async digest=>{
@@ -133,7 +133,8 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label,pr
     note:"公開された筆記試験の構成を参考に、承認済み設問を組み合わせます。CBTの問題別統計ではなく、CBT本番と同じ難度・構成を保証しません。"+
       (a.compositionCount===1?" 現在は1構成のみで、再生成しても同じ構成です。":
        ["fixed-vector","budget"].includes(selected.repeat)?" 直前と同じ構成です。出題条件は変更していません。":
-       " 公開筆記の再現を優先するため、同じ設問や構成が出る場合があります。"),
+       selected.recency.overlap>0?` 出題条件を維持した結果、直近と設問または類題が${selected.recency.overlap}大問重なります。`:
+       " 公開筆記の出題条件を維持して編成しました。"),
     empirical:{manifest:release.manifest,admission:release.admission,profile:selected.profileId,
       first:selected.sampledProfileId,alternative:selected.alternative,skipped:selected.skipped,
       repeat:selected.repeat,unknown:measurement.unknown,
