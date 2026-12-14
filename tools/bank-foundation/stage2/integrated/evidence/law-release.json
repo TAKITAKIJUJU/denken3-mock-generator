@@ -1,0 +1,45 @@
+{
+  "admissionScope": "owner-only",
+  "independentReviewSha256": "63c2aaacc05df7549d6a3c4ce19fcb5b76b30116a6e229643d6cb49d4f31f687",
+  "addedMajor": 13,
+  "addedUnits": 16,
+  "familiesAfter": 36,
+  "actualNewFamilyCount": 10,
+  "observedUnclassifiedNotImputed": true,
+  "observedLegalAsOf": "2024-04-01",
+  "materialLegalAsOf": "2026-04-01",
+  "lawProfilesAfter": 3,
+  "http": {
+    "subject": "law",
+    "cases": 3,
+    "profiles": 3,
+    "attempts": 8,
+    "allRequired": true,
+    "egress": 0
+  },
+  "coverage": {
+    "subject": "law",
+    "eligible": 44,
+    "profiles": 3,
+    "reachedProfiles": 3,
+    "exact": 20,
+    "reached": 20,
+    "unreached": 0,
+    "common": 0,
+    "commonFamilies": 0,
+    "commonAncestorOrFamily": 0,
+    "potentialProduction": 26,
+    "seeds": 1024,
+    "rejectedSeeds": 0,
+    "fallbacks": 0,
+    "repeatSuppression": {
+      "avoided": 18,
+      "fixed-vector": 2
+    }
+  },
+  "refusal": {
+    "subject": "law",
+    "checks": 29,
+    "originalWorking": true
+  }
+}
