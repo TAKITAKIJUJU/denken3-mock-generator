@@ -1,0 +1,48 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-x86_64",
+  "engines": [
+    {
+      "name": "numpy",
+      "probePin": "2.3.5",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "scipy",
+      "probePin": "1.17.0",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "networkx",
+      "probePin": "3.4.2",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "rapidfuzz",
+      "probePin": "3.14.3",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "ortools",
+      "probePin": "9.14.6206",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "lcapy",
+      "probePin": "1.26",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    }
+  ]
+}

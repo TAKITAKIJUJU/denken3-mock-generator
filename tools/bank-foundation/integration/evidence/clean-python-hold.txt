@@ -1,0 +1,1 @@
+Clean production Python wheel rebuild HOLD: pinned annotated-types==0.8.0 not obtainable from the checked index; installed 26 version pins and their RECORD file hashes verified, pip check passed. No pin substitutions were made.

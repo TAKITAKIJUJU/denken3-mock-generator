@@ -1,0 +1,285 @@
+{
+  "schema": "denken3-source-register/0.1",
+  "items": [
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260830_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "bf719af6d3663ede7df107b86c8a68c63fdffdde7d7381c1ab3a76479cbb3776",
+      "size": 1667798,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20260830_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "c6681b942a9a1c57f9563cc33c67a93882c7430ee91237fbf75f836db9663181",
+      "size": 52169,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250831_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "51aeb8f1cbfe8e6d3667c2848a3d9fccff40a967f48aafc292fa13a13a6efbb0",
+      "size": 1534971,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20250831_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "76fd3715ed487d19a56b387fb402de20ee09474e9fa55b0413f9037b96af06c9",
+      "size": 52173,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260322_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "945e325f0fe221645f898efebe0dbcac32e1605a962a6850493895a67df0885e",
+      "size": 1872182,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20260322_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "cc2890296d06a4823df5697a78a1c01ddfd39f041c51f48c87984daa3a5707c6",
+      "size": 65279,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240818_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "5dbba8b8e4ec681d2d5f0645a3895a6e218d936519ddd18ac544ddc461a1ae78",
+      "size": 1538369,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20240818_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "f72ecbc3a477e64948388b69cf78cb931032c9f0c688639836c8d533a949cd0f",
+      "size": 30315,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250323_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "6b47d422b7fb05b949f366b2c550a00365e1bdffa5c2800368fab9f29d79c84e",
+      "size": 1414260,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/2024_3_2.pdf",
+      "as_of": null,
+      "sha256": "4c3b38fcf1405766fafaa78b1b05b867a3d48307a670b9d354476bc6b32acd4c",
+      "size": 30360,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20230820_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "eb982d92f13f90e307e415fc2fe00e7e3630074a7e8fac43f97cf93f53211b28",
+      "size": 1461313,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20230820_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "fa6da982efbfbaa7e627157aad72b9bba6088bc494d83f9200f46e74e1a66bdf",
+      "size": 26914,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240324_ch_third_q04.pdf",
+      "as_of": null,
+      "sha256": "b17d7684a88675689b3d8afdf37ee084570884720f79834e47020f3b594458cd",
+      "size": 1732246,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-key",
+      "url": "https://www.shiken.or.jp/chief/upload/20240324_ch_third_a01.pdf",
+      "as_of": null,
+      "sha256": "1c0910d14a8b07730fe9d22053f0f463da1a03fa03ac77acdc1d7a9dd65aeb48",
+      "size": 30363,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260830_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "bc587eb3b837fd4cadccf54b2d35caf9056a0b3084848efc95a6679c2b25a9cb",
+      "size": 1644382,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250831_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "567aac1df6dc0c0950d04e90a1ad03231427c518eede92559effe01e2b97a2c9",
+      "size": 2529520,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260322_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "9733341a0f293f068c9a665d5a9a90f1aabf3a2db5d79cd530643cdea241f7b7",
+      "size": 1541418,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240818_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "0bc54a85819b9d9c80d1574c5b8c02a3c28976565d8c9068a3dd0344a3db5700",
+      "size": 1587433,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250323_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "892785e0f1035bcb239eb30fa903d4c88adbcfdaa1b5b0edea2d1907fd887114",
+      "size": 1524463,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20230820_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "527c574795f5d48a9b262bc89d6d82c66879b8c40980a8dc139ee94b94644b48",
+      "size": 1724530,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240324_ch_third_q02.pdf",
+      "as_of": null,
+      "sha256": "a9e4dd73d576c04b63b86973bd57b851b17808f28761bb762594ab2ff0b8ee1e",
+      "size": 1912091,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260830_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "41a80077e524f47b70625d6a51c2203e2075863d4667d96fbb60fdb937d90cec",
+      "size": 1806830,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250831_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "11a75ffd5dd2b5309ad75370bb963c4fda9e12a812174cfa2c2237383c3a964d",
+      "size": 2027235,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20260322_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "c83e7c7350d98b65f5d8da0b93e4a2581a19dd250be320fb7fc492c9b34a29c1",
+      "size": 1930753,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240818_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "236be905e93a023cf3c65c1e22c45c24dc42b910151c51f8ed023247793d1d29",
+      "size": 1804057,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20250323_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "8817012cb55eed9c83bb1e68df138909b1e03a81f7ed48a9893a219e1d2a76ca",
+      "size": 1933614,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20230820_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "3b391a2333ee0716baf40b5e3538df5761b0c50001723135d453d07fd045f8af",
+      "size": 2037006,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    },
+    {
+      "kind": "official-written-paper",
+      "url": "https://www.shiken.or.jp/chief/upload/20240324_ch_third_q01.pdf",
+      "as_of": null,
+      "sha256": "91d2dd33d9771c1bc77d731f31a41ae8cb02d36597bbd6ad21302e142e28fbba",
+      "size": 1835451,
+      "verification": "bytes-observed",
+      "rights": "not-reviewed",
+      "production": "hold"
+    }
+  ]
+}

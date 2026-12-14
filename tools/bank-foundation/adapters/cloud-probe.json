@@ -1,0 +1,62 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-x86_64",
+  "engines": [
+    {
+      "name": "numpy",
+      "probePin": "2.3.5",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "2.3.5",
+      "licenseExpression": null,
+      "licenseFileHashes": {
+        "LICENSE.txt": "2046a3130e50b11c01659b3a0d963e6ae0b7436ff8e89cbcfd9e87bc6112d595"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 4,
+      "msInclFirstImport": 228.573
+    },
+    {
+      "name": "scipy",
+      "probePin": "1.17.0",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "1.17.0",
+      "licenseExpression": null,
+      "licenseFileHashes": {
+        "LICENSE.txt": "4daf14e37432e7026165979ecb7a39930707a3e89bef4876cfaf9dad36ed364a"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 4,
+      "msInclFirstImport": 695.972
+    },
+    {
+      "name": "networkx",
+      "probePin": "3.4.2",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "rapidfuzz",
+      "probePin": "3.14.3",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "ortools",
+      "probePin": "9.14.6206",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "lcapy",
+      "probePin": "1.26",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    }
+  ]
+}

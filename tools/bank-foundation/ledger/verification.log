@@ -1,0 +1,13 @@
+test_corrupt_cache_ref_and_bad_lease (test_batch_ledger.Offline.test_corrupt_cache_ref_and_bad_lease) ... ok
+test_exhaust_expired_leases_and_bounds (test_batch_ledger.Offline.test_exhaust_expired_leases_and_bounds) ... ok
+test_input_rejection_stop_resume_and_no_override (test_batch_ledger.Offline.test_input_rejection_stop_resume_and_no_override) ... ok
+test_no_requeue_and_version_isolation (test_batch_ledger.Offline.test_no_requeue_and_version_isolation) ... ok
+test_parallel_budget_and_day_stop (test_batch_ledger.Offline.test_parallel_budget_and_day_stop) ... ok
+test_retry_interruption_and_stale_cas (test_batch_ledger.Offline.test_retry_interruption_and_stale_cas) ... ok
+test_rollback_on_log_failure (test_batch_ledger.Offline.test_rollback_on_log_failure) ... ok
+test_transient_and_permanent (test_batch_ledger.Offline.test_transient_and_permanent) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.179s
+
+OK

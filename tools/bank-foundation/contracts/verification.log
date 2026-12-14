@@ -1,0 +1,12 @@
+test_blind_disagreement_and_hold (contracts.test_bank_ir.TestBank.test_blind_disagreement_and_hold) ... ok
+test_negative_matrix (contracts.test_bank_ir.TestBank.test_negative_matrix) ... ok
+test_same_code_rejected (contracts.test_bank_ir.TestBank.test_same_code_rejected) ... ok
+test_strict_input (contracts.test_bank_ir.TestBank.test_strict_input) ... ok
+test_synthetic_receipt_reaches_pending_review_only (contracts.test_bank_ir.TestBank.test_synthetic_receipt_reaches_pending_review_only) ... ok
+test_three_subjects (contracts.test_bank_ir.TestBank.test_three_subjects) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.131s
+
+OK
+Negative test: stale legal date rejected: 13 / 13

@@ -1,0 +1,12 @@
+{
+ "scope": "Pointer inventory from the independent Law review, not blanket source or use approval",
+ "currentLawReferenceDayForReleasedQuestions": "2026-04-01",
+ "historyPolicy": "Keep the legally applicable edition for the original sitting separately from the release reference date; never treat the current PDF as the historical edition without evidence.",
+ "sources": [
+   {"kind":"public-law","url":"https://laws.e-gov.go.jp/api/2/law_data/339AC0000000170?asof=2026-04-01&response_format=json"},
+   {"kind":"public-law","url":"https://laws.e-gov.go.jp/api/2/law_data/340M50000400054?asof=2026-04-01&response_format=json"},
+   {"kind":"public-law","url":"https://laws.e-gov.go.jp/api/2/law_data/409M50000400052?asof=2026-04-01&response_format=json"},
+   {"kind":"public-technical-standard","url":"https://www.meti.go.jp/policy/safety_security/industrial_safety/law/files/dengikaishaku.pdf"},
+   {"kind":"public-technical-standard","url":"https://www.meti.go.jp/policy/safety_security/industrial_safety/sangyo/electric/files/20210531-2.pdf"}
+ ]
+}

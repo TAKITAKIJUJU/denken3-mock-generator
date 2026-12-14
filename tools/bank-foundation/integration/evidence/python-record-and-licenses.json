@@ -1,0 +1,203 @@
+{
+  "python": "3.12.16",
+  "packages": [
+    {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "verifiedInstallFiles": 8,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": [
+        "MIT License"
+      ]
+    },
+    {
+      "name": "flexcache",
+      "version": "0.3",
+      "verifiedInstallFiles": 15,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "BSD License"
+      ]
+    },
+    {
+      "name": "flexparser",
+      "version": "0.4",
+      "verifiedInstallFiles": 19,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "BSD License"
+      ]
+    },
+    {
+      "name": "greenlet",
+      "version": "3.5.6",
+      "verifiedInstallFiles": 100,
+      "licenseExpression": "MIT AND PSF-2.0",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "hypothesis",
+      "version": "6.170.39",
+      "verifiedInstallFiles": 119,
+      "licenseExpression": "MPL-2.0",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "verifiedInstallFiles": 11,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "jinja2",
+      "version": "3.1.6",
+      "verifiedInstallFiles": 32,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "BSD License"
+      ]
+    },
+    {
+      "name": "latex2mathml",
+      "version": "3.81.1",
+      "verifiedInstallFiles": 16,
+      "licenseExpression": null,
+      "licenseClassifiers": []
+    },
+    {
+      "name": "markupsafe",
+      "version": "3.0.4",
+      "verifiedInstallFiles": 12,
+      "licenseExpression": "BSD-3-Clause",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "mpmath",
+      "version": "1.3.0",
+      "verifiedInstallFiles": 93,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "BSD License"
+      ]
+    },
+    {
+      "name": "packaging",
+      "version": "26.4",
+      "verifiedInstallFiles": 30,
+      "licenseExpression": "Apache-2.0 OR BSD-2-Clause",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pint",
+      "version": "0.26.2",
+      "verifiedInstallFiles": 130,
+      "licenseExpression": "BSD-3-Clause",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "platformdirs",
+      "version": "4.14.10",
+      "verifiedInstallFiles": 23,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "playwright",
+      "version": "1.65.3",
+      "verifiedInstallFiles": 233,
+      "licenseExpression": "Apache-2.0",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pluggy",
+      "version": "1.7.0",
+      "verifiedInstallFiles": 20,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "MIT License"
+      ]
+    },
+    {
+      "name": "pydantic",
+      "version": "2.14.4",
+      "verifiedInstallFiles": 113,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pydantic-core",
+      "version": "2.50.5",
+      "verifiedInstallFiles": 12,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pygments",
+      "version": "2.21.0",
+      "verifiedInstallFiles": 351,
+      "licenseExpression": "BSD-2-Clause",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pymupdf",
+      "version": "1.28.2",
+      "verifiedInstallFiles": 121,
+      "licenseExpression": null,
+      "licenseClassifiers": []
+    },
+    {
+      "name": "pytest",
+      "version": "9.2.0",
+      "verifiedInstallFiles": 93,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "schemdraw",
+      "version": "0.23",
+      "verifiedInstallFiles": 59,
+      "licenseExpression": null,
+      "licenseClassifiers": []
+    },
+    {
+      "name": "sortedcontainers",
+      "version": "2.4.0",
+      "verifiedInstallFiles": 10,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "Apache Software License"
+      ]
+    },
+    {
+      "name": "sympy",
+      "version": "1.14.0",
+      "verifiedInstallFiles": 1572,
+      "licenseExpression": null,
+      "licenseClassifiers": [
+        "BSD License"
+      ]
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "verifiedInstallFiles": 6,
+      "licenseExpression": "PSF-2.0",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.5",
+      "verifiedInstallFiles": 10,
+      "licenseExpression": "MIT",
+      "licenseClassifiers": []
+    },
+    {
+      "name": "z3-solver",
+      "version": "4.16.0.0",
+      "verifiedInstallFiles": 45,
+      "licenseExpression": null,
+      "licenseClassifiers": []
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "scope": "read-only replay of input pointers, not a new release or approval",
+  "items": {
+    "theory": 45,
+    "power": 43,
+    "law": 31
+  },
+  "first_claims": 7,
+  "after_reopen": 112,
+  "verified_cache_hits": 119,
+  "duplicate_claims": 0,
+  "status": {
+    "states": {
+      "pending_review": 119
+    },
+    "claims_today": 119,
+    "limit": 2048
+  },
+  "seconds": 0.433,
+  "python": "3.12.16",
+  "sqlite": "3.53.1"
+}

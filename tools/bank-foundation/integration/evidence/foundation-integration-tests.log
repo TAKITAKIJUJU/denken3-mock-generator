@@ -1,0 +1,37 @@
+test_corrupt_cache_ref_and_bad_lease (ledger.test_batch_ledger.Offline.test_corrupt_cache_ref_and_bad_lease) ... ok
+test_exhaust_expired_leases_and_bounds (ledger.test_batch_ledger.Offline.test_exhaust_expired_leases_and_bounds) ... ok
+test_input_rejection_stop_resume_and_no_override (ledger.test_batch_ledger.Offline.test_input_rejection_stop_resume_and_no_override) ... ok
+test_no_requeue_and_version_isolation (ledger.test_batch_ledger.Offline.test_no_requeue_and_version_isolation) ... ok
+test_parallel_budget_and_day_stop (ledger.test_batch_ledger.Offline.test_parallel_budget_and_day_stop) ... ok
+test_retry_interruption_and_stale_cas (ledger.test_batch_ledger.Offline.test_retry_interruption_and_stale_cas) ... ok
+test_rollback_on_log_failure (ledger.test_batch_ledger.Offline.test_rollback_on_log_failure) ... ok
+test_transient_and_permanent (ledger.test_batch_ledger.Offline.test_transient_and_permanent) ... ok
+test_blind_disagreement_and_hold (contracts.test_bank_ir.TestBank.test_blind_disagreement_and_hold) ... ok
+test_negative_matrix (contracts.test_bank_ir.TestBank.test_negative_matrix) ... ok
+test_same_code_rejected (contracts.test_bank_ir.TestBank.test_same_code_rejected) ... ok
+test_strict_input (contracts.test_bank_ir.TestBank.test_strict_input) ... ok
+test_synthetic_receipt_reaches_pending_review_only (contracts.test_bank_ir.TestBank.test_synthetic_receipt_reaches_pending_review_only) ... ok
+test_three_subjects (contracts.test_bank_ir.TestBank.test_three_subjects) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.284s
+
+OK
+test_identity_not_rights (test_source_register.SourceRegister.test_identity_not_rights) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.006s
+
+OK
+test_bad_matrix_before_import (test_adapters.Conditions.test_bad_matrix_before_import) ... ok
+test_missing_fails_closed (test_adapters.Conditions.test_missing_fails_closed) ... ok
+test_optimised_python_refused (test_adapters.Conditions.test_optimised_python_refused) ... ok
+test_probe_authority (test_adapters.Conditions.test_probe_authority) ... ok
+test_tampered_or_missing_wheel_stops_before_venv (test_adapters.Conditions.test_tampered_or_missing_wheel_stops_before_venv) ... ok
+test_unreviewed_backend (test_adapters.Conditions.test_unreviewed_backend) ... ok
+test_wrong_version (test_adapters.Conditions.test_wrong_version) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.442s
+
+OK

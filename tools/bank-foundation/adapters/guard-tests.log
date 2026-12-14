@@ -1,0 +1,12 @@
+test_bad_matrix_before_import (test_adapters.Conditions.test_bad_matrix_before_import) ... ok
+test_missing_fails_closed (test_adapters.Conditions.test_missing_fails_closed) ... ok
+test_optimised_python_refused (test_adapters.Conditions.test_optimised_python_refused) ... ok
+test_probe_authority (test_adapters.Conditions.test_probe_authority) ... ok
+test_tampered_or_missing_wheel_stops_before_venv (test_adapters.Conditions.test_tampered_or_missing_wheel_stops_before_venv) ... ok
+test_unreviewed_backend (test_adapters.Conditions.test_unreviewed_backend) ... ok
+test_wrong_version (test_adapters.Conditions.test_wrong_version) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.982s
+
+OK

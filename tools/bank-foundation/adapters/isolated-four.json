@@ -1,0 +1,76 @@
+{
+  "python": "3.12.16",
+  "platform": "Linux-x86_64",
+  "engines": [
+    {
+      "name": "numpy",
+      "probePin": "2.3.5",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "2.3.5",
+      "licenseExpression": null,
+      "licenseFileHashes": {
+        "LICENSE.txt": "2046a3130e50b11c01659b3a0d963e6ae0b7436ff8e89cbcfd9e87bc6112d595"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 4,
+      "msInclFirstImport": 164.505
+    },
+    {
+      "name": "scipy",
+      "probePin": "1.17.0",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "1.17.0",
+      "licenseExpression": null,
+      "licenseFileHashes": {
+        "LICENSE.txt": "4daf14e37432e7026165979ecb7a39930707a3e89bef4876cfaf9dad36ed364a"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 4,
+      "msInclFirstImport": 598.678
+    },
+    {
+      "name": "networkx",
+      "probePin": "3.4.2",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "3.4.2",
+      "licenseExpression": null,
+      "licenseFileHashes": {
+        "LICENSE.txt": "5b433b90f755eb9bbd06feff1d1a4f5f232c5208a185694199e45fa95d762792"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 3,
+      "msInclFirstImport": 160.908
+    },
+    {
+      "name": "rapidfuzz",
+      "probePin": "3.14.3",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "installed": "3.14.3",
+      "licenseExpression": "MIT",
+      "licenseFileHashes": {
+        "licenses/LICENSE": "f34ccdffdff56fc417785915eedf18601d5479755df3c472b2c754c29802d683"
+      },
+      "state": "PASS/synthetic-only",
+      "checks": 3,
+      "msInclFirstImport": 18.79
+    },
+    {
+      "name": "ortools",
+      "probePin": "9.14.6206",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    },
+    {
+      "name": "lcapy",
+      "probePin": "1.26",
+      "scope": "synthetic mechanical checks only",
+      "mayApprove": false,
+      "state": "HOLD/not-installed"
+    }
+  ]
+}
