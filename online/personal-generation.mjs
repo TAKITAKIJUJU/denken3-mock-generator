@@ -3,7 +3,7 @@ import {makeInstant,instantTopics} from "./instant.mjs";
 import {generateVariant} from "./variant-recipes.mjs";
 import {buildEmpirical,buildPractice} from "./empirical-runtime.mjs";
 export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
-import {analysis} from "./analysis.mjs";
+import {analysis,nativeTopic,weakSupply} from "./analysis.mjs";
 import {evidence} from "./completion-study.mjs";
 import {empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
@@ -110,7 +110,10 @@ export async function recentStarts(db,owner,subject,now){
 async function bankInputs(db,owner,catalog,auth,subject,mode,requested,count){
   const topics=practiceTopics(catalog,auth,subject,mode,count);
   const shortage=()=>({failure:fail("supply_insufficient","対象分野に演習利用が承認された大問が不足しています。")});
-  if(mode==="E")return topics.includes(requested)?{topic:requested}:shortage();
+  if(mode==="E"){
+    const topic=nativeTopic(subject,requested,topics);
+    return topic===null?shortage():{topic};
+  }
   const report=await analysis(db,owner,new URLSearchParams({subject,days:"90"}),second(),
     {eligible:(row,s)=>evidence(row,s,catalog,auth)});
   if(!report.weaknessComplete)return {failure:fail("incomplete_window","直近90日を確認できません。")};
@@ -118,8 +121,7 @@ async function bankInputs(db,owner,catalog,auth,subject,mode,requested,count){
   if(!eligible.length)return {failure:fail("insufficient_data","分野ごとに直近90日・2受験・10欄以上の採点が必要です。")};
   const weak=eligible.filter(w=>w.state==="weak");
   if(!weak.length)return {failure:fail("no_weakness","確認できる弱点候補がありません。")};
-  const basis=weak.find(w=>topics.includes(w.topic));
-  return basis?{topic:basis.topic,basis}:shortage();
+  return weakSupply(subject,weak,topics)??shortage();
 }
 
 async function studyInputs(db,owner,subject,mode){
@@ -133,10 +135,9 @@ async function studyInputs(db,owner,subject,mode){
   if(!report.weaknessComplete)return {failure:fail("incomplete_window","直近90日の確認範囲を超えています。")};
   const weak=report.weaknesses.filter(w=>w.state==="weak");
   if(!weak.length)return {failure:fail("insufficient_data","弱点判定には分野ごとに直近90日・2受験・10欄以上の採点が必要です。")};
-  const topics=new Set(instantTopics(subject));
-  const target=weak.find(w=>topics.has(w.topic));
+  const target=weakSupply(subject,weak,instantTopics(subject));
   if(!target)return {failure:fail("supply_insufficient","確認できた弱点に対応する新規作問ルールは未登録です。")};
-  return {seen,topic:target.topic,basis:target};
+  return {seen,...target};
 }
 
 export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{guest=false}={}){

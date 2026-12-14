@@ -6,6 +6,7 @@ import {resolve,join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {readFile,readdir} from "node:fs/promises";
 import {randomBytes} from "node:crypto";
+import {primaryKey} from "./analysis.mjs";
 import {ownerPack} from "./owner-prepare.mjs";
 import {target,keyFor} from "./owner-hold-entry.mjs";
 import {verifies} from "./completion-admission.mjs";
@@ -87,7 +88,7 @@ try{
     const answers={},expected={};let score=0;
     for(const [i,q] of a.view.questions.entries()){
       const key=bank.courses[index].keys[i],obj=bank.members[key].binding.object;
-      const topic=bank.members[key].binding.meta.topic;
+      const topic=primaryKey(subject,bank.members[key].binding.meta.topic);
       if(!tally.topics.has(topic))tally.topics.set(topic,{gradedParts:0,maxPoints:0,earnedPoints:0,excludedParts:0});
       const fields=tally.topics.get(topic);
       if(q.optional && q.number!==selected){
@@ -120,7 +121,7 @@ try{
       for(const [name,value] of Object.entries(counters))assert.equal(measured[name],value,name);
     }
     const mistakes=await call("mistakes?subject="+subject);assert.equal(mistakes.rows.length,tally.mistakes);
-    assert(mistakes.rows.every(r=>r.available && tally.topics.has(r.topic)));
+    assert(mistakes.rows.every(r=>r.available && tally.topics.has(primaryKey(subject,r.topic))));
     report.routes.push({subject,selected,score,columns:Object.keys(review).length,
       mathematics:Object.values(review).reduce((s,v)=>s+v.teaching.mathml.length,0),
       bases:Object.values(review).filter(v=>v.teaching.basis).length,topicCount:analysis.topics.length,gradedParts:analysis.totals.gradedParts,priorAndCurrentMistakes:mistakes.rows.length});

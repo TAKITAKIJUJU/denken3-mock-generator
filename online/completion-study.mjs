@@ -1,6 +1,6 @@
 // Isolated handlers. The Worker supplies the authenticated owner and
 // authorized catalog; never accept a topic recommendation from the browser.
-import {analysis,checkedSnapshot,limit,withPlan} from "./analysis.mjs";
+import {analysis,checkedSnapshot,limit,withPlan,primaryKey,weakSupply,canonicalTopic,describeTopic} from "./analysis.mjs";
 import {allowedMember,permitted} from "./contracts.mjs";
 import {validatePoolStructure} from "./assembly.mjs";
 import {createPlan,studyMode} from "./plans.mjs";
@@ -64,7 +64,7 @@ export async function reinforce(db,catalog,hash,owner,doc,load,auth) {
       const member = catalog.members[key], meta = member?.binding?.meta;
       if (!meta || !declared.has(meta.topic) || meta.topic==="all") continue;
       if (!allowedMember(member,key,auth)) {
-        if (weak.some(w=>w.topic===meta.topic)) held=true;
+        if (weak.some(w=>w.topic===primaryKey(pool.subject,meta.topic))) held=true;
         continue;
       }
       if (doc.policy==="unseen") {
@@ -75,11 +75,11 @@ export async function reinforce(db,catalog,hash,owner,doc,load,auth) {
       }
       supply.add(meta.topic);
     }
-    const target = weak.find(w=>supply.has(w.topic));
+    const target = weakSupply(pool.subject,weak,supply);
     if (!target) return held
       ? failure("approval_insufficient","弱点候補に利用保留中の教材があります。","hold")
       : failure("supply_insufficient","弱点候補の条件に合う教材がありません。");
-    const {topic,attempts,gradedParts,pointRatePermille,lostPoints,exposure} = target;
+    const {topic,basis:{attempts,gradedParts,pointRatePermille,lostPoints,exposure}} = target;
     return {ok:true,topic,basis:{attempts,gradedParts,pointRatePermille,lostPoints,exposure},
       note:"直近90日の有効な採点履歴 "+attempts+"受験・"+gradedParts+"欄、失点"+lostPoints+"点から選んだ弱点補強。"};
   });
@@ -98,6 +98,7 @@ export async function mistakes(db,catalog,owner,params,now,auth,life=null) {
   valid(catalog.schema===2 && ["theory","power","law"].includes(f.subject) &&
     ["all","A","B","C","D","E","F"].includes(f.mode) && ["all","30","90"].includes(f.days) &&
     ["all","wrong","unanswered"].includes(f.status) && f.topic.length<=128 && !/[\u0000-\u001f\u007f]/u.test(f.topic));
+  if (f.topic) f.topic=primaryKey(f.subject,f.topic);
   const since = f.days==="all" ? 0 : now-(f.days==="90" ? days90 : 30*86400);
   const {results} = await db.prepare(withPlan).bind(owner,f.subject,since,now,limit+1).all();
   const rows=[];
@@ -111,14 +112,15 @@ export async function mistakes(db,catalog,owner,params,now,auth,life=null) {
     const available=!archived && evidence(row,s,catalog,auth);
     for (const p of s.parts) {
       if (!["wrong","unanswered"].includes(p.status) ||
-          (f.status!=="all" && p.status!==f.status) || (f.topic && p.topic!==f.topic)) continue;
+          (f.status!=="all" && p.status!==f.status) || (f.topic && primaryKey(f.subject,p.topic)!==f.topic)) continue;
       if (rows.length===limit) { partTruncated=true; break outer; }
       rows.push({id:available ? row.id : null,available,...(archived?{archived:true}:{}),finished:row.finished,mode:s.mode,
-        topic:p.topic,slot:available ? p.slot : null,position:available ? Number(p.slot.split(".")[0]) : null,
+        topic:p.topic,primaryId:canonicalTopic(f.subject,p.topic),slot:available ? p.slot : null,position:available ? Number(p.slot.split(".")[0]) : null,
         status:p.status,first:p.first});
     }
   }
-  return {rows,limit,truncated:results.length>limit || partTruncated,attemptTruncated:results.length>limit,partTruncated};
+  const primaryTopics=[...new Set(rows.map(r=>r.primaryId??r.topic))].sort().map(k=>describeTopic(f.subject,k));
+  return {rows,primaryTopics,limit,truncated:results.length>limit || partTruncated,attemptTruncated:results.length>limit,partTruncated};
 }
 
 // End is derived from the last server time and a monotonic client interval.

@@ -9,6 +9,77 @@ const tag = s => typeof s === "string" && s.length > 0 && s.length <= 128 && !/[
 const validSitting = (code,subject) => typeof code === "string" &&
   /^(theory|power|law):\d{4}:(first|second|annual)$/.test(code) && code.startsWith(subject+":");
 
+// Exact, subject-scoped primary labels only. Sources: catalog documents.topic,
+// theory/source.py, power.py, phase3b_law.py and the legacy signed course keys.
+// Never infer a primary topic from a section (especially B), skill or secondary.
+// Do not infer permits or edit plan members / snapshot metadata here.
+const primaryTopics = new Map();
+const definitions = new Map();
+for (const [subject,definitionsForSubject] of Object.entries({
+  theory:[["静電気","electrostatics"],["電磁気","electromagnetism"],["直流回路","dc"],
+    ["単相交流","ac"],["三相交流","three-phase"],["過渡現象","transient"],
+    ["電気計測","measurement"],["電子理論","semiconductor"],["電子回路","electronics"]],
+  power:[["水力発電","hydro"],["汽力発電","steam"],["原子力発電","nuclear"],
+    ["新エネルギー","renewables"],["変電設備","substation"],["送電","transmission"],
+    ["地中送電","underground","underground_transmission"],["配電","distribution"],["電気材料","materials"]],
+  law:[["法令系","statutes","法令"],["技術基準・解釈系","standards","技術基準・解釈","電技・解釈"],
+    ["電気施設管理","facility","施設管理"],["B問題"]]
+})) {
+  const lookup=new Map();
+  primaryTopics.set(subject,lookup);
+  for (const [label,...aliases] of definitionsForSubject) {
+    const id=subject+":"+label;
+    const keys=Object.freeze([id,label,...aliases]);
+    definitions.set(id,Object.freeze({id,label,keys}));
+    for (const key of keys) {
+      if (lookup.has(key)) throw new Error("duplicate primary alias");
+      lookup.set(key,id);
+    }
+  }
+}
+// Source labels with different breadth are NOT aliases. Keep original totals
+// distinct (e.g. an electrical law subset is not the entire laws category).
+const unresolved=new Map([
+  ["power",new Set(["thermal","火力発電","distributed_generation_storage","その他の発電","その他発電",
+    "架空送電","overhead_transmission"])],
+  ["law",new Set(["電気事業法","その他法令","B","b","B問"])]
+]);
+export function canonicalTopic(subject,key) {
+  return primaryTopics.get(subject)?.get(key) ?? null;
+}
+export function isCanonicalTopic(subject,key) {
+  return typeof key==="string" && canonicalTopic(subject,key)===key;
+}
+export function primaryKey(subject,key) {
+  return canonicalTopic(subject,key) ?? key;
+}
+export function describeTopic(subject,key) {
+  const id=canonicalTopic(subject,key);
+  const d=definitions.get(id);
+  return {topic:key,primaryId:id,displayName:d?.label??key,acceptedKeys:d?.keys??[key],
+    resolution:d ? "mapped" : unresolved.get(subject)?.has(key) ? "ambiguous" : "unknown"};
+}
+// Resolve strictly WITHIN previously authorized supply after topic, usage,
+// set-size and validity checks. Keep the native key for signed binding checks.
+// An unresolved legacy label can only target that very same native key, never
+// a canonical ID, a second unknown key or a cross-subject recommendation.
+export function nativeTopic(subject,requested,stock) {
+  const available=stock instanceof Set ? stock : new Set(stock);
+  if (!primaryTopics.has(subject) || typeof requested!=="string" ||
+      (/^(theory|power|law):/.test(requested) && !isCanonicalTopic(subject,requested))) return null;
+  if (available.has(requested)) return requested;
+  return definitions.get(canonicalTopic(subject,requested))?.keys.find(k=>available.has(k)) ?? null;
+}
+export function weakSupply(subject,weak,stock) {
+  const available=new Set(stock);
+  for (const basis of weak) {
+    if (basis.state!=="weak") continue;
+    const topic=nativeTopic(subject,basis.topic,available);
+    if (topic!==null) return {basis,topic};
+  }
+  return null;
+}
+
 function filters(params) {
   const result = {subject:"theory",mode:"all",days:"all",sitting:"",topic:"",secondary:""};
   const seen = new Set();
@@ -23,6 +94,7 @@ function filters(params) {
   if (!["theory","power","law"].includes(subject) || !["all",...modes].includes(mode) ||
       !["all","30","90"].includes(days) || (sitting && !validSitting(sitting,subject)) ||
       (topic && !tag(topic)) || (secondary && !tag(secondary))) throw new RangeError();
+  if (topic) result.topic=primaryKey(subject,topic);
   return result;
 }
 
@@ -197,20 +269,21 @@ export async function analysis(db,owner,params,now,extension=null) {
       (!f.sitting || f.sitting === s.sitting);
     if (s.sitting) options.sittings.add(s.sitting);
     for (const p of s.parts) {
-      options.topics.add(p.topic);
+      const topic=primaryKey(f.subject,p.topic);
+      options.topics.add(topic);
       for (const secondary of p.secondary) options.secondary.add(secondary);
       if (row.finished >= since) {
-        count(group(recent,p.topic),p,visited);
+        count(group(recent,topic),p,visited);
         if (extension?.eligible && p.status!=="excluded" && p.status!=="unselected") {
-          if (!observations.has(p.topic)) observations.set(p.topic,{firstSeen:0,repeat:0,unknown:0});
-          observations.get(p.topic)[p.first===true ? "firstSeen" : p.first===false ? "repeat" : "unknown"]++;
+          if (!observations.has(topic)) observations.set(topic,{firstSeen:0,repeat:0,unknown:0});
+          observations.get(topic)[p.first===true ? "firstSeen" : p.first===false ? "repeat" : "unknown"]++;
         }
       }
-      if (!match || (f.topic && p.topic !== f.topic) ||
+      if (!match || (f.topic && topic !== f.topic) ||
           (f.secondary && !p.secondary.includes(f.secondary))) continue;
       count(totals,p,visited);
       count(group(formats,sample.format),p,visited);
-      count(group(byPrimary,p.topic),p,visited);
+      count(group(byPrimary,topic),p,visited);
       for (const skill of p.skills??[]) count(group(bySkill,skill),p,visited);
       count(p.first === true ? exposure.firstSeen : p.first === false ? exposure.repeat : exposure.unknown,p,visited);
     }
@@ -238,6 +311,7 @@ export async function analysis(db,owner,params,now,extension=null) {
     ? await activityReport(db,owner,matched,now) : {activitySeconds:null};
   if (extension?.eligible) for (const row of weaknesses) row.exposure = observations.get(row.topic);
   return {subject:f.subject,limit,truncated:overflow !== undefined || old.results.length > limit,weaknessComplete,
+    primaryTopics:[...options.topics].sort().map(key=>describeTopic(f.subject,key)),
     totals:metrics(totals),topics:breakdown(byPrimary),trend,legacy,benchmark,
     ...(bySkill.size ? {skills:breakdown(bySkill).map(weakness).sort((a,b)=>
       b.lostPoints-a.lostPoints || byTopic(a,b))} : {}),

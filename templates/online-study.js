@@ -298,6 +298,11 @@ function studyTrend(parent, title, records) {
   }
 }
 
+function studyPrimaryName(info) {
+  if (!info.primaryId) return info.displayName+"（分野対応未判定）";
+  return info.primaryId==="law:B問題" ? "B問題（旧分類）" : info.displayName;
+}
+
 function studyFilters(parent, options, query, topicName) {
   const fields = element("div",undefined,parent);
   fields.className = "study-fields";
@@ -311,7 +316,7 @@ function studyFilters(parent, options, query, topicName) {
   for (const [key,label,values] of [["sitting","試験回",options.sittings],["topic","主分野",options.topics],["secondary","副分野",options.secondary]]) {
     const available = new Set(values);
     if (query.get(key)) available.add(query.get(key));
-    add(key,label,[["","指定なし"], ...[...available].map(value=>[value,key==="sitting" ? studySitting(value) : topicName(value)])]);
+    add(key,label,[["","指定なし"], ...[...available].map(value=>[value,key==="sitting" ? studySitting(value) : key==="topic" ? topicName(value) : value])]);
   }
   controls.get("subject").addEventListener("change", () => {
     for (const key of ["sitting","topic","secondary"]) controls.get(key).value = "";
@@ -345,7 +350,12 @@ async function studyAnalysis(catalog) {
     .flatMap(pool => pool.topics.map(t => [t.id,t.label])));
   const bankTopics = catalog.instant?.find(o=>o.subject===data.subject)?.bankTopics ?? [];
   for(const topic of bankTopics)if(!labels.has(topic))labels.set(topic,topic);
-  const topicName = key => labels.get(key) || key;
+  const primary = new Map((data.primaryTopics || []).map(info=>[info.topic,info]));
+  const topicName = key => {
+    const info=primary.get(key);
+    if (!info) return labels.get(key) || key;
+    return studyPrimaryName(info);
+  };
   const filters = studyPanel("集計条件",holder);
   studyFilters(filters,options,query,topicName);
   if (Number.isInteger(data.activityAllSeconds)) {
@@ -400,7 +410,8 @@ async function studyAnalysis(catalog) {
     const title = row.state === "weak" ? "弱点候補" : row.state === "ok" ? "候補外" : "データ不足";
     studyMetric(weak,topicName(row.topic) + " · " + title,row);
     if (row.state === "weak") {
-      if (labels.has(row.topic)) studyLink(weak,topicName(row.topic)+"を演習","/practice?"+new URLSearchParams({topic:row.topic,subject:data.subject}));
+      const native=(primary.get(row.topic)?.acceptedKeys || [row.topic]).find(k=>labels.has(k));
+      if (native) studyLink(weak,topicName(row.topic)+"を演習","/practice?"+new URLSearchParams({topic:native,subject:data.subject}));
       else studyNote(weak,"この主分野の演習は未登録です。");
     }
   }
@@ -677,7 +688,10 @@ function studyMistakes(catalog) {
     .flatMap(p=>p.topics.map(t=>[t.id,t.label])));
   const populate = (extra = [], selected = "") => {
     const topics = nativeTopics();
-    for (const label of extra) if (!topics.has(label)) topics.set(label,label);
+    for (const info of extra) {
+      for (const key of info.acceptedKeys) topics.delete(key);
+      topics.set(info.topic,studyPrimaryName(info));
+    }
     topic.replaceChildren();
     for (const [key,name] of [["","すべて"],...topics]) element("option",name,topic).value=key;
     topic.value = topics.has(selected) ? selected : "";
@@ -697,12 +711,15 @@ function studyMistakes(catalog) {
       if (at !== sequence || !box.isConnected || subject.value !== terms.subject) return;
       // Discover owner-scoped topics from the unfiltered mistake rows, so D-only
       // users can filter their history even when no practice pool is registered.
-      if (!terms.topic) populate([...new Set(data.rows.map(r=>r.topic))].sort());
+      const primary = new Map((data.primaryTopics || []).map(info=>[info.topic,info]));
+      if (!terms.topic) populate(primary.values());
+      const supply=nativeTopics();
       status.textContent = data.truncated ? [data.attemptTruncated ? "直近 "+data.limit+"受験を対象にしています。" : "", data.partTruncated ? "最新 "+data.limit+"欄まで表示しています。" : ""].filter(Boolean).join(" ") :
         data.rows.length ? "" : "条件に合う誤答・未回答はありません。";
       for (const r of data.rows) {
         const row = element("section",undefined,result);
-        const label = Array.from(topic.options).find(o=>o.value===r.topic)?.textContent || r.topic;
+        const info=primary.get(r.primaryId??r.topic);
+        const label=info ? studyPrimaryName(info) : (supply.get(r.topic)||r.topic);
         const exposure = r.first === true ? "初見" : r.first === false ? "既見" : "初見か不明";
         element("p",localStamp(r.finished)+" · "+r.mode+" · "+label+" · "+(r.status==="wrong"?"誤答":"未回答")+" · "+exposure,row);
         if (r.available) button(row,"該当問題を復習",async()=>{
@@ -713,8 +730,9 @@ function studyMistakes(catalog) {
           renderFrame("review");
         });
         else studyNote(row,r.archived?"復習完了・生成教材は削除対象です。":"該当問題は配信停止中です。");
-        if (nativeTopics().has(r.topic))
-          studyLink(row,"この分野を演習","/practice?"+new URLSearchParams({subject:terms.subject,topic:r.topic}));
+        const native=(info?.acceptedKeys || [r.topic]).find(k=>supply.has(k));
+        if (native)
+          studyLink(row,"この分野を演習","/practice?"+new URLSearchParams({subject:terms.subject,topic:native}));
       }
     } catch {
       if (at === sequence) status.textContent = "誤答を取得できません。通信を確認して再試行してください。";
