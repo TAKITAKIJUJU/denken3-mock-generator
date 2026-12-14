@@ -57,10 +57,7 @@ function renderStudy(data) {
   const guest=document.documentElement.dataset.cbtChannel==="guest";
   document.querySelector(".site-head .notice").textContent = guest ? "キー不要 · 履歴はこのブラウザー専用です。公式問題は別タブで開きます。" :
     data.personal ? "本人専用 · 学習履歴はこのサイトに保存されます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
-  if(guest && !document.querySelector("#private-mode")){
-    const link=studyLink(document.querySelector(".site-head"),"本人専用版（C・Dと旧履歴）","/private-login");
-    link.id="private-mode";
-  }
+
   if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
   if (path === "/analysis") return studyAnalysis(data);
   if (path === "/" || path === "/history") resumeRows(data.history);
@@ -87,14 +84,14 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, guest ? "Aは公式公表筆記、Bはその再編成です。問題本文は公式PDFで、採点・振り返りはここで行えます。C・Dは本人専用版に残しています。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      studyNote(guide, guest ? "Bは公式過去問の再編成です。問題は公式PDFで開き、採点と振り返りはここで行えます。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
       if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
-      const absent = [...studyModes].filter(([key]) => !["E","F"].includes(key) &&
+      const absent = [...studyModes].filter(([key]) => !["A","E","F"].includes(key) &&
         !courseList.some(c => c.mode === key) && !data.variableMocks.some(c => c.mode === key));
       if (absent.length) studyNote(guide, "提供なし：" + absent.map(([code,label]) => code + " " + label).join("、"));
     }
-    if (!data.hold) fixedCourses();
+    if (!data.hold && (!guest || courseList.length)) fixedCourses();
     if (data.jobs && path === "/mock") studyJobs(true);
     if (path === "/mock") {
       for (const pool of data.variableMocks) studyPool(pool);
@@ -118,6 +115,11 @@ function renderStudy(data) {
   }
   if (path === "/history" || path === "/") {
     historyPanel(data.history, data.before);
+    if (guest && path === "/history") {
+      const access = studyPanel("非公開教材と旧履歴");
+      studyNote(access,"公開教材の利用にキーは不要です。非公開のC・Dと本人の保存済み履歴を別端末で開くには、初回のみ確認が必要です。");
+      studyLink(access,"非公開教材・旧履歴を開く","/private-login");
+    }
     if (path === "/history" && data.jobs) studyJobs(false);
     if (path === "/history" && data.completionStudy) studyMistakes(data);
   }

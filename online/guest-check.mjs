@@ -16,7 +16,7 @@ const login=randomBytes(32).toString("hex"),identity=randomBytes(32).toString("h
 const modules=[...runtimeModules,"guest-entry"];
 const m=new Miniflare({
   compatibilityDate:"2026-07-30",modulesRoot:root,
-  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";export default guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)});`},
+  modules:[{type:"ESModule",path:join(root,"guest-local.mjs"),contents:`import {guestHandler} from "./guest-entry.mjs";const live=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)}), old=guestHandler(${JSON.stringify(page)},${JSON.stringify(csp)},{retireSource:false}); export default {fetch:(r,e)=> (r.headers.get("x-test-old")==="yes"?old:live).fetch(r,e)};`},
     ...modules.map(n=>({type:"ESModule",path:join(root,n+".mjs")}))],
   bindings:{HOST:"cbt.tshr-admin.com",CATALOG:pp,PERSONAL_OWNER:"yes",PERSONAL_KEY:login,PERSONAL_HISTORY_KEY:identity,
     GUEST_READY:"yes",GUEST_CATALOG:gp},
@@ -34,8 +34,8 @@ const setup=async (db,bank,p,visitor)=>{
  if(visitor)await db.batch((await readFile(join(root,"guest-scope.sql"),"utf8")).split(";").map(x=>x.trim()).filter(Boolean).map(x=>db.prepare(x)));
  for(const k of await readdir(join(p,"objects")))await bank.put("cbt/v1/"+k,await readFile(join(p,"objects",k)));
 };
-const req=async(path,cookie,doc,status=200)=>{
- const h={...(cookie?{Cookie:cookie}:{}),...(doc?{Origin:origin,"Content-Type":"application/json"}:{})};
+const req=async(path,cookie,doc,status=200,old=false)=>{
+ const h={...(old?{"x-test-old":"yes"}:{}),...(cookie?{Cookie:cookie}:{}),...(doc?{Origin:origin,"Content-Type":"application/json"}:{})};
  const r=await m.dispatchFetch(origin+path,{method:doc?"POST":"GET",headers:h,body:doc?JSON.stringify(doc):undefined});
  const raw=await r.text();
  assert.equal(r.status,status,path+" "+raw.slice(0,120));
@@ -61,9 +61,10 @@ try{
  const y=await req("/api/courses");assert.notEqual(y.cookie,owner);
  const original="__Host-cbt_private="+login+"; "+owner;
  const privateData=(await req("/api/courses",original)).data;
- assert(privateData.courses.length===3&&privateData.courses.every(c=>c.mode==="D"));
+ assert.equal(privateData.courses.length,6);
+ assert.deepEqual(privateData.courses.map(c=>[c.mode,c.courseIndex]),[["D",0],["D",1],["D",2],["C",10],["C",11],["C",12]]);
  assert.equal((await req("/api/history",original)).data.history.length,0);
- assert.equal(x.data.courses.length,7);assert(x.data.courses.every(c=>c.mode==="A"));
+ assert.deepEqual(x.data.courses,[]);
  assert.equal(x.data.variableMocks.length,3);assert.equal(x.data.topicDrills.length,4);
  assert(x.data.instant.every(v=>v.F&&!v.C&&!v.D));
  const privateCookie="__Host-cbt_private="+login;
@@ -78,6 +79,20 @@ try{
  await req("/api/instant",owner,{mode:"C",subject:"theory",request:randomUUID()},409);
  await req("/api/instant",owner,{mode:"D",subject:"theory",request:randomUUID()},409);
  const post=(name,d,cookie=owner,status=200)=>req("/api/"+name,cookie,d,status).then(r=>r.data);
+ const legacy=(name,doc)=>req("/api/"+name,owner,doc,200,true).then(x=>x.data);
+ const oldPlan=await legacy("plans",{index:0,request:randomUUID()});
+ const startReq={planId:oldPlan.planId,request:randomUUID()};
+ const oldAttempt=await legacy("start",startReq);
+ const unused=await legacy("plans",{index:1,request:randomUUID()});
+ await post("plans",{index:0,request:randomUUID()},owner,409);
+ await post("plans",{index:3,request:randomUUID()},original,409);
+ await post("start",{planId:unused.planId,request:randomUUID()},owner,409);
+ assert.equal((await post("start",startReq)).id,oldAttempt.id);
+ assert.equal((await post("session",{id:oldAttempt.id})).id,oldAttempt.id);
+ await post("session",{id:oldAttempt.id},y.cookie,404);
+ for(const course of privateData.courses){
+   assert.equal((await post("plans",{index:course.courseIndex,request:randomUUID()},original)).stage,"ready");
+ }
  const privatePlan=await post("plans",{index:0,request:randomUUID()},original);
  const privateAttempt=await post("start",{planId:privatePlan.planId,request:randomUUID()},original);
  await post("start",{planId:privatePlan.planId,request:randomUUID()},owner,409);
@@ -96,14 +111,16 @@ try{
    return z;
  }
  for(const s of ["theory","power","law"]){
-   const i=x.data.courses.findIndex(c=>c.subject===s);
-   const a=await start({index:i});
-   assert.equal(a.view.maximum,100);
-   assert(a.view.questions.every(q=>/^https:\/\/www\.shiken\.or\.jp\/chief\/upload\/\d{8}_ch_third_q0[124]\.pdf#page=\d+$/.test(q.figure)));
-   const r=await grade(a);out.cases.push({mode:"A",subject:s,count:Object.keys(r.review).length});
-   await post("session",{id:a.id},y.cookie,404);
+   for(const mode of ["C","D"]){
+     const gen=await post("instant",{mode,subject:s,request:randomUUID()},original);
+     assert.equal(gen.stage,"ready");
+     const instance=await post("start",{planId:gen.planId,request:randomUUID()},original);
+     assert.equal(instance.view.maximum,100);
+     out.cases.push({mode,subject:s,count:instance.view.questions.length});
+   }
    const b=await start({poolId:x.data.variableMocks.find(x=>x.subject===s).poolId,policy:"random"});
    assert.equal(b.view.maximum,100);
+   assert(b.view.questions.every(q=>q.figure.startsWith("https://www.shiken.or.jp/")));
    await grade(b);out.cases.push({mode:"B",subject:s,count:b.view.questions.length});
    const buckets=x.data.topicDrills.filter(p=>p.subject===s);
    let choices=[];
@@ -148,13 +165,14 @@ try{
  assert.deepEqual(await post("instant",intent),retried[0]);
  out.budgetRetryVerified=true;
  const privateHistory=(await req("/api/history",original)).data.history;
- assert.deepEqual(privateHistory.map(x=>x.id),[privateAttempt.id]);
+ assert.equal(privateHistory.length,7);
+ assert(privateHistory.some(x=>x.id===privateAttempt.id));
  assert.equal((await req("/api/history",y.cookie)).data.history.length,0);
- assert((await req("/api/history",owner)).data.history.length>=12);
+ assert((await req("/api/history",owner)).data.history.length>=10);
  out.guestOwnerIsolation=true;
  out.privateCatalogRejected=true;
  out.privateModesUnchanged=true;
  out.budget=(await g.prepare("SELECT used FROM guest_recipe_budget").first()).used;
- assert.equal((await p.prepare("SELECT count(*) n FROM attempts").first()).n,1);
+ assert.equal((await p.prepare("SELECT count(*) n FROM attempts").first()).n,7);
  console.log(JSON.stringify(out,null,2));
 }finally{await m.dispose();}

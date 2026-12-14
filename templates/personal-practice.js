@@ -398,7 +398,8 @@ function fixedCourses() {
   const list = element("ul", undefined, listing);
   list.className = "course-list";
   tabs.hidden = list.hidden = !courseList.length;
-  const subjectsInList = [...new Set(courseList.map(c => c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認"))];
+  const subjectName = c => (study && studySubjects.get(c.subject)) || c.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認";
+  const subjectsInList = [...new Set(courseList.map(subjectName))];
   if (study && subjectTab === null) {
     try {subjectTab = sessionStorage.getItem("denken3.cbt-fixed-subject");} catch { /* storage may be blocked */ }
   }
@@ -408,7 +409,7 @@ function fixedCourses() {
     for (const [label, control] of subjectButtons) control.setAttribute("aria-pressed", subjectTab === label);
     list.replaceChildren();
     courseList.forEach((course, index) => {
-      const subject = course.label.match(/^(理論|電力|法規)/)?.[1] || "操作確認";
+      const subject = subjectName(course);
       if (subject !== subjectTab) return;
       const li = element("li", undefined, list);
       li.className = "course-row";
@@ -567,7 +568,8 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       }
       let intentBody = selection;
       if (courseList[selection.index]?.versioned) {
-        startRequest.plan ??= await api("plans", {...selection, request:startRequest.nonce});
+        startRequest.plan ??= await api("plans", {...selection,
+          index:courseList[selection.index].courseIndex ?? selection.index, request:startRequest.nonce});
         intentBody = {planId:startRequest.plan.planId};
       }
       const requestStarted = Date.now();

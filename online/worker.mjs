@@ -332,7 +332,7 @@ async function api(request, env, path, extension, verifyRelease) {
   if (path === "/api/plans") {
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
-    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth));
+    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth,null,extension?.retireSource));
   }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
@@ -359,10 +359,10 @@ async function api(request, env, path, extension, verifyRelease) {
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.map(c => ({...pick(c,exposed),versioned,...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
+    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => extension?.retireSource && c.mode === "A" ? [] : [{...pick(c,exposed),versioned,...(extension?.retireSource ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
-          c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}));
+          c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
     const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
       await extension.instant.readyPlans(db,owner) : [];
     const response = reply(200,{...packet,courses,...(personal?{ready}:{}),
@@ -377,7 +377,7 @@ async function api(request, env, path, extension, verifyRelease) {
   if (path === "/api/start") {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
-      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard));
+      ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,extension?.retireSource));
     } else ({row,prepared} = await start(db,catalog,doc,owner,load));
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {

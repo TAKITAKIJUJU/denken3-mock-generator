@@ -105,11 +105,12 @@ function planSummaryResponse(plan) {
   };
 }
 
-export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=null) {
+export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=null, retireSource=false) {
   if (Object.hasOwn(doc,"index")) {
     const {index,request} = doc;
     if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
       throw new RangeError();
+    if (retireSource && catalog.courses[index]?.mode === "A") throw new RangeError("source course retired");
     const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
       ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
     let row = await find();
@@ -189,7 +190,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
 
 // D1 serializes the attempt and every prior-exposure lookup in the same batch.
 // A losing concurrent request cannot insert events for its discarded UUID.
-export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard) {
+export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,retireSource=false) {
   const {planId,request} = doc;
   if (!nonce(request) || typeof planId!=="string" || planId.length!==36 || Object.keys(doc).length!==2)
     throw new RangeError();
@@ -197,7 +198,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
-  if (plan.assembly && !await currentAssemblyContract(catalog,plan)) {
+  if ((retireSource && plan.edition?.mode === "A") ||
+      (plan.assembly && !await currentAssemblyContract(catalog,plan))) {
     // An already-started attempt may be replayed while its members remain permitted.
     const started = await db.prepare("SELECT 1 FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();
