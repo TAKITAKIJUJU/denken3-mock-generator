@@ -26,6 +26,7 @@ let saveError = false;
 let saving = false;
 let startRequest = null;
 let study = false;
+let personalMode = false;
 const studyNav = document.querySelector("#study-nav");
 
 function element(tag, text, parent) {
@@ -285,7 +286,9 @@ function startConfirmation(value, {question = null} = {}) {
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
     element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
-    element("p", fixed?.versioned ? "動作検証専用です。学習用の承認はありません。" : document.querySelector('link[rel="manifest"]')
+    element("p", fixed?.versioned ? (personalMode
+      ? "本人専用の学習教材です。法規は表示された基準日を確認してください。"
+      : "動作検証専用です。学習用の承認はありません。") : document.querySelector('link[rel="manifest"]')
       ? "AI生成の学習用問題です。" : "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
     button(inner, "開始する", () => {
       if (!dialog.open) return;
@@ -351,6 +354,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
     } else {
       loaded = await api("courses");
       study = Boolean(studyNav && loaded.study);
+      personalMode = loaded.personal === true;
       showScreen(false);
       courseList = loaded.courses;
       history = loaded.history;
