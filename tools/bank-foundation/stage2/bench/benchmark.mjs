@@ -60,7 +60,8 @@ export async function syntheticFixture(online,subject,amount){
 }
 export function prepare(f){
   if(f.kind==="reviewed-local-only"){
-    f.demand=new Map([...f.ctx.store].map(([id,b])=>[id,JSON.parse(b).meta.demand]));
+    // Parallel object loads finish in variable order; preserve pinned descriptor order.
+    f.demand=new Map(f.candidates.map(({digest})=>[digest,JSON.parse(f.ctx.store.get(digest)).meta.demand]));
   }
   f.fixtureHash=sha(JSON.stringify([f.kind,f.manifest??null,f.profiles,f.rules,f.candidates,
     [...f.admitted],[...f.demand],sampleCases]));

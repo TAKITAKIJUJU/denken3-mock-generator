@@ -86,3 +86,12 @@ test("function entry counters and repeated seed schedule are actual measured val
   assert.equal(a.overlap.pairs,32*31/2);assert.equal(a.exposure.comparedWithPrevious.papers,31);
   assert.equal(a.exposure.firstSeenInSequence.newItems,new Set(f.candidates.map(c=>c.id)).size);
 });
+test("hardware read order cannot alter the fixture fingerprint; altered demand must",()=>{
+  function sample(order,level="extended"){
+    const obj={a:"foundation",b:level},candidates=[{digest:"a"},{digest:"b"}];
+    const store=new Map(order.map(k=>[k,JSON.stringify({meta:{demand:{level:obj[k],stages:1}}})]));
+    return prepare({kind:"reviewed-local-only",candidates,profiles:[],rules:{},admitted:new Map(),ctx:{store}}).fixtureHash;
+  }
+  assert.equal(sample(["a","b"]),sample(["b","a"]));
+  assert.notEqual(sample(["a","b"]),sample(["b","a"],"standard"));
+});

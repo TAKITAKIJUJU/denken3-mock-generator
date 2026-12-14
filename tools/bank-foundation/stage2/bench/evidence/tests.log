@@ -1,15 +1,16 @@
-✔ maximum all-pairs group agrees with independent brute-force over 180 graphs (50.708565ms)
-✔ truncated frontier returns bounds not optimum; directional collision union (2.035846ms)
-✔ synthetic fixture cannot be a real runtime paper; U remains U and all scored paths sum to 100 (101.008644ms)
-✔ negative controls catch category, family, points, subject and date output corruption (17.264908ms)
-✔ front-end history adapter: fifth input and unknown digest cannot replace earlier observations (168.053268ms)
-✔ unimplemented methods have no invented counters, infeasibility or objective (6.395777ms)
-✔ function entry counters and repeated seed schedule are actual measured values (499.267971ms)
-ℹ tests 7
+✔ maximum all-pairs group agrees with independent brute-force over 180 graphs (110.869119ms)
+✔ truncated frontier returns bounds not optimum; directional collision union (4.244754ms)
+✔ synthetic fixture cannot be a real runtime paper; U remains U and all scored paths sum to 100 (138.766354ms)
+✔ negative controls catch category, family, points, subject and date output corruption (27.782079ms)
+✔ front-end history adapter: fifth input and unknown digest cannot replace earlier observations (267.256885ms)
+✔ unimplemented methods have no invented counters, infeasibility or objective (7.282242ms)
+✔ function entry counters and repeated seed schedule are actual measured values (612.990758ms)
+✔ hardware read order cannot alter the fixture fingerprint; altered demand must (1.061594ms)
+ℹ tests 8
 ℹ suites 0
-ℹ pass 7
+ℹ pass 8
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1073.152321
+ℹ duration_ms 1975.152783

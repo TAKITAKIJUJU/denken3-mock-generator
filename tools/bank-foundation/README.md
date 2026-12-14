@@ -1,5 +1,6 @@
 # 電験三種 CBT — 事前一括生産・引き継ぎ
 
+**12月19日向け第2段階**: [作問・検算基盤](stage2/production/README.md)、[欠陥注入・難度](stage2/quality/README.md)、[隔離OSS環境](stage2/oss/README.md)、[編成・供給評価](stage2/bench/README.md)、[一括検証](stage2/integrated/README.md)。これらは本番へ組み込まない。
 **12月14日追補：固定版の新規オフライン再構築に成功。** [取得方法と再検証結果](integration/clean-rebuild.md) が旧HOLDより新しい証拠です。
 
 ## 現在使う表と、まだ使わない表
