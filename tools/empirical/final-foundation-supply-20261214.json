@@ -1,0 +1,115 @@
+{
+  "scope": "owner-only; staged local, production activation separate",
+  "basedOn": "1ec11b908f09930e2c28a0d89c108670bec64d5b",
+  "anchor": "written-anchor-candidates-v1, 1056 records, no calibration",
+  "total": 135,
+  "diagnosticState": "HOLD",
+  "diagnosticLimit": "Theory frontier budget: counts and bounds retained; no claim of global optimum",
+  "subjects": {
+    "theory": {
+      "approved": 47,
+      "uniqueFamilies": 47,
+      "profiles": 2,
+      "compositions": 96,
+      "reachable": 47,
+      "atMostThree": {
+        "maximumRelatedPair": 12,
+        "provenMaximum": 3,
+        "lower": 3
+      },
+      "staged": {
+        "http": {
+          "subject": "theory",
+          "cases": 4,
+          "profiles": 2,
+          "attempts": 6,
+          "allRequired": true,
+          "egress": 0
+        },
+        "coverage": {
+          "subject": "theory",
+          "eligible": 47,
+          "profiles": 2,
+          "reachedProfiles": 2,
+          "exact": 96,
+          "reached": 96,
+          "unreached": 0,
+          "common": 0,
+          "commonFamilies": 0,
+          "commonAncestorOrFamily": 0,
+          "potentialProduction": 14,
+          "seeds": 1024,
+          "rejectedSeeds": 0,
+          "fallbacks": 0,
+          "repeatSuppression": {
+            "avoided": 64,
+            "fixed-vector": 32
+          }
+        },
+        "refusal": {
+          "subject": "theory",
+          "checks": 28,
+          "originalWorking": true
+        }
+      }
+    },
+    "power": {
+      "approved": 44,
+      "uniqueFamilies": 44,
+      "profiles": 2,
+      "compositions": 80,
+      "reachable": 44,
+      "atMostThree": {
+        "maximumRelatedPair": 11,
+        "provenMaximum": 3,
+        "lower": 3
+      },
+      "staged": {
+        "http": {
+          "subject": "power",
+          "cases": 2,
+          "profiles": 2,
+          "attempts": 2,
+          "allRequired": true,
+          "egress": 0
+        },
+        "coverage": {
+          "subject": "power",
+          "eligible": 44,
+          "profiles": 2,
+          "reachedProfiles": 2,
+          "exact": 80,
+          "reached": 80,
+          "unreached": 0,
+          "common": 0,
+          "commonFamilies": 0,
+          "commonAncestorOrFamily": 0,
+          "potentialProduction": 19,
+          "seeds": 1024,
+          "rejectedSeeds": 0,
+          "fallbacks": 0,
+          "repeatSuppression": {
+            "avoided": 80
+          }
+        },
+        "refusal": {
+          "subject": "power",
+          "checks": 28,
+          "originalWorking": true
+        }
+      }
+    },
+    "law": {
+      "approved": 44,
+      "uniqueFamilies": 36,
+      "profiles": 3,
+      "compositions": 20,
+      "reachable": 44,
+      "atMostThree": {
+        "maximumRelatedPair": 2,
+        "provenMaximum": 3,
+        "lower": 3
+      }
+    }
+  }
+}
