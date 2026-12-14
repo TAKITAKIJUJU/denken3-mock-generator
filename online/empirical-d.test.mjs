@@ -68,3 +68,8 @@ test("different secondary topic or a U slot is not a match",()=>{
   f.profiles.forEach(p=>{p.slots[0].category="U";});
   assert.equal(composeEmpiricalD({...f,seed:123}).reason,"profile_unverified");
 });
+test("a numerical modification cannot fill a different R2 subtype",()=>{
+  const f=fixture("power");
+  f.profiles.forEach(p=>p.slots.filter(s=>s.category==="R2").forEach(s=>{s.subtype="R2b";}));
+  assert.equal(composeEmpiricalD({...f,seed:456}).reason,"verified_supply_insufficient");
+});

@@ -6,7 +6,7 @@ const add=(counts,key,n)=>{counts[key]=(counts[key]||0)+n;};
 const secondary=s=>Array.isArray(s.secondary)&&s.secondary.every(source)&&
   new Set(s.secondary).size===s.secondary.length&&!s.secondary.includes(s.topic);
 export const profileKey=s=>JSON.stringify([s.section,s.group?"choice":"required",s.points,
-  s.category,s.demand,s.topic,Array.isArray(s.secondary)?[...s.secondary].sort():null]);
+  s.category,s.subtype??null,s.demand,s.topic,Array.isArray(s.secondary)?[...s.secondary].sort():null]);
 const policy={R0:"source",R1:"modified",R2:"modified",N:"original"};
 const source=k=>typeof k==="string" && k.length>0;
 const official=url=>/^https:\/\/(?:www|www01)\.shiken\.or\.jp\//.test(url||"");
