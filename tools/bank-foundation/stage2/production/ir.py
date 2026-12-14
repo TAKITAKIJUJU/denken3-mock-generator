@@ -43,6 +43,61 @@ class Constraint(TypedDict):
     rhs: Expression
 
 
+# v3: shape-disjoint alternatives, even before checking the literal op tags.
+class Rect(TypedDict):
+    real: str
+    imag: str
+
+
+class ComplexQuantity(TypedDict):
+    symbol: str
+    unit: str
+    rect: Rect | None
+
+
+class Phasor(TypedDict):
+    magnitude: Literal["rms", "peak"]
+    sign: Literal["+jwt", "-jwt"]
+
+
+class BinaryV3(TypedDict):
+    op: Literal["add", "sub", "mul", "div"]
+    left: ExpressionV3
+    right: ExpressionV3
+
+
+class Power(TypedDict):
+    op: Literal["pow"]
+    base: ExpressionV3
+    exponent: int
+
+
+class Unary(TypedDict):
+    op: Literal["sqrt", "exp", "conj", "re", "im", "abs", "deg_to_rad"]
+    arg: ExpressionV3
+
+
+class Log(TypedDict):
+    op: Literal["log"]
+    argument: ExpressionV3
+    base: Literal["e", "2", "10"]
+
+
+class Trig(TypedDict):
+    op: Literal["sin", "cos"]
+    angle: ExpressionV3
+    unit: Literal["rad"]
+
+
+ExpressionV3 = Variable | Constant | Rect | BinaryV3 | Power | Unary | Log | Trig
+
+
+class ConstraintV3(TypedDict):
+    lhs: ExpressionV3
+    relation: Literal["eq", "lt", "gt", "le", "ge"]
+    rhs: ExpressionV3
+
+
 class Terminal(TypedDict):
     id: str
     net: str
@@ -119,6 +174,23 @@ class Draft(TypedDict):
     method: str | None
     quantities: list[Quantity]
     constraints: list[Constraint]
+    circuit: Circuit | None
+    depends_on: list[list[int]]  # zero-based part indices
+    facts: list[Fact]
+    similarities: list[Similarity]
+
+
+class DraftV3(TypedDict):
+    schema: Literal["production-ir/3"]
+    admission: Literal["HOLD"]
+    observed: Observation  # empirical target; not the material's assigned category
+    observation_sha256: str | None
+    lineage: Lineage
+    unknowns: list[str]
+    method: str | None
+    phasor: Phasor | None
+    quantities: list[Quantity | ComplexQuantity]
+    constraints: list[ConstraintV3]
     circuit: Circuit | None
     depends_on: list[list[int]]  # zero-based part indices
     facts: list[Fact]
@@ -216,6 +288,24 @@ class StrictPolicy(TypedDict):
     expires_at: int
 
 
+class StrictPolicyV2(TypedDict):
+    """Out-of-band local intake pin. Dates not applicable MUST be explicit null."""
+    schema: Literal["production-strict-policy/2"]
+    admission: Literal["HOLD"]
+    subject: Literal["theory", "power", "law"]
+    packet_sha256: str
+    descriptor_sha256: str
+    draft_sha256: str
+    rules_sha256: str
+    rules_version: str
+    reference_day: str | None
+    checker_sha256: str
+    environment_sha256: str
+    contract_sha256: str
+    valid_from: int
+    expires_at: int
+
+
 class RoleAttestation(TypedDict):
     schema: Literal["production-role-evidence/1"]
     admission: Literal["HOLD"]
@@ -280,6 +370,8 @@ def schema():
             if name not in definitions:
                 definitions[name] = {}
                 props = {k: describe(v) for k, v in members(t).items()}
+                if t is Power:
+                    props["exponent"].update(minimum=-MAX_EXPONENT, maximum=MAX_EXPONENT)
                 definitions[name] = {"type": "object", "required": list(props),
                                       "properties": props, "additionalProperties": False}
             return {"$ref": "#/$defs/" + name}
@@ -293,7 +385,8 @@ def schema():
 
     return {"$schema": "https://json-schema.org/draft/2020-12/schema",
             "oneOf": [describe(t) for t in (
-                Draft, Visible, Teaching, Record, EvidenceClaim, RoleAttestation, StrictPolicy)],
+                Draft, DraftV3, Visible, Teaching, Record, EvidenceClaim, RoleAttestation,
+                StrictPolicy, StrictPolicyV2)],
             "$defs": definitions}
 
 
@@ -317,6 +410,76 @@ def _expr(e, symbols, depth=0):
         _expr(e["right"], symbols, depth+1)
 
 
+MAX_NODES = 1024  # all constraints, both sides, counted by occurrence
+MAX_EXPONENT = 12
+
+
+def _rect(z: Rect):
+    _decimal(z["real"])
+    _decimal(z["imag"])
+
+
+def _constraints_v3(d: DraftV3):
+    """Check syntax and sort only. Never evaluate input or certify a domain."""
+    sorts = {}
+    for q in d["quantities"]:
+        if "rect" in q:
+            if q["rect"] is not None:
+                _rect(q["rect"])
+            sort = "complex"
+        else:
+            sort = {"deg": "deg", "rad": "rad"}.get(q["unit"], "real")
+        sorts[q["symbol"]] = sort
+
+    remaining = MAX_NODES
+
+    def visit(e, depth=0):
+        nonlocal remaining
+        remaining -= 1
+        need(remaining >= 0, "expression_nodes")
+        need(depth <= 8, "expression_depth")
+        if "ref" in e:
+            need(e["ref"] in sorts, "symbol")
+            return sorts[e["ref"]]
+        if "decimal" in e:
+            _decimal(e["decimal"])
+            return "real"
+        if "real" in e:
+            _rect(e)
+            return "complex"
+
+        op = e["op"]
+        if "left" in e:
+            pair = (visit(e["left"], depth+1), visit(e["right"], depth+1))
+            need("deg" not in pair, "convert_degrees_first")
+            return "complex" if "complex" in pair else "real"
+        if op == "pow":
+            need(abs(e["exponent"]) <= MAX_EXPONENT, "exponent")
+            sort = visit(e["base"], depth+1)
+            need(sort != "deg", "convert_degrees_first")
+            return "complex" if sort == "complex" else "real"
+        if op == "deg_to_rad":
+            sort = visit(e["arg"], depth+1)
+            need(sort == "deg" or "decimal" in e["arg"], "expected_degrees")
+            return "rad"
+        if op in ("sin", "cos"):
+            need(visit(e["angle"], depth+1) in ("rad", "real"), "angle")
+            return "real"
+        sort = visit(e["argument"] if op == "log" else e["arg"], depth+1)
+        need(sort != "deg", "convert_degrees_first")
+        if op in ("re", "im", "abs"):
+            return "real"
+        if op == "conj":
+            return sort
+        need(op in ("sqrt", "log", "exp") and sort != "complex", "real_only")
+        return "real"
+
+    for c in d["constraints"]:
+        pair = (visit(c["lhs"]), visit(c["rhs"]))
+        need("deg" not in pair or pair == ("deg", "deg"), "angle_units")
+        need(c["relation"] == "eq" or "complex" not in pair, "complex_order")
+
+
 def _circuit(c: Circuit, symbols):
     nets = _names(c["nets"])
     elements = c["elements"]
@@ -338,9 +501,10 @@ def _circuit(c: Circuit, symbols):
         _names([link["role"] for link in r["ports"]])
 
 
-def validate(d: Draft, ir: dict):
+def validate(d: Draft | DraftV3, ir: dict):
     """Validate companion for a previously bound packet. Does not solve or classify."""
-    typed(d, Draft)
+    extended = type(d) is dict and d.get("schema") == "production-ir/3"
+    typed(d, DraftV3 if extended else Draft)
     need(d["observed"] == "U" or d["observation_sha256"] is not None, "missing_observation")
     if d["observation_sha256"] is not None:
         digest(d["observation_sha256"])
@@ -364,13 +528,16 @@ def validate(d: Draft, ir: dict):
     symbols = _names([q["symbol"] for q in quantities])
     for q in quantities:
         need(re.fullmatch("[A-Za-z][A-Za-z0-9_]{0,31}", q["symbol"]) and field(q["unit"]), "quantity")
-        if q["value"] is not None:
+        if "value" in q and q["value"] is not None:
             _decimal(q["value"])
     _names(d["unknowns"])
     need(d["method"] is None or field(d["method"]), "method")
-    for c in d["constraints"]:
-        _expr(c["lhs"], symbols)
-        _expr(c["rhs"], symbols)
+    if extended:
+        _constraints_v3(d)
+    else:
+        for c in d["constraints"]:
+            _expr(c["lhs"], symbols)
+            _expr(c["rhs"], symbols)
     if d["circuit"] is not None:
         _circuit(d["circuit"], symbols)
     if lineage["route"] == "knowledge_graph":

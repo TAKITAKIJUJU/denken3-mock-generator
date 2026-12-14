@@ -20,6 +20,7 @@ from .ir import (
     RoleAttestation,
     Status,
     StrictPolicy,
+    StrictPolicyV2,
     Teaching,
     Visible,
     typed,
@@ -98,14 +99,21 @@ def _engines(checks, producer):
     return checked
 
 
-def _spec(bound, draft, key, engines, environment, strict=None):
+def contract_digest(*, strict=True):
+    """Local measurement. Trusted pin must be supplied separately, never inferred at intake."""
     modules = (v1.__file__, ir.__file__, private_store.__file__, __file__)
-    if strict is not None:
-        modules += (batch_ledger.__file__, Path(__file__).with_name("isolated_runner.py"))
+    if strict:
+        modules += (batch_ledger.__file__, Path(__file__).with_name("isolated_runner.py"),
+                    Path(__file__).with_name("production.schema.json"))
+    return sha(canonical([sha(Path(f).read_bytes()) for f in modules]))
+
+
+def _spec(bound, draft, key, engines, environment, strict=None):
+    need(strict is not None or draft["schema"] == "production-ir/2", "strict_required")
     spec = dict(subject=bound["subject"], input_sha256=key,
                 recipe_sha256=draft["lineage"]["recipe_sha256"],
                 checker_sha256=sha(canonical(engines)),
-                contract_sha256=sha(canonical([sha(Path(f).read_bytes()) for f in modules])),
+                contract_sha256=contract_digest(strict=strict is not None),
                 environment_sha256=digest(environment))
     if strict is not None:
         spec["strict_policy_sha256"] = sha(canonical(strict))
@@ -114,7 +122,11 @@ def _spec(bound, draft, key, engines, environment, strict=None):
 
 def _check_policy(policy, bound, draft, engines, environment, ledger):
     """The caller must supply the current *expected* inputs, not learn them from CAS."""
-    typed(policy, StrictPolicy)
+    if draft["schema"] == "production-ir/3":
+        typed(policy, StrictPolicyV2)
+        need(digest(policy["contract_sha256"]) == contract_digest(), "policy_contract")
+    else:
+        typed(policy, StrictPolicy)
     src = draft["lineage"]["source"]
     reference = src["reference_day"] if src else bound["reference_day"]
     need(field(policy["rules_version"]) and policy["subject"] == bound["subject"]
@@ -285,11 +297,12 @@ def _sources(store: CAS, draft: dict, bound: dict, *, require_claims: bool = Fal
 
 def receive(ledger: Ledger, store: CAS, draft_json: bytes, descriptor_json: bytes,
             packet: bytes, rules_json: bytes, checks: dict[Role, Adapter], environment: str,
-            *, strict: StrictPolicy | None = None) -> str:
+            *, strict: StrictPolicy | StrictPolicyV2 | None = None) -> str:
     """Return job digest. Invalid shape/lineage or missing source refuses before queueing."""
     draft, descriptor, rules = map(decode, (draft_json, descriptor_json, rules_json))
     bound, _ = _inspect(draft, descriptor, packet, rules)
     engines = _engines(checks, draft["lineage"])
+    need(strict is not None or draft["schema"] == "production-ir/2", "strict_required")
     if strict is not None:
         _check_policy(strict, bound, draft, engines, environment, ledger)
         _save(store, canonical(strict))
@@ -334,7 +347,7 @@ class Receipt:
 
 
 def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter],
-            environment: str, *, strict: StrictPolicy | None = None) -> Receipt:
+            environment: str, *, strict: StrictPolicy | StrictPolicyV2 | None = None) -> Receipt:
     """One finite claim. Process interruptions recover by existing lease expiry."""
     ledger.assert_live(lease)
     spec = lease.spec
@@ -526,7 +539,7 @@ def _verifier(ledger, store, spec, require_claims, strict, checks, environment, 
 
 
 def cached(ledger: Ledger, store: CAS, spec: dict, *, require_claims: bool = False,
-           strict: StrictPolicy | None = None, checks=None, environment=None,
+           strict: StrictPolicy | StrictPolicyV2 | None = None, checks=None, environment=None,
            receipt_sha256=None):
     """Strict cache requires independent current pins and the original process receipt."""
     if ("strict_policy_sha256" in spec) != (strict is not None):

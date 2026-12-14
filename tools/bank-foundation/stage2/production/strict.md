@@ -4,7 +4,7 @@
 
 ## 明示的な選択
 
-新規の厳格処理は外部で管理する `ir.StrictPolicy` を **全段** に指定する。実行例は `test_strict_evidence.py`。非共有の台帳・CASを使用し、旧バッチとはキューを分ける。
+新規の厳格処理は外部で管理する `ir.StrictPolicy`（v2補足IR）、または [`ir.StrictPolicyV2`](math-ir.md)（v3補足IR専用・契約ピン追加）を **全段** に指定する。実行例は `test_strict_evidence.py`。非共有の台帳・CASを使用し、旧バッチとはキューを分ける。
 
 ```python
 job = receive(ledger, store, draft_json, descriptor_json, packet, rules_json,

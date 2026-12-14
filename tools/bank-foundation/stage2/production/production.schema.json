@@ -45,6 +45,81 @@
             ],
             "type": "object"
         },
+        "BinaryV3": {
+            "additionalProperties": false,
+            "properties": {
+                "left": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "op": {
+                    "enum": [
+                        "add",
+                        "sub",
+                        "mul",
+                        "div"
+                    ]
+                },
+                "right": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "left",
+                "right"
+            ],
+            "type": "object"
+        },
         "Circuit": {
             "additionalProperties": false,
             "properties": {
@@ -74,6 +149,33 @@
                 "nets",
                 "elements",
                 "relations"
+            ],
+            "type": "object"
+        },
+        "ComplexQuantity": {
+            "additionalProperties": false,
+            "properties": {
+                "rect": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "symbol": {
+                    "type": "string"
+                },
+                "unit": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "symbol",
+                "unit",
+                "rect"
             ],
             "type": "object"
         },
@@ -124,6 +226,82 @@
                         },
                         {
                             "$ref": "#/$defs/Binary"
+                        }
+                    ]
+                }
+            },
+            "required": [
+                "lhs",
+                "relation",
+                "rhs"
+            ],
+            "type": "object"
+        },
+        "ConstraintV3": {
+            "additionalProperties": false,
+            "properties": {
+                "lhs": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "relation": {
+                    "enum": [
+                        "eq",
+                        "lt",
+                        "gt",
+                        "le",
+                        "ge"
+                    ]
+                },
+                "rhs": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
                         }
                     ]
                 }
@@ -245,6 +423,143 @@
                 "lineage",
                 "unknowns",
                 "method",
+                "quantities",
+                "constraints",
+                "circuit",
+                "depends_on",
+                "facts",
+                "similarities"
+            ],
+            "type": "object"
+        },
+        "DraftV3": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "circuit": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Circuit"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "constraints": {
+                    "items": {
+                        "$ref": "#/$defs/ConstraintV3"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "depends_on": {
+                    "items": {
+                        "items": {
+                            "type": "integer"
+                        },
+                        "maxItems": 512,
+                        "type": "array"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "facts": {
+                    "items": {
+                        "$ref": "#/$defs/Fact"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "lineage": {
+                    "$ref": "#/$defs/Lineage"
+                },
+                "method": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "observation_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "observed": {
+                    "enum": [
+                        "R0",
+                        "R1",
+                        "R2",
+                        "N",
+                        "U"
+                    ]
+                },
+                "phasor": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Phasor"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "quantities": {
+                    "items": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/$defs/Quantity"
+                            },
+                            {
+                                "$ref": "#/$defs/ComplexQuantity"
+                            }
+                        ]
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "schema": {
+                    "enum": [
+                        "production-ir/3"
+                    ]
+                },
+                "similarities": {
+                    "items": {
+                        "$ref": "#/$defs/Similarity"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                },
+                "unknowns": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "maxItems": 512,
+                    "type": "array"
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "observed",
+                "observation_sha256",
+                "lineage",
+                "unknowns",
+                "method",
+                "phasor",
                 "quantities",
                 "constraints",
                 "circuit",
@@ -490,6 +805,57 @@
             ],
             "type": "object"
         },
+        "Log": {
+            "additionalProperties": false,
+            "properties": {
+                "argument": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "base": {
+                    "enum": [
+                        "e",
+                        "2",
+                        "10"
+                    ]
+                },
+                "op": {
+                    "enum": [
+                        "log"
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "argument",
+                "base"
+            ],
+            "type": "object"
+        },
         "Outcome": {
             "additionalProperties": false,
             "properties": {
@@ -528,6 +894,77 @@
                 "role",
                 "status",
                 "output_sha256"
+            ],
+            "type": "object"
+        },
+        "Phasor": {
+            "additionalProperties": false,
+            "properties": {
+                "magnitude": {
+                    "enum": [
+                        "rms",
+                        "peak"
+                    ]
+                },
+                "sign": {
+                    "enum": [
+                        "+jwt",
+                        "-jwt"
+                    ]
+                }
+            },
+            "required": [
+                "magnitude",
+                "sign"
+            ],
+            "type": "object"
+        },
+        "Power": {
+            "additionalProperties": false,
+            "properties": {
+                "base": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "exponent": {
+                    "maximum": 12,
+                    "minimum": -12,
+                    "type": "integer"
+                },
+                "op": {
+                    "enum": [
+                        "pow"
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "base",
+                "exponent"
             ],
             "type": "object"
         },
@@ -621,6 +1058,22 @@
                 "engines",
                 "outcomes",
                 "status"
+            ],
+            "type": "object"
+        },
+        "Rect": {
+            "additionalProperties": false,
+            "properties": {
+                "imag": {
+                    "type": "string"
+                },
+                "real": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "real",
+                "imag"
             ],
             "type": "object"
         },
@@ -908,6 +1361,85 @@
             ],
             "type": "object"
         },
+        "StrictPolicyV2": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "checker_sha256": {
+                    "type": "string"
+                },
+                "contract_sha256": {
+                    "type": "string"
+                },
+                "descriptor_sha256": {
+                    "type": "string"
+                },
+                "draft_sha256": {
+                    "type": "string"
+                },
+                "environment_sha256": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "integer"
+                },
+                "packet_sha256": {
+                    "type": "string"
+                },
+                "reference_day": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "rules_sha256": {
+                    "type": "string"
+                },
+                "rules_version": {
+                    "type": "string"
+                },
+                "schema": {
+                    "enum": [
+                        "production-strict-policy/2"
+                    ]
+                },
+                "subject": {
+                    "enum": [
+                        "theory",
+                        "power",
+                        "law"
+                    ]
+                },
+                "valid_from": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "subject",
+                "packet_sha256",
+                "descriptor_sha256",
+                "draft_sha256",
+                "rules_sha256",
+                "rules_version",
+                "reference_day",
+                "checker_sha256",
+                "environment_sha256",
+                "contract_sha256",
+                "valid_from",
+                "expires_at"
+            ],
+            "type": "object"
+        },
         "Teaching": {
             "additionalProperties": false,
             "properties": {
@@ -949,6 +1481,105 @@
                 "id",
                 "net",
                 "role"
+            ],
+            "type": "object"
+        },
+        "Trig": {
+            "additionalProperties": false,
+            "properties": {
+                "angle": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "op": {
+                    "enum": [
+                        "sin",
+                        "cos"
+                    ]
+                },
+                "unit": {
+                    "enum": [
+                        "rad"
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "angle",
+                "unit"
+            ],
+            "type": "object"
+        },
+        "Unary": {
+            "additionalProperties": false,
+            "properties": {
+                "arg": {
+                    "oneOf": [
+                        {
+                            "$ref": "#/$defs/Variable"
+                        },
+                        {
+                            "$ref": "#/$defs/Constant"
+                        },
+                        {
+                            "$ref": "#/$defs/Rect"
+                        },
+                        {
+                            "$ref": "#/$defs/BinaryV3"
+                        },
+                        {
+                            "$ref": "#/$defs/Power"
+                        },
+                        {
+                            "$ref": "#/$defs/Unary"
+                        },
+                        {
+                            "$ref": "#/$defs/Log"
+                        },
+                        {
+                            "$ref": "#/$defs/Trig"
+                        }
+                    ]
+                },
+                "op": {
+                    "enum": [
+                        "sqrt",
+                        "exp",
+                        "conj",
+                        "re",
+                        "im",
+                        "abs",
+                        "deg_to_rad"
+                    ]
+                }
+            },
+            "required": [
+                "op",
+                "arg"
             ],
             "type": "object"
         },
@@ -1059,6 +1690,9 @@
             "$ref": "#/$defs/Draft"
         },
         {
+            "$ref": "#/$defs/DraftV3"
+        },
+        {
             "$ref": "#/$defs/Visible"
         },
         {
@@ -1075,6 +1709,9 @@
         },
         {
             "$ref": "#/$defs/StrictPolicy"
+        },
+        {
+            "$ref": "#/$defs/StrictPolicyV2"
         }
     ]
 }
