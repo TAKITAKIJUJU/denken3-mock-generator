@@ -1,6 +1,8 @@
 // Bounded, request-time personal generation; no network inference and no paid APIs.
 import {makeInstant,instantTopics} from "./instant.mjs";
 import {generateVariant} from "./variant-recipes.mjs";
+import {buildEmpirical} from "./empirical-runtime.mjs";
+export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
 import {analysis} from "./analysis.mjs";
 import {fingerprint,requireDisplay,versions,summary,provenance,allowedMember} from "./contracts.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
@@ -16,8 +18,9 @@ async function guestBudgetFull(db,day){
   return Boolean(await db.prepare("SELECT 1 FROM guest_recipe_budget WHERE day=? AND used>=40").bind(day).first());
 }
 
-export function offerings(catalog){
+export function offerings(catalog,auth){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
+    ...(auth?.empirical?.[subject]&&findCourse(catalog,subject)?{empirical:true}:{}),
     C:Boolean(findCourse(catalog,subject,"C")),F:instantTopics(subject).length>0}));
 }
 function result(row){
@@ -27,12 +30,18 @@ function result(row){
     graded:p.graded,optional:p.choices.length,select:p.choices.length?1:0,
     generated:p.generated.generated,kind:p.generated.kind,topic:p.generated.topic??null};
 }
-export async function readyPlans(db,owner){
+export async function readyPlans(db,owner,auth){
   const {results}=await db.prepare(`SELECT p.id,p.frozen FROM plans p JOIN material_life l
     ON l.owner=p.owner AND l.plan_id=p.id WHERE p.owner=? AND l.state IN ('active','pinned')
     AND l.unstarted_until>unixepoch() AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id)
     ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
-  return results.map(result);
+  return results.filter(row=>{
+    const plan=JSON.parse(row.frozen);
+    if(plan.generated?.kind!=="empirical")return true;
+    const release=auth?.empirical?.[plan.edition.rules.profile.subject];
+    return release&&release.admission===plan.generated.empirical?.admission&&
+      release.manifest===plan.generated.empirical?.manifest&&release.catalog===plan.catalog;
+  }).map(result);
 }
 function validateRows(output,rules,mode) {
   valid(output && Array.isArray(output.rows)&&output.rows.length>0&&output.rows.length<=20&&
@@ -73,10 +82,15 @@ async function studyInputs(db,owner,subject,mode){
 
 export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{guest=false}={}){
   const {subject,mode,request}=doc;
+  const empirical=doc.variant==="empirical";
+  valid(!Object.hasOwn(doc,"variant")||empirical&&!guest&&mode==="D"&&catalog.personal?.purpose==="denken3-owner-only-v1");
   if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
   valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && ["C","D","F"].includes(mode) &&
-    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===3);
-  const signature=await fingerprint({mode,subject});
+    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(empirical?4:3));
+  const release=auth.empirical?.[subject];
+  const unavailable=()=>fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
+  if(empirical&&(!release||release.catalog!==pin))return unavailable();
+  const signature=await fingerprint({mode,subject,...(empirical?{variant:"empirical",release}:{})});
   const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
       EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
     ON g.owner=p.owner AND g.plan_id=p.id JOIN material_life l ON l.owner=p.owner AND l.plan_id=p.id
@@ -101,10 +115,10 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     (subject!=="law" || c.rules.profile.legal_reference_day==="2026-04-01")) :
     findCourse(catalog,subject,mode==="C"?"C":"D");
   if(!course)return fail("supply_insufficient","この科目の作問基準を確認できません。");
-  const context=await studyInputs(db,owner,subject,mode);
+  const context=empirical?{topic:null}:await studyInputs(db,owner,subject,mode);
   if(context.failure)return context.failure;
   const sourceRows=[];
-  if(["C","D"].includes(mode)){
+  if(!empirical&&["C","D"].includes(mode)){
     // Use one hash-pinned packet of existing rows; check every row against
     // its authoritative component hashes. A corrupt/missing declared packet
     // is a data error, never silently replaced with another paper.
@@ -124,19 +138,22 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   }
   let built;
   try{
-    built=(mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed:crypto.getRandomValues(new Uint32Array(1))[0],
+    const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+    built=empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject]}):
+      (mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed,
       sourceRows,rules:course.rules,avoid:context.seen});
   }catch(e){
+    if(empirical)return unavailable();
     if(!(e instanceof RangeError))throw e;
     return fail("supply_insufficient","条件に合う未出題の問題を検算できませんでした。");
   }
   const facts=validateRows(built,course.rules,mode);
   const entries=await Promise.all(built.rows.map(async({row,meta},i)=>{
-    valid(meta?.origin?.kind===(mode==="C"?"modified":"original") && row.parts.every(p=>Array.isArray(p.choices) &&
+    valid((empirical||meta?.origin?.kind===(mode==="C"?"modified":"original")) && row.parts.every(p=>Array.isArray(p.choices) &&
       p.choices.length===5 && new Set(p.choices.map(c=>c.id)).size===5 &&
       Number.isSafeInteger(p.correct) && p.correct>=1 && p.correct<=5 &&
       Number.isSafeInteger(p.points)&&p.points>0));
-    const source=provenance(meta,course.rules,course.rules.slots[i],mode==="C"?"C":"D",auth);
+    const source=provenance(meta,course.rules,course.rules.slots[i],empirical?"E":mode==="C"?"C":"D",auth);
     requireDisplay(row,meta.origin.kind,auth);
     const v=await versions(row,course.rules);
     return {binding:{meta,slot:row.number},versions:v,id:meta.id,family:meta.family,source,
@@ -144,14 +161,17 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   }));
   valid(new Set(entries.map(e=>e.id)).size===entries.length&&new Set(entries.map(e=>e.family)).size===entries.length);
   const existingIds=new Set(sourceRows.map(x=>x.meta.id));
-  const createdIds=entries.map(e=>e.id).filter(id=>!existingIds.has(id));
-  valid(createdIds.length===built.generated && createdIds.length>0);
+  // These items are assembled from admitted versions, not newly authored.
+  // Exposure is recorded at start by startPlan, including repeat encounters.
+  const createdIds=empirical?[]:entries.map(e=>e.id).filter(id=>!existingIds.has(id));
+  valid(createdIds.length===built.generated && (empirical?built.empirical&&release.until*1000>Date.now():createdIds.length>0));
   const id=crypto.randomUUID();
   const {digest}=await putBody(bucket,id,built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
     keys:entries.map(e=>e.id),choices:built.choices,label:built.label,
     note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
-    generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic},
+    generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic,
+      ...(empirical?{empirical:built.empirical}:{})},
     ...facts};
   const created=second();
   const day=guestDay(created);

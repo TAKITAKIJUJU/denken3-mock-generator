@@ -9,7 +9,7 @@ const host="denken3-final.test";
 const origin="https://"+host;
 export const runtimeModules=[
   "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
-  "personal-generation","instant","variant-recipes","material-life",
+  "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
 export async function privateRuntime({pin,objects,page="",policy="",persist}){
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");

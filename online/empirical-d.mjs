@@ -117,7 +117,7 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
   for(const c of candidates){
     const proof=admitted.get(c.digest);
     if(!sha.test(c.digest||"")||!proof||proof.subject!==c.subject||proof.category!==c.category||
-      proof.signature!==profileKey(c)||proof.skill!==c.skill||proof.origin!==c.origin||
+      proof.signature!==profileKey(c)||proof.targetNumber!==c.targetNumber||proof.skill!==c.skill||proof.origin!==c.origin||
       proof.originSitting!==c.originSitting||proof.originRef!==c.originRef||proof.originDay!==c.originDay||
       proof.legalAsOf!==c.legalAsOf||proof.id!==c.id||proof.family!==c.family||
       proof.origin!==policy[c.category]||proof.primaryVerified!==true||proof.keyVerified!==true||
@@ -135,7 +135,7 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
     const requirements=p.slots.map((s,i)=>({i,rows:shuffle(alternatives(s).flatMap(t=>{
       const k=profileKey({...s,category:category(t),subtype:category(t)==="R2"?t:null})+"|"+s.skill;
       return banks.get(k)||[];
-    }).filter(c=>c.category==="N"||c.originDay<p.sittingDay),r)}))
+    }).filter(c=>(c.targetNumber===undefined||c.targetNumber===s.number)&&(c.category==="N"||c.originDay<p.sittingDay)),r)}))
       .sort((a,b)=>a.rows.length-b.rows.length || a.i-b.i);
     if(requirements.some(x=>!x.rows.length))continue;
     const selected=new Array(p.slots.length);

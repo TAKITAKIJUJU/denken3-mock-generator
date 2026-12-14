@@ -294,6 +294,14 @@ export function permitted(catalog,plan,auth) {
       plan.catalog!==resolved.admittedPin)) return false;
   // Instant plans are created only by the private validated server, then
   // frozen by D1. This path never authorizes mutable or public catalog content.
+  if (plan.generated?.kind==="empirical" || plan.generated?.empirical) {
+    const pin=resolved.empirical?.[plan.edition.rules.profile.subject];
+    if(!pin||plan.edition.mode!=="D"||plan.generated.kind!=="empirical"||
+      catalog.personal?.purpose!=="denken3-owner-only-v1"||
+      pin.catalog!==plan.catalog||pin.until*1000<=Date.now()||
+      pin.admission!==plan.generated.empirical?.admission||
+      pin.manifest!==plan.generated.empirical?.manifest)return false;
+  }
   if (plan.generated) return mode==="owner-personal" && plan.generated.catalog===plan.catalog &&
       /^[0-9a-f]{64}$/.test(plan.generated.catalog) && /^[0-9a-f]{64}$/.test(plan.generated.digest) &&
       /^[0-9a-f-]{36}$/.test(plan.generated.id) && ["C","D","F"].includes(plan.edition.mode);

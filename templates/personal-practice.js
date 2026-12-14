@@ -1308,8 +1308,22 @@ function renderResult() {
   const heading = element("h2", "採点結果", card);
   heading.id = "result";
   focusHeading(heading);
-  element("p", courseMode(view.label, current.versioned), card).className = "course-facts";
+  element("p", current.empirical ? view.label : courseMode(view.label, current.versioned), card).className = "course-facts";
   element("p", result.score + " / " + result.maximum + "点", card).className = "result-score";
+  if (current.empirical) {
+    const {displayed,scored,unknown} = current.empirical;
+    const summary = (title,part) => {
+      element("h3", title, card);
+      for (const [code,label] of [["R0","原典一致"],["R1","軽微変更"],["R2","実質改変"],["N","独自作問"]]) {
+        const {count,points} = part.counts[code].min;
+        const {min,max} = part.bounds[code];
+        element("p", label+"："+count+"問・"+points+"点（許容 "+min.count+"〜"+max.count+"問）",card);
+      }
+    };
+    summary("今回の構成（表示全問）",displayed);
+    if(scored && current.selected!=null)summary("今回の構成（選択後の採点対象）",scored);
+    element("p","観測回の分類未確定は"+unknown+"問。今回の構成は観測の確定値ではなく、独自作問にも類似例があり得ます。",card);
+  }
   const values = Object.values(review);
   const correct = values.filter(r => r.chosen === String(r.correct)).length;
   const answered = values.filter(r => r.chosen).length;

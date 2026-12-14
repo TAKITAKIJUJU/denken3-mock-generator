@@ -287,6 +287,9 @@ async function api(request, env, path, extension, verifyRelease) {
     throw new Error("incompatible legacy catalog");
   const auth = versioned ? await verifyRelease(catalog,env.RELEASE_TRUST,
     catalog!==emptySigned && head?.receipt.statement.purpose===boundary?.multiPurpose ? head : null) : null;
+  // Owner-only extension. Guest requests never receive trusted pins.
+  if(personal&&auth?.ok&&extension.instant?.releaseFor)
+    auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
   let checkAdmission, guard;
@@ -364,9 +367,9 @@ async function api(request, env, path, extension, verifyRelease) {
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
     const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
-      await extension.instant.readyPlans(db,owner) : [];
+      await extension.instant.readyPlans(db,owner,auth) : [];
     const response = reply(200,{...packet,courses,...(personal?{ready}:{}),
-      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant:auth.ok?extension.instant.offerings(catalog):[]} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
+      ...(versioned ? {...describePools(catalog,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant:auth.ok?extension.instant.offerings(catalog,auth):[]} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
@@ -442,6 +445,8 @@ async function api(request, env, path, extension, verifyRelease) {
     response.retention=(await life.states(db,owner,[plan])).get(row.plan_id);
     if(!life.readable(response.retention))throw new RangeError();
   }
+  if(result&&plan.generated?.kind==="empirical")
+    response.empirical=extension.instant.empiricalSummary(plan.generated.empirical,selected);
   if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
     [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));
   return reply(200,response);

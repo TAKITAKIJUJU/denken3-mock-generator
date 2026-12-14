@@ -85,6 +85,7 @@ function renderStudy(data) {
     } else {
       const guide = studyPanel("模試の選び方");
       studyNote(guide, guest ? "Bは公式過去問の再編成です。問題は公式PDFで開き、採点と振り返りはここで行えます。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      if (!data.hold && !guest && data.instant?.some(p=>p.empirical)) studyInstant(data,"D",true);
       if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
       const absent = [...studyModes].filter(([key]) => !["A","E","F"].includes(key) &&
@@ -509,21 +510,21 @@ function studyJobs(allowRequest) {
   refresh();
 }
 
-function studyInstant(data,mode) {
-  const section=studyPanel(mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試を生成":"F 弱点から新しい問題を作る");
+function studyInstant(data,mode,empirical=false) {
+  const section=studyPanel(empirical?"D 筆記試験再現型":mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試を生成":"F 弱点から新しい問題を作る");
   if(mode==="F")section.id="fresh-weakness";
-  studyNote(section,mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
-  const choices=data.instant.filter(x=>x[mode]).map(x=>[x.subject,x.label]);
+  studyNote(section,empirical?"筆記試験の観測に基づく再現型（部分確定・許容範囲）。分野・配点・形式を保ち、承認済みの設問から編成します。固定模試や従来の生成とは別方式です。非公開CBTとの一致を保証しません。":mode==="D"?"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。":mode==="C"?"年度・配点は維持し、検算ルールがある設問だけ改変します。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
+  const choices=data.instant.filter(x=>x[empirical?"empirical":mode]).map(x=>[x.subject,x.label]);
   const preferred=new URLSearchParams(location.search).get("subject");
   const subject=studySelect(section,"科目",choices,preferred||choices[0][0]);
   const status=element("p",undefined,section);status.setAttribute("role","status");
   let previous=null;
-  button(section,mode==="D"?"模試を生成する":mode==="C"?"改変模試を生成する":"弱点から新規作問",async()=>{
+  button(section,empirical?"再現型を生成する":mode==="D"?"模試を生成する":mode==="C"?"改変模試を生成する":"弱点から新規作問",async()=>{
     if(busy||modal)return;
     if(previous?.subject!==subject.value)previous={subject:subject.value,request:crypto.randomUUID()};
     busy=true;status.textContent="出題と採点条件を検算しています。";
     try {
-      const p=await api("instant",{...previous,mode});
+      const p=await api("instant",{...previous,mode,...(empirical?{variant:"empirical"}:{})});
       previous=null;
       if(!section.isConnected)return;
       if(p.stage!=="ready"){status.textContent=p.message||"条件を満たす問題を生成できませんでした。";return;}
