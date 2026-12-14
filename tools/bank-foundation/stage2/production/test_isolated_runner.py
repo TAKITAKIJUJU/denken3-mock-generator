@@ -142,6 +142,114 @@ class IsolatedRunnerTests(unittest.TestCase):
         # Verify no temporary run directories leaked under system temp for our prefix
         self.assertIs(crashed.may_approve, False)
 
+    def test_private_reaper_double_fork(self):
+        """Independent leak check: no child, alive or zombie, reaches this observer."""
+        import subprocess
+        code = """
+import ctypes, os
+from stage2.production.test_isolated_runner import IsolatedRunnerTests
+if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER (observer only)
+    raise SystemExit("subreaper unavailable")
+t = IsolatedRunnerTests("test_forced_stop_descendants_and_abnormal_exit")
+t.setUp()
+try:
+    t._watch_canary()
+    try:
+        status = os.waitid(os.P_ALL, 0, os.WNOHANG | os.WEXITED)
+    except ChildProcessError:
+        pass  # ECHILD
+    else:
+        raise SystemExit("live child" if status is None else "unreaped child")
+finally:
+    t.doCleanups()
+"""
+        observer = subprocess.run([sys.executable, "-B", "-c", code], timeout=9,
+                                  stdin=subprocess.DEVNULL, capture_output=True)
+        self.assertEqual(observer.returncode, 0, observer.stderr.decode()[-800:])
+
+    def _watch_canary(self):
+        import fcntl
+        import signal
+        import subprocess
+        from unittest.mock import patch
+
+        # Only the setsid grandchild holds this process-associated record lock.
+        # Observe it immediately before the deadline signal and after wait.
+        adapter = self._make_role_adapter("audit", """
+            import fcntl, os, time
+            if os.fork() == 0:
+                os.setsid()
+                if os.fork() == 0:
+                    fcntl.lockf(1, fcntl.LOCK_EX)
+                    time.sleep(6)
+                os._exit(0)
+            time.sleep(6)
+        """)
+        launch = subprocess.Popen
+        send = signal.pidfd_send_signal
+        files = []
+        observed = []
+
+        def record(*args, **kwargs):
+            handle = os.dup(kwargs["stdout"].fileno())
+            self.addCleanup(os.close, handle)
+            files.append(handle)
+            return launch(*args, **kwargs)
+
+        def check_lock(*args):
+            try:
+                fcntl.lockf(files[0], fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                observed.append("held")
+            return send(*args)
+
+        with patch.object(subprocess, "Popen", record), patch.object(
+                signal, "pidfd_send_signal", check_lock):
+            result = self.runner.run(adapter.entrypoint, b"{}", limits=Limits(wall_seconds=0.8))
+        self.assertEqual(observed, ["held"])
+        self.assertEqual((result.status, result.reason), ("TIMEOUT", "wall_deadline"))
+        fcntl.lockf(files[0], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual((result.pidns_stopped, result.pidns_reaped, result.launcher_reaped),
+                         (True, True, True))
+
+    def test_child_limit_readback_and_aggregate_hold(self):
+        adapter = self._make_role_adapter("audit", """
+            import resource, json
+            print(json.dumps({key: resource.getrlimit(getattr(resource, key)) for key in
+                  ["RLIMIT_CPU","RLIMIT_CORE","RLIMIT_AS","RLIMIT_NOFILE","RLIMIT_FSIZE"]}))
+        """)
+        limits = Limits(cpu_seconds=3, max_open_files=32, memory_bytes=96*1024**2)
+        result = self.runner.run(adapter.entrypoint, b"{}", limits=limits)
+        self.assertEqual(result.status, "PASS")
+        observed = decode(result.payload)
+        self.assertEqual(len(observed), 5)
+        evidence = result.public_evidence()
+        self.assertEqual(observed, {k: [v, v] for k,v in evidence["applied_rlimits"].items()})
+        self.assertIn("aggregate_descendant_limits", result.held_guarantees)
+        self.assertEqual(evidence["rlimit_scope"], "per_process")
+        self.assertIs(evidence["may_approve"], False)
+
+    def test_missing_limit_refuses_before_exec(self):
+        import resource
+        from unittest.mock import patch
+        from .isolated_runner import _apply_rlimits
+        limits = Limits()
+        with patch.object(resource, "setrlimit", side_effect=OSError):
+            self.assertEqual(_apply_rlimits(limits.__dict__), {})
+        # Deliver an incomplete receipt over the control channel. The bootstrap
+        # must never receive GO. A launched verifier would print a sentinel.
+        recv = socket.recv_fds
+        def incomplete(*args):
+            _, fds, flags, peer = recv(*args)
+            return b'{"RLIMIT_CORE":0}', fds, flags, peer
+        adapter = self._make_role_adapter("audit", 'print("unexpected")')
+        with patch.object(socket, "recv_fds", incomplete):
+            result = self.runner.run(adapter.entrypoint, b"{}")
+        self.assertEqual((result.status, result.reason), ("HOLD", "resource_limits_unverified"))
+        self.assertEqual((result.stdout_bytes, result.applied_rlimits, result.enforced_limits),
+                         (0, (), ()))
+        self.assertTrue(result.pidns_reaped and result.launcher_reaped)
+
     def test_resource_limits_output_and_memory(self):
         flood_script, flood_sha = _write_script(self.code_dir, "flood.py", """
             import sys

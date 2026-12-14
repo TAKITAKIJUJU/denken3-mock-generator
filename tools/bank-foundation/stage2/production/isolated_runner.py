@@ -17,6 +17,8 @@ import re
 import resource
 import shutil
 import signal
+import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -121,6 +123,10 @@ class RunOutcome:
     held_guarantees: tuple[str, ...]
     payload: bytes = b""
     may_approve: bool = False
+    applied_rlimits: tuple[tuple[str, int], ...] = ()
+    pidns_stopped: bool | None = None
+    pidns_reaped: bool | None = None
+    launcher_reaped: bool | None = None
 
     def public_evidence(self) -> dict:
         """Safe metadata digest without raw stdout/stderr bytes."""
@@ -138,35 +144,114 @@ class RunOutcome:
             "stderr_sha256": self.stderr_sha256,
             "enforced_limits": list(self.enforced_limits),
             "held_guarantees": list(self.held_guarantees),
+            "applied_rlimits": dict(self.applied_rlimits),
+            "rlimit_scope": "per_process",
+            "pidns_stopped": self.pidns_stopped,
+            "pidns_reaped": self.pidns_reaped,
+            "launcher_reaped": self.launcher_reaped,
             "may_approve": False,
         }
 
 
-def _clamp_rlimit(res: int, target: int) -> bool:
-    try:
-        _, hard = resource.getrlimit(res)
-        capped = target if hard == resource.RLIM_INFINITY else min(target, hard)
-        if capped < 0:
-            return False
-        resource.setrlimit(res, (capped, capped))
-        return True
-    except (ValueError, OSError):
-        return False
+def _required(cfg: dict) -> dict[str, int]:
+    return {"RLIMIT_CORE": 0, "RLIMIT_FSIZE": cfg["max_file_bytes"],
+            "RLIMIT_CPU": cfg["cpu_seconds"], "RLIMIT_NOFILE": cfg["max_open_files"],
+            "RLIMIT_AS": cfg["memory_bytes"]}
 
 
-def _apply_rlimits(cfg: dict) -> list[str]:
-    applied = []
-    if _clamp_rlimit(resource.RLIMIT_CORE, 0):
-        applied.append("RLIMIT_CORE")
-    if _clamp_rlimit(resource.RLIMIT_FSIZE, int(cfg["max_file_bytes"])):
-        applied.append("RLIMIT_FSIZE")
-    if _clamp_rlimit(resource.RLIMIT_CPU, int(cfg["cpu_seconds"])):
-        applied.append("RLIMIT_CPU")
-    if _clamp_rlimit(resource.RLIMIT_NOFILE, int(cfg["max_open_files"])):
-        applied.append("RLIMIT_NOFILE")
-    if hasattr(resource, "RLIMIT_AS") and _clamp_rlimit(resource.RLIMIT_AS, int(cfg["memory_bytes"])):
-        applied.append("RLIMIT_AS")
+def _apply_rlimits(cfg: dict) -> dict[str, int]:
+    """Return only successful settings with matching kernel readback."""
+    applied = {}
+    for name, target in _required(cfg).items():
+        try:
+            res = getattr(resource, name)
+            soft, hard = resource.getrlimit(res)
+            cap = min(t for t in (target, soft, hard) if t != resource.RLIM_INFINITY)
+            resource.setrlimit(res, (cap, cap))
+            if resource.getrlimit(res) == (cap, cap):
+                applied[name] = cap
+        except (AttributeError, ValueError, OSError):
+            break
     return applied
+
+
+def _confirmed(applied: dict, cfg: dict) -> bool:
+    expected = _required(cfg)
+    return (type(applied) is dict and applied.keys() == expected.keys()
+            and all(type(applied[k]) is int and 0 <= applied[k] <= v
+                    for k, v in expected.items()))
+
+
+def _arm(cfg: dict) -> bool:
+    # Send a handle to this *exact* namespace init, not a recycled host PID.
+    # Only the bootstrap has the control socket; close both FDs before fork.
+    if os.getpid() != 1:
+        return False
+    with socket.socket(fileno=cfg["control"]) as conn:
+        fd = os.pidfd_open(1)
+        try:
+            limits = _apply_rlimits(cfg["limits"])
+            socket.send_fds(conn, [json.dumps(limits).encode()], [fd])
+            conn.settimeout(2)
+            return conn.recv(1) == b"+" and _confirmed(limits, cfg["limits"])
+        finally:
+            os.close(fd)
+
+
+def _watch(proc, conn, cfg, deadline):
+    """Require a fresh per-run receipt before allowing exec. Never kill the
+    launcher and its PID 1 together: unshare must stay alive to waitpid PID 1.
+    A readable pidfd means exited; POLLHUP additionally proves release.
+    """
+    fds, applied = [], {}
+    reason = "bootstrap_unverified"
+    stopped = reaped = timed_out = started = False
+    try:
+        conn.settimeout(max(0.001, deadline - time.monotonic()))
+        packet, fds, flags, _ = socket.recv_fds(conn, 1024, 1)
+        if len(fds) == 1 and not flags:
+            proof = json.loads(packet)
+            reason = "resource_limits_unverified"
+            if _confirmed(proof, cfg.__dict__):
+                applied = proof
+                reason = "bootstrap_deadline"
+                if time.monotonic() < deadline:
+                    conn.sendall(b"+")
+                    started = True
+                    reason = ""
+                    try:
+                        proc.wait(timeout=max(0, deadline - time.monotonic()))
+                    except subprocess.TimeoutExpired:
+                        timed_out = True
+                        try:
+                            signal.pidfd_send_signal(fds[0], signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass  # require both release observations below
+    except (OSError, ValueError, TypeError):
+        reason = "bootstrap_unverified"
+    finally:
+        conn.close()  # no ACK => bootstrap cannot start a verifier
+        try:
+            proc.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            # Only the private launcher. Never claim cleanup on this path.
+            reason = "launcher_cleanup_unverified"
+            proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+        if len(fds) == 1:
+            poller = select.poll()
+            poller.register(fds[0], select.POLLIN)
+            for _, mask in poller.poll(100):
+                stopped = bool(mask & select.POLLIN)
+                reaped = stopped and bool(mask & select.POLLHUP)
+        for fd in fds:
+            os.close(fd)
+    if started and not (stopped and reaped and proc.returncode is not None):
+        reason = "orphan_not_reaped"
+    return reason, timed_out, applied, stopped, reaped
 
 
 def _clean_environment(work_dir: str, code_dir: str, extra_python_path: str | None = None) -> dict[str, str]:
@@ -202,16 +287,6 @@ def _no_symlink_escape(root: Path, target: Path) -> bool:
         if cur.is_symlink():
             return False
     return cur.is_file()
-
-
-def _pgid_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
 
 
 def _sandbox_bootstrap(spec_path: str) -> int:
@@ -289,7 +364,6 @@ def _sandbox_bootstrap(spec_path: str) -> int:
         err = ctypes.get_errno()
         raise OSError(err, os.strerror(err))
 
-    _apply_rlimits(cfg["limits"])
     argv = list(cfg["argv"])
     env = dict(cfg["env"])
     if cfg["probe_only"]:
@@ -300,6 +374,8 @@ def _sandbox_bootstrap(spec_path: str) -> int:
         }))
         sys.stdout.flush()
         return 0
+    if not _arm(cfg):
+        return 126
     child = os.fork()
     if child == 0:
         os.execve(argv[0], argv, env)
@@ -322,6 +398,7 @@ def probe_isolation() -> IsolationCapabilities:
         if hasattr(resource, name):
             rlimits.append(name)
     held = [
+        "aggregate_descendant_limits",
         "RLIMIT_NPROC_per_sandbox_without_cgroup_pids_max",
         "seccomp_bpf_syscall_filter",
         "untrusted_arbitrary_code_execution",
@@ -467,15 +544,18 @@ class IsolatedRunner:
                 enforced_limits=(), held_guarantees=caps.held_guarantees,
             )
         real_exe, real_script = self.validate_entrypoint(ep)
-        if require_os_isolation and not caps.linux_ns_pivot:
+        # Unverified legacy POSIX fallback is closed, even on explicit opt-out.
+        if not (caps.linux_ns_pivot and caps.pid_namespace and caps.unshare_path
+                and caps.network_namespace and caps.filesystem_pivot_ro and caps.no_new_privs
+                and hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")
+                and hasattr(socket, "recv_fds") and hasattr(socket, "send_fds")):
             return RunOutcome(
                 status="HOLD", reason="os_isolation_unavailable", isolation_mode="none",
                 exit_code=None, signal_number=None, elapsed_ms=0,
                 stdout_bytes=0, stderr_bytes=0, stdout_sha256=empty_hash, stderr_sha256=empty_hash,
                 enforced_limits=(), held_guarantees=caps.held_guarantees,
             )
-        use_ns = caps.linux_ns_pivot and (require_os_isolation or caps.unshare_path is not None)
-        mode: IsolationMode = "linux_ns_pivot" if use_ns else "posix_bounded"
+        mode: IsolationMode = "linux_ns_pivot"
 
         with tempfile.TemporaryDirectory(prefix="bank-run-") as tmp:
             base = Path(tmp)
@@ -493,7 +573,10 @@ class IsolatedRunner:
             # Re-check script hash immediately before process spawn.
             need(sha(real_script.read_bytes()) == ep.code_sha256, "code_sha256_mismatch")
 
-            if use_ns:
+            out_path = cap_dir / "stdout.bin"
+            err_path = cap_dir / "stderr.bin"
+            conn, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            with conn, child, out_path.open("w+b") as out_f, err_path.open("w+b") as err_f:
                 rel_script = real_script.relative_to(self.code_dir)
                 target_argv = self._build_argv(
                     real_exe, str(Path("/code") / rel_script), ep.args, "/input/input.json")
@@ -515,6 +598,7 @@ class IsolatedRunner:
                     "argv": target_argv,
                     "env": child_env,
                     "probe_only": False,
+                    "control": child.fileno(),
                 }), encoding="utf-8")
                 os.chmod(spec_file, 0o400)
                 launch_argv = [
@@ -524,59 +608,25 @@ class IsolatedRunner:
                 ]
                 launch_cwd = work_dir
                 launch_env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
-                preexec = None
-                enforced = ("wall_monotonic", "network_ns", "pid_ns", "pivot_root_ro",
-                            "no_new_privs", *caps.enforced_rlimits)
-                held = caps.held_guarantees
-            else:
-                target_argv = self._build_argv(real_exe, str(real_script), ep.args, str(in_file))
-                launch_argv = target_argv
-                launch_cwd = work_dir
-                launch_env = _clean_environment(
-                    str(work_dir), str(self.code_dir),
-                    str(self.foundation_dir) if self.foundation_dir else None)
-                limit_dict = dict(cfg.__dict__)
-                preexec = lambda: _apply_rlimits(limit_dict)
-                enforced = ("wall_monotonic", "process_group_kill", *caps.enforced_rlimits)
-                held = (*caps.held_guarantees, "setsid_grandchild_escape_without_pid_ns",
-                        "filesystem_and_network_not_os_isolated")
-
-            out_path = cap_dir / "stdout.bin"
-            err_path = cap_dir / "stderr.bin"
-            with out_path.open("w+b") as out_f, err_path.open("w+b") as err_f:
                 t0 = time.monotonic()
-                proc = subprocess.Popen(
-                    launch_argv, cwd=launch_cwd, stdin=subprocess.DEVNULL,
-                    stdout=out_f, stderr=err_f, env=launch_env,
-                    start_new_session=True, preexec_fn=preexec,
-                )
-                timed_out = False
                 try:
-                    rc = proc.wait(timeout=float(cfg.wall_seconds))
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    rc = proc.wait(timeout=5)
-                finally:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    proc = subprocess.Popen(
+                        launch_argv, cwd=launch_cwd, stdin=subprocess.DEVNULL,
+                        stdout=out_f, stderr=err_f, env=launch_env,
+                        start_new_session=True, pass_fds=(child.fileno(),),
+                    )
+                except OSError:
+                    return RunOutcome("HOLD", "bootstrap_unavailable", "none", None,
+                                      None, 0, 0, 0, empty_hash, empty_hash, (), caps.held_guarantees)
+                child.close()
+                failed, timed_out, applied, stopped, reaped = _watch(
+                    proc, conn, cfg, t0 + cfg.wall_seconds)
+                rc = proc.returncode
                 elapsed_ms = max(0, int((time.monotonic() - t0) * 1000))
-                orphan_alive = True
-                for _ in range(50):
-                    if not _pgid_alive(proc.pid):
-                        orphan_alive = False
-                        break
-                    time.sleep(0.005)
-
                 out_f.flush()
                 err_f.flush()
-                out_size = out_f.tell()
-                err_size = err_f.tell()
+                out_size = os.fstat(out_f.fileno()).st_size
+                err_size = os.fstat(err_f.fileno()).st_size
                 out_f.seek(0)
                 err_f.seek(0)
                 out_sample = out_f.read(cfg.max_output_bytes + 1)
@@ -591,55 +641,33 @@ class IsolatedRunner:
         out_sha = sha(out_sample[:cfg.max_output_bytes])
         err_sha = sha(err_sample[:cfg.max_output_bytes])
 
-        if orphan_alive:
+        enforced = (("wall_monotonic", "network_ns", "pid_ns", "pivot_root_ro",
+                     "no_new_privs", *applied) if applied else ())
+
+        def outcome(status, why):
             return RunOutcome(
-                status="HOLD", reason="orphan_not_reaped", isolation_mode=mode,
+                status=status, reason=why, isolation_mode=mode,
                 exit_code=rc, signal_number=sig, elapsed_ms=elapsed_ms,
                 stdout_bytes=out_size, stderr_bytes=err_size,
                 stdout_sha256=out_sha, stderr_sha256=err_sha,
-                enforced_limits=enforced, held_guarantees=held,
+                enforced_limits=enforced, held_guarantees=caps.held_guarantees,
+                applied_rlimits=tuple(applied.items()), pidns_stopped=stopped,
+                pidns_reaped=reaped, launcher_reaped=rc is not None,
+                payload=out_sample if status == "PASS" else b"",
             )
+
+        if failed:
+            return outcome("HOLD", failed)
         if timed_out:
-            return RunOutcome(
-                status="TIMEOUT", reason="wall_deadline", isolation_mode=mode,
-                exit_code=rc, signal_number=sig, elapsed_ms=elapsed_ms,
-                stdout_bytes=out_size, stderr_bytes=err_size,
-                stdout_sha256=out_sha, stderr_sha256=err_sha,
-                enforced_limits=enforced, held_guarantees=held,
-            )
+            return outcome("TIMEOUT", "wall_deadline")
         if sig == getattr(signal, "SIGXCPU", -1):
-            return RunOutcome(
-                status="TIMEOUT", reason="cpu_limit", isolation_mode=mode,
-                exit_code=rc, signal_number=sig, elapsed_ms=elapsed_ms,
-                stdout_bytes=out_size, stderr_bytes=err_size,
-                stdout_sha256=out_sha, stderr_sha256=err_sha,
-                enforced_limits=enforced, held_guarantees=held,
-            )
+            return outcome("TIMEOUT", "cpu_limit")
         if (out_size > cfg.max_output_bytes or err_size > cfg.max_output_bytes
                 or sig == getattr(signal, "SIGXFSZ", -1)):
-            return RunOutcome(
-                status="ERROR", reason="output_limit", isolation_mode=mode,
-                exit_code=rc, signal_number=sig, elapsed_ms=elapsed_ms,
-                stdout_bytes=out_size, stderr_bytes=err_size,
-                stdout_sha256=out_sha, stderr_sha256=err_sha,
-                enforced_limits=enforced, held_guarantees=held,
-            )
+            return outcome("ERROR", "output_limit")
         if rc != 0:
-            return RunOutcome(
-                status="ERROR", reason=f"nonzero_exit_{rc}", isolation_mode=mode,
-                exit_code=rc, signal_number=sig, elapsed_ms=elapsed_ms,
-                stdout_bytes=out_size, stderr_bytes=err_size,
-                stdout_sha256=out_sha, stderr_sha256=err_sha,
-                enforced_limits=enforced, held_guarantees=held,
-            )
-        return RunOutcome(
-            status="PASS", reason="completed", isolation_mode=mode,
-            exit_code=0, signal_number=None, elapsed_ms=elapsed_ms,
-            stdout_bytes=out_size, stderr_bytes=err_size,
-            stdout_sha256=out_sha, stderr_sha256=err_sha,
-            enforced_limits=enforced, held_guarantees=held,
-            payload=out_sample,
-        )
+            return outcome("ERROR", f"nonzero_exit_{rc}")
+        return outcome("PASS", "completed")
 
 
 class SubprocessAdapter:

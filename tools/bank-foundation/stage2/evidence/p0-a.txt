@@ -1,0 +1,15 @@
+test_child_limit_readback_and_aggregate_hold (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_child_limit_readback_and_aggregate_hold) ... ok
+test_forced_stop_descendants_and_abnormal_exit (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_forced_stop_descendants_and_abnormal_exit) ... ok
+test_malformed_results_timeout_vs_expired_lease (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_malformed_results_timeout_vs_expired_lease) ... ok
+test_missing_limit_refuses_before_exec (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_missing_limit_refuses_before_exec) ... ok
+test_normal_isolated_pipeline_6_roles (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_normal_isolated_pipeline_6_roles) ... ok
+test_os_isolation_canary_file_network_and_untrusted_refusal (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_os_isolation_canary_file_network_and_untrusted_refusal) ... ok
+test_private_reaper_double_fork (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_private_reaper_double_fork)
+Independent leak check: no child, alive or zombie, reaches this observer. ... ok
+test_resource_limits_output_and_memory (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_resource_limits_output_and_memory) ... ok
+test_secret_hygiene_blind_input_and_path_escape_refusal (stage2.production.test_isolated_runner.IsolatedRunnerTests.test_secret_hygiene_blind_input_and_path_escape_refusal) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 7.322s
+
+OK
