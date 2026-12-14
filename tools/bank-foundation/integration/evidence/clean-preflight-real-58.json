@@ -1,0 +1,29 @@
+{
+  "scope": "private preflight only; IO excluded; no engine, D1, R2 or production",
+  "results": {
+    "theory": {
+      "candidates": 23,
+      "units": 28,
+      "approvals": 0,
+      "calls": 69,
+      "p50_us": 347,
+      "p95_us": 1195
+    },
+    "power": {
+      "candidates": 22,
+      "units": 26,
+      "approvals": 0,
+      "calls": 66,
+      "p50_us": 353,
+      "p95_us": 3252
+    },
+    "law": {
+      "candidates": 13,
+      "units": 16,
+      "approvals": 0,
+      "calls": 39,
+      "p50_us": 387,
+      "p95_us": 1467
+    }
+  }
+}

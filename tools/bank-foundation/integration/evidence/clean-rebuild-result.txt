@@ -1,0 +1,16 @@
+PASS: CPython 3.12.16, Node 24.24.0, npm 11.21.3, Linux x86_64/glibc.
+Official pinned artifacts retrieved and SHA-256 matched: 26/26.
+Python 3.12.16
+v24.24.0
+11.21.3
+019805b9dd6b29fbe4a52cf56ae4c28376b48b233f003af533744144dcea4d99 requirements.lock
+dcdc0f7b5e48c95b398a911ffff038e66b3554937c6ae7c84b9a657cb26da617 online/package-lock.json
+Offline marker present; no incomplete marker.
+No broken requirements found.
+added 26 packages in 6s
+6 passed in 7.78s
+Ran 14 tests in 0.301s
+OK
+{"subject":"law","cases":2,"profiles":2,"attempts":3,"allRequired":true,"egress":0}
+Real material preflight in fresh Python: 58 candidates, 70 scoring units, all still HOLD at this preflight layer; no new approvals.
+No live changes, no separate AI/CI run, no dependency lock change.
