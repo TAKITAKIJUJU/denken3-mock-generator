@@ -35,7 +35,10 @@ function solve(topic,q){
     case "水力発電": return [c*1000*9.8*a*b/100/1000,(c-e)*d*3600];
     case "火力発電": return [a*b*1000*(c/100)*(1-d/100)];
     case "原子力発電":return [a*b*24*(c/b*d/100)];
-    case "その他の発電":return [Math.max(0,b*(c/a)**3-d)];
+    case "その他の発電":{
+      assert.match(q.stem,/上限を超えるときは上限値で運転する/);
+      return [Math.max(0,b*(c/a)**3-d)];
+    }
     case "変電設備":return [a+b*(c/100)**2];
     case "架空送電":return [b*(c/a)**2];
     case "地中送電":return [1/(1/b+c/(a*b))];
