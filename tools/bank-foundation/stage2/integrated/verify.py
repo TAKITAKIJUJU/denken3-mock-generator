@@ -16,7 +16,7 @@ HERE=Path(__file__).resolve().parents[2]
 MAX_LOG_BYTES=2_000_000
 MAX_DEADLINE=120
 PROFILES={
-    "production":("python","stage2.production.test_production"),
+    "production":("discover","stage2/production"),
     "quality":("discover","stage2/quality"),
     "oss":("python-file","stage2/oss/test-guards.py"),
     "bench":("node-tests","stage2/bench"),

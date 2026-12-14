@@ -186,6 +186,19 @@ class Ledger:
             self._event(con, now, row["id"], "claim")
             return Lease(row["id"], token, spec, now+lease_seconds)
 
+    def is_live(self, lease):
+        if not isinstance(lease, Lease) or job_digest(lease.spec) != lease.job:
+            return False
+        with self._tx() as (con, now):
+            row = con.execute("SELECT 1 FROM jobs WHERE id=? AND state='running' "
+                              "AND token_hash=? AND expires>?",
+                              (lease.job, digest(lease.token.encode()), now)).fetchone()
+            return row is not None
+
+    def assert_live(self, lease):
+        if not self.is_live(lease):
+            raise Stale()
+
     def settle(self, lease, result=None, *, failure=None):
         if (result is None) == (failure is None) or failure not in (None, "transient", "invalid", "hold"):
             raise ValueError("supply exactly one result or failure code")

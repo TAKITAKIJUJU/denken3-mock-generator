@@ -7,7 +7,7 @@ from typing import Protocol, get_args
 
 from contracts import bank_ir as v1
 from contracts.bank_ir import bind, canonical, decode, digest, field, need, sha
-from ledger.batch_ledger import Ledger, Lease, job_digest
+from ledger.batch_ledger import Ledger, Lease, Stale, job_digest
 from . import ir, private_store
 from .ir import Draft, Engine, Record, Role, Status, Teaching, Visible, typed, validate
 
@@ -147,8 +147,9 @@ class Receipt:
 def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter],
             environment: str) -> Receipt:
     """One finite claim. Process interruptions recover by existing lease expiry."""
+    ledger.assert_live(lease)
     spec = lease.spec
-    engines, outcomes, blind_sha = [], [], None
+    engines, outcomes, blind_sha, manifest = [], [], None, None
     try:
         need(lease.job == job_digest(spec), "lease")
         manifest = decode(_load(store, spec["input_sha256"]))
@@ -165,15 +166,20 @@ def process(ledger: Ledger, store: CAS, lease: Lease, checks: dict[Role, Adapter
         expected = tuple(part["correct"] for part in decode(packet)["row"]["parts"])
         enabled = draft["lineage"]["route"] in ENABLED
         for role in ROLES:
+            ledger.assert_live(lease)
             result = _run(role, checks.get(role) if enabled else None, visible, expected)
+            ledger.assert_live(lease)
             out = _save(store, result.output) if result.output else None
             outcomes.append(dict(role=role, status=result.status, output_sha256=out))
         need(engines == _engines(checks, draft["lineage"]), "adapter_drift")
         statuses = {o["status"] for o in outcomes}
         status = next(v for v in ("FAIL", "ERROR", "TIMEOUT", "UNSUPPORTED", "HOLD", "PASS")
                       if v in statuses)
+    except Stale:
+        raise
     except Exception:
         status = "ERROR"  # no input data or exception message in evidence
+    ledger.assert_live(lease)
     record: Record = dict(schema="production-evidence/2", admission="HOLD", job=lease.job,
                           environment_sha256=spec["environment_sha256"], blind_sha256=blind_sha,
                           engines=engines, outcomes=outcomes, status=status)
