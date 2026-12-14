@@ -87,11 +87,14 @@ if(packet){
 if(!packet)for(const subject of subjects){
  const item=fake[subject],proofs=JSON.parse(fixtures.get(item.admission)).proofs;
  const eligible=proofs.filter(p=>!p.group&&p.section==="B"&&p.points.length===2);
- item.practice=["E","F"].map((mode,i)=>{
-   const {digest,id,versions,topic,legalAsOf,number}=eligible[i];
+ const width={law:3,theory:4,power:5}[subject];
+ const additions=proofs.filter(p=>!p.group&&p.section==="A").slice(0,width-1);
+ item.practice=[eligible[0],eligible[1],...additions].map((p,i)=>{
+   const mode=i?"F":"E";
+   const {digest,id,versions,topic,legalAsOf,number}=p;
    return {subject,mode,digest,id,versions,topic,legalAsOf,number,revision:1,catalog:pp,
      manifest:item.manifest,admission:item.admission,scope:"owner-only",approved:true,
-     independent:true,standalone:true,until,usageEvidence:sha("isolated-"+mode+digest)};
+     independent:true,standalone:true,...(i?{setApproved:true}:{}),until,usageEvidence:sha("isolated-"+mode+digest)};
  });
 }
 const checkStore={get:async path=>{
@@ -144,7 +147,7 @@ const data={test:"isolated Miniflare only: "+modeLabel,qaOnly,closed:[],guest:[]
 async function verifyPractice(s,api,db,bucket,visitor,prior){
  const release={catalog:pp,...fake[s]},auth={mode:"owner-personal",ok:true,empirical:{[s]:release}};
  const subject=s,rules=course(s).rules;
- const [e,f]=release.practice;
+ const [e]=release.practice;
  const askBank=mode=>({subject,mode,request:randomUUID(),variant:"bank-practice",...(mode==="E"?{topic:e.topic}:{})});
  const denyGuest=async doc=>api("instant",doc,409,visitor.cookie);
  assert(!visitor.instant.some(o=>o.bankTopics||o.bankF));
@@ -154,17 +157,23 @@ async function verifyPractice(s,api,db,bucket,visitor,prior){
  await api("instant",{...askBank("F"),topic:e.topic},409);
  assert.equal((await api("instant",{...askBank("E"),topic:"not in bank"})).reasonCode,"supply_insufficient");
  assert.equal((await api("instant",askBank("F"))).reasonCode,"insufficient_data");
+ assert.equal((await api("instant",{...askBank("F"),count:3})).reasonCode,"insufficient_data");
+ for(const count of [1,2,6,3.5,"3",null])await api("instant",{...askBank("F"),count},409);
+ await api("instant",{...askBank("E"),count:3},409);
+ await denyGuest({...askBank("F"),count:3});
  assert.equal(practiceGrants({...release,practice:[e]} ,subject,"F",rules).length,0);
  for(const mode of ["E","F"]){
-   const usage=mode==="E"?e:f,doc=askBank(mode);
+   const doc=askBank(mode);
    const pre=await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000));
    const p=await api("instant",doc);
    assert.equal(p.stage,"ready",JSON.stringify(p));assertClean(p);
    assert.equal(p.mode,mode);assert.equal(p.kind,"bank-practice");assert.equal(p.generated,0);
-   assert.equal(p.count,1);assert.equal(p.graded,2);assert.equal(p.optional,0);
+   assert.equal(p.count,1);assert.equal(p.optional,0);
    assert.deepEqual(await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000)),pre);
    const plan=JSON.parse((await db.prepare("SELECT frozen FROM plans WHERE id=?").bind(p.planId).first()).frozen);
-   const entry=plan.entries[0];
+   const entry=plan.entries[0],usage=release.practice.find(g=>g.id===entry.id&&g.mode===mode);
+   const parts=JSON.parse(fixtures.get(usage.digest)).row.parts.length;
+   assert.equal(p.graded,parts);
    assert.equal(entry.id,usage.id);assert.deepEqual(entry.versions,usage.versions);
    assert.equal(permitted(catalog,plan,auth),true);
    for(const change of [{practice:[]},{practice:[usage,usage]},...[{approved:false},{scope:"public"},
@@ -190,7 +199,7 @@ async function verifyPractice(s,api,db,bucket,visitor,prior){
    const a=await api("start",start);assertClean(a);
    assert.equal((await api("start",start)).id,a.id);
    const q=a.view.questions[0];assert.equal(q.number,usage.number);
-   assert.equal(q.parts.length,2);assert(!q.optional);
+   assert.equal(q.parts.length,parts);assert(!q.optional);
    const recent=await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000));
    assert.equal(recent.length,pre.length+1);
    assert(recent.some(x=>x.member===usage.id&&x.family===entry.family&&
@@ -218,15 +227,85 @@ async function verifyPractice(s,api,db,bucket,visitor,prior){
    assert.equal(snapshot.mode,mode);
    assert(snapshot.parts.every(x=>x.id===usage.id&&x.first===false&&x.topic===usage.topic));
    const stats=await api("analysis?subject="+s+"&mode="+mode);
-   assert.equal(stats.totals.gradedParts,2);
+   assert.equal(stats.totals.gradedParts,parts);
    assert.equal((await api("history")).history.find(x=>x.id===a.id).mode,mode);
    const removed=await api("material-life",{id:a.id,action:"finish",revision:graded.retention.revision});
    assert.equal(removed.state,"removed");assert(await bucket.head(key));
    assert.equal(await bucket.head(bodyKey(plan.generated)),null);await api("session",{id:a.id},409);
    assert.equal((await db.prepare("SELECT snapshot FROM attempts WHERE id=?").bind(a.id).first()).snapshot,row.snapshot);
    assert.deepEqual((await api("analysis?subject="+s+"&mode="+mode)).totals,stats.totals);
-   (data.practice??=[]).push({subject:s,mode,parts:2,repeat:true,retained:true});
+   (data.practice??=[]).push({subject:s,mode,parts,repeat:true,retained:true});
  }
+ const count={law:3,theory:4,power:5}[s];
+ assert.deepEqual(offer.bankSets,[3,4,5].filter(n=>n<=count));
+ if(count<5)assert.equal((await api("instant",{...askBank("F"),count:count+1})).reasonCode,"supply_insufficient");
+ const request={...askBank("F"),count};
+ const previous=(await api("analysis?subject="+s+"&mode=F")).totals;
+ const p=await api("instant",request);
+ assert.equal(p.stage,"ready",JSON.stringify(p));assertClean(p);
+ assert.equal(p.count,count);assert.equal(p.graded,count+1);assert.equal(p.listed,p.graded);
+ assert.equal((await api("instant",request)).planId,p.planId);
+ await api("instant",{...request,count:count===3?4:3},409);
+ const plan=JSON.parse((await db.prepare("SELECT frozen FROM plans WHERE id=?").bind(p.planId).first()).frozen);
+ assert(permitted(catalog,plan,auth));
+ const grants=plan.generated.empirical.usage;
+ assert.deepEqual((await (await bucket.get(bodyKey(plan.generated))).json()).rows,grants.map(g=>({bankPacket:g.digest})));
+ for(const i of grants.keys()){
+   const removed=release.practice.filter(g=>g!==e&&g.digest!==grants[i].digest);
+   const x=grants[i];
+   for(const change of [null,{...x,setApproved:false},{...x,until:1},{...x,legalAsOf:"1999-04-01"}]){
+    const selected=change?[...removed,change]:removed;
+    assert(!permitted(catalog,plan,{...auth,empirical:{[s]:{...release,practice:selected}}}));
+   }
+ }
+ for(const mutate of [
+  c=>c.generated.empirical.usage.reverse(),c=>c.generated.empirical.items.reverse(),
+  c=>c.entries[1].binding.slot=c.entries[0].binding.slot,c=>c.entries[1].family=c.entries[0].family,
+  c=>c.maximum++,c=>c.count--,c=>c.seconds++,c=>c.edition.mode="E"
+ ]){
+  const x=structuredClone(plan);mutate(x);assert(!permitted(catalog,x,auth));
+ }
+ const start={planId:p.planId,request:randomUUID()};
+ await api("start",start,409,visitor.cookie);
+ const last="cbt/v1/"+grants.at(-1).digest;
+ await bucket.put(last,"{}");await api("start",start,409);
+ await bucket.put(last,fixtures.get(grants.at(-1).digest));
+ const a=await api("start",start);assertClean(a);
+ const qs=a.view.questions;
+ assert.deepEqual(qs.map(q=>q.number),grants.map(g=>g.number));
+ assert.equal(new Set(qs.map(q=>q.number)).size,count);
+ assert(!qs.some(q=>q.optional));
+ const recent=await recentStarts(db,prior.owner,s,Math.floor(Date.now()/1000));
+ assert(plan.entries.every(e=>recent.some(x=>x.member===e.id&&x.family===e.family)));
+ const answers=Object.fromEntries(qs.flatMap(q=>q.parts).map(v=>[v.slot,"1"]));
+ const response={id:a.id,answers,selected:null,flags:[qs[0].number,qs.at(-1).number],write_version:a.write_version};
+ const saved=await api("save",response);
+ const resumed=await api("session",{id:a.id});assertClean(resumed);
+ assert.deepEqual(resumed.answers,answers);assert.deepEqual(resumed.flags,response.flags);
+ const graded=await api("submit",{...response,write_version:saved.write_version});
+ const expected=grants.flatMap(g=>JSON.parse(fixtures.get(g.digest)).row.parts);
+ assert.equal(graded.result.maximum,expected.reduce((v,x)=>v+x.points,0));
+ assert.equal(graded.result.maximum,p.maximum);
+ assert.equal(graded.result.score,expected.reduce((v,x)=>v+(x.correct===1?x.points:0),0));
+ assert.deepEqual((await api("session",{id:a.id})).review,graded.review);
+ grants.forEach((g,i)=>JSON.parse(fixtures.get(g.digest)).row.parts.forEach((v,j)=>{
+   const actual=graded.review[(i+1)+"."+(j+1)];
+   assert.equal(actual.correct,v.correct);assert.deepEqual(actual.lines,v.lines);
+ }));
+ const row=await db.prepare("SELECT * FROM attempts WHERE id=?").bind(a.id).first();
+ const snapshot=checkedSnapshot(row,s);
+ assert.equal(snapshot.mode,"F");
+ assert.equal(snapshot.parts.length,count+1);
+ assert(grants.every(g=>snapshot.parts.some(x=>x.id===g.id&&x.topic===g.topic)));
+ const stats=await api("analysis?subject="+s+"&mode=F");
+ assert.equal(stats.totals.gradedParts,previous.gradedParts+expected.length);
+ assert.equal((await api("history")).history.find(x=>x.id===a.id).mode,"F");
+ const removed=await api("material-life",{id:a.id,action:"finish",revision:graded.retention.revision});
+ assert.equal(removed.state,"removed");for(const g of grants)assert(await bucket.head("cbt/v1/"+g.digest));
+ assert.equal(await bucket.head(bodyKey(plan.generated)),null);await api("session",{id:a.id},409);
+ assert.equal((await db.prepare("SELECT snapshot FROM attempts WHERE id=?").bind(a.id).first()).snapshot,row.snapshot);
+ assert.deepEqual((await api("analysis?subject="+s+"&mode=F")).totals,stats.totals);
+ (data.practiceSets??=[]).push({subject:s,count,parts:expected.length,retained:true});
 }
 async function verify(active){
  const {m,db,bucket,api}=await local(active);

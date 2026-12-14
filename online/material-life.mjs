@@ -66,19 +66,27 @@ export async function loadBody(db,bucket,owner,plan) {
   if(plan.generated.kind==="bank-practice"){
     // Retention operates on the generated pointer only. The separately
     // backed up, shared bank object cannot be removed through this path.
-    const g=plan.generated.empirical?.usage,e=plan.entries[0];
-    guard(rows.length===1&&digestOK(g?.digest)&&rows[0]?.bankPacket===g.digest);
-    const obj=await bucket.get("cbt/v1/"+g.digest);
-    guard(obj&&obj.size>0&&obj.size<=524288);
-    const bytes=await obj.arrayBuffer();
-    guard(await hex(bytes)===g.digest);
-    const {row,meta}=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
-    const expected=await versions(row,plan.edition.rules);
-    guard(meta.id===g.id&&row.number===g.number&&
-      await fingerprint(meta)===await fingerprint(e.binding.meta)&&
-      components.every(k=>expected[k]===g.versions[k]&&expected[k]===e.versions[k])&&
-      JSON.stringify(row.parts.map(p=>p.choices.map(c=>c.id)))===JSON.stringify(e.order));
-    return [row];
+    const usage=plan.generated.empirical?.usage;
+    const grants=Array.isArray(usage)?usage:[usage];
+    guard(rows.length===grants.length&&(Array.isArray(usage)?
+      plan.edition.mode==="F"&&[3,4,5].includes(rows.length)&&grants.every(g=>g?.setApproved===true):rows.length===1));
+    const loaded=[];
+    for(const [i,pointer] of rows.entries()){
+      const g=grants[i],e=plan.entries[i];
+      guard(digestOK(g?.digest)&&pointer?.bankPacket===g.digest);
+      const obj=await bucket.get("cbt/v1/"+g.digest);
+      guard(obj&&obj.size>0&&obj.size<=524288);
+      const bytes=await obj.arrayBuffer();
+      guard(await hex(bytes)===g.digest);
+      const {row,meta}=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+      const expected=await versions(row,plan.edition.rules);
+      guard(meta.id===g.id&&row.number===g.number&&
+        await fingerprint(meta)===await fingerprint(e.binding.meta)&&
+        components.every(k=>expected[k]===g.versions[k]&&expected[k]===e.versions[k])&&
+        JSON.stringify(row.parts.map(p=>p.choices.map(c=>c.id)))===JSON.stringify(e.order));
+      loaded.push(row);
+    }
+    return loaded;
   }
   guard(rows.every(r=>!r?.bankPacket));
   return rows;

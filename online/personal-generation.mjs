@@ -19,13 +19,22 @@ async function guestBudgetFull(db,day){
   return Boolean(await db.prepare("SELECT 1 FROM guest_recipe_budget WHERE day=? AND used>=40").bind(day).first());
 }
 
-function practiceTopics(catalog,auth,subject,mode){
+function practiceTopics(catalog,auth,subject,mode,count=1){
   if(!auth?.ok||auth.mode!=="owner-personal"||catalog.personal?.purpose!=="denken3-owner-only-v1")return [];
-  return [...new Set(practiceGrants(auth.empirical?.[subject],subject,mode,findCourse(catalog,subject)?.rules).map(g=>g.topic))];
+  const grants=practiceGrants(auth.empirical?.[subject],subject,mode,findCourse(catalog,subject)?.rules);
+  const byTopic=new Map();
+  for(const g of grants){
+    if(count>1&&g.setApproved!==true)continue;
+    if(!byTopic.has(g.topic))byTopic.set(g.topic,new Set());
+    byTopic.get(g.topic).add(g.number);
+  }
+  return [...byTopic].filter(([,numbers])=>numbers.size>=count).map(([topic])=>topic);
 }
 function bankOffers(catalog,auth,subject){
   const topics=practiceTopics(catalog,auth,subject,"E");
-  return {...(topics.length?{bankTopics:topics}:{}),...(practiceTopics(catalog,auth,subject,"F").length?{bankF:true}:{})};
+  const sets=[3,4,5].filter(n=>practiceTopics(catalog,auth,subject,"F",n).length);
+  return {...(topics.length?{bankTopics:topics}:{}),...(practiceTopics(catalog,auth,subject,"F").length?{bankF:true}:{}),
+    ...(sets.length?{bankSets:sets}:{})};
 }
 export function offerings(catalog,auth){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
@@ -65,6 +74,13 @@ function validateRows(output,rules,mode) {
     valid(output.maximum===facts.maximum&&output.seconds===facts.seconds);
     return facts;
   }
+  if(mode==="F"&&output.kind==="bank-practice"&&[3,4,5].includes(output.rows.length)){
+    const count=output.rows.length,parts=output.rows.flatMap(r=>r.row.parts);
+    const maximum=parts.reduce((a,p)=>a+p.points,0);
+    valid(!output.choices.length&&output.maximum===maximum&&maximum>0&&maximum<=rules.profile.maximum&&
+      output.seconds===Math.max(60,Math.ceil(rules.profile.minutes*60*maximum/rules.profile.maximum)));
+    return {seconds:output.seconds,maximum,listed:parts.length,count,graded:parts.length,gradedQuestions:count,optional:0,select:0};
+  }
   valid((mode==="F"||mode==="E"&&output.kind==="bank-practice")&&output.rows.length===1&&!output.choices.length&&
     Number.isSafeInteger(output.seconds)&&output.seconds>=60&&output.seconds<=1200);
   const {row}=output.rows[0], listed=row.parts.length, maximum=row.parts.reduce((a,p)=>a+p.points,0);
@@ -91,8 +107,8 @@ export async function recentStarts(db,owner,subject,now){
   return windows.flatMap(w=>w.results);
 }
 
-async function bankInputs(db,owner,catalog,auth,subject,mode,requested){
-  const topics=practiceTopics(catalog,auth,subject,mode);
+async function bankInputs(db,owner,catalog,auth,subject,mode,requested,count){
+  const topics=practiceTopics(catalog,auth,subject,mode,count);
   const shortage=()=>({failure:fail("supply_insufficient","対象分野に演習利用が承認された大問が不足しています。")});
   if(mode==="E")return topics.includes(requested)?{topic:requested}:shortage();
   const report=await analysis(db,owner,new URLSearchParams({subject,days:"90"}),second(),
@@ -128,18 +144,20 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const empirical=doc.variant==="empirical";
   const practice=doc.variant==="bank-practice",bank=practice||empirical;
   const topicRequest=practice&&mode==="E";
+  const set=Object.hasOwn(doc,"count");
+  valid(!set||practice&&mode==="F"&&[3,4,5].includes(doc.count));
   valid(!Object.hasOwn(doc,"variant")||!guest&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
     (empirical&&mode==="D"||practice&&["E","F"].includes(mode)));
   valid(!topicRequest||typeof doc.topic==="string"&&doc.topic.length>0&&doc.topic.length<=128);
   if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
   valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && (topicRequest||["C","D","F"].includes(mode)) &&
-    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest?5:bank?4:3));
+    typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest||set?5:bank?4:3));
   const release=auth.empirical?.[subject];
   const unavailable=()=>practice?fail("practice_hold","この演習の承認・利用条件を確認できません。"):fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
   if(bank&&(!release||release.catalog!==pin))return unavailable();
   // Preserve the original nonce signature across expansion of the approved pool.
   // The resume-only list is *not* a user-selectable generation parameter.
-  const requestHash=pin=>fingerprint({mode,subject,...(bank?{variant:doc.variant,release:empiricalIdentity(pin),...(topicRequest?{topic:doc.topic}:{})}:{})});
+  const requestHash=pin=>fingerprint({mode,subject,...(bank?{variant:doc.variant,release:empiricalIdentity(pin),...(topicRequest?{topic:doc.topic}:set?{count:doc.count}:{})}:{})});
   const signature=await requestHash(release);
   const find=()=>db.prepare(`SELECT p.id,p.frozen,g.stage,l.state,l.unstarted_until,
       EXISTS(SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id) started FROM plans p JOIN generation_jobs g
@@ -179,7 +197,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     (subject!=="law" || c.rules.profile.legal_reference_day==="2026-04-01")) :
     findCourse(catalog,subject,mode==="C"?"C":"D");
   if(!course)return fail("supply_insufficient","この科目の作問基準を確認できません。");
-  const context=practice?await bankInputs(db,owner,catalog,auth,subject,mode,doc.topic):empirical?{topic:null}:await studyInputs(db,owner,subject,mode);
+  const context=practice?await bankInputs(db,owner,catalog,auth,subject,mode,doc.topic,doc.count):empirical?{topic:null}:await studyInputs(db,owner,subject,mode);
   if(context.failure)return context.failure;
   const sourceRows=[];
   if(!empirical&&["C","D"].includes(mode)){
@@ -205,7 +223,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     const seed=crypto.getRandomValues(new Uint32Array(1))[0];
     const recent=empirical&&typeof quota.recent==="string"?JSON.parse(quota.recent):[];
     const started=bank?await recentStarts(db,owner,subject,now):[];
-    built=practice?await buildPractice({bucket,release,subject,rules:course.rules,mode,topic:context.topic,seed,label:names[subject],started}):
+    built=practice?await buildPractice({bucket,release,subject,rules:course.rules,mode,topic:context.topic,seed,label:names[subject],started,count:doc.count}):
       empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject],
       previousDigests:recent[0]??null,recentDigests:recent,started}):
       (mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed,
@@ -215,6 +233,8 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     if(!(e instanceof RangeError))throw e;
     return fail("supply_insufficient","条件に合う未出題の問題を検算できませんでした。");
   }
+  if(set&&!built)return fail("supply_insufficient","この弱点で重複のない指定数のセットを組めません。希望大問数を減らしてください。");
+  if(set)valid(built.rows.length===doc.count);
   const facts=validateRows(built,course.rules,mode);
   const entries=await Promise.all(built.rows.map(async({row,meta},i)=>{
     valid((bank||meta?.origin?.kind===(mode==="C"?"modified":"original")) && row.parts.every(p=>Array.isArray(p.choices) &&
@@ -237,7 +257,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const createdIds=bank?[]:entries.map(e=>e.id).filter(id=>!existingIds.has(id));
   valid(createdIds.length===built.generated && (bank?built.empirical&&release.until*1000>Date.now():createdIds.length>0));
   const id=crypto.randomUUID();
-  const {digest}=await putBody(bucket,id,practice?[{bankPacket:built.empirical.usage.digest}]:built.rows.map(x=>x.row));
+  const {digest}=await putBody(bucket,id,practice?built.empirical.items.map(bankPacket=>({bankPacket})):built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
     keys:entries.map(e=>e.id),choices:built.choices,label:built.label,
     note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),

@@ -315,15 +315,29 @@ export function practiceGrants(pin,subject,mode,rules) {
 }
 
 function matchesPractice(pin,plan,saved,subject) {
-  const {mode,rules}=plan.edition,g=saved.usage,e=plan.entries?.[0];
-  if(!g||!e||plan.entries.length!==1||plan.keys?.length!==1||plan.keys[0]!==g.id||
-    !Array.isArray(plan.choices)||plan.choices.length!==0||plan.generated.topic!==g.topic||
-    saved.items?.length!==1||saved.items[0]!==g.digest)return false;
-  const m=e.binding?.meta;
-  return m?.id===g.id&&e.id===g.id&&e.family===m.family&&m.topic===g.topic&&
-    m.revision===g.revision&&m.day===g.legalAsOf&&e.binding.slot===g.number&&
-    sameContract(e.versions,g.versions)&&
-    practiceGrants(pin,subject,mode,rules).some(x=>sameContract(g,x));
+  const {mode,rules}=plan.edition,set=Array.isArray(saved.usage);
+  const grants=set?saved.usage:[saved.usage],n=grants.length;
+  if((set&&(mode!=="F"||![3,4,5].includes(n)))||!Array.isArray(plan.entries)||plan.entries.length!==n||
+    !Array.isArray(plan.keys)||plan.keys.length!==n||!Array.isArray(plan.choices)||plan.choices.length||
+    !Array.isArray(saved.items)||saved.items.length!==n)return false;
+  const approved=new Map(practiceGrants(pin,subject,mode,rules).map(g=>[g.digest,g]));
+  if(!grants.every((g,i)=>{
+    const e=plan.entries[i],m=e?.binding?.meta;
+    return g&&m&&(!set||g.setApproved===true)&&g.topic===plan.generated.topic&&g.digest===saved.items[i]&&
+      g.id===plan.keys[i]&&m.id===g.id&&e.id===g.id&&e.family===m.family&&m.topic===g.topic&&
+      m.revision===g.revision&&m.day===g.legalAsOf&&e.binding.slot===g.number&&
+      sameContract(e.versions,g.versions)&&approved.has(g.digest)&&sameContract(g,approved.get(g.digest));
+  }))return false;
+  if(!set)return true;
+  const distinct=values=>new Set(values).size===values.length;
+  if(!Array.isArray(saved.ancestors)||saved.ancestors.length!==n||
+     !distinct(plan.keys)||!distinct(saved.items)||!distinct(grants.map(g=>g.number))||
+     !distinct(plan.entries.map(e=>e.family))||!distinct(saved.ancestors.filter(Boolean))||
+     !distinct(plan.entries.map(e=>e.binding.meta.origin?.item).filter(Boolean)))return false;
+  const points=grants.flatMap(g=>rules.slots.find(s=>s.number===g.number).points);
+  const maximum=points.reduce((a,b)=>a+b,0);
+  return plan.count===n&&plan.gradedQuestions===n&&plan.listed===points.length&&plan.graded===points.length&&
+    plan.maximum===maximum&&plan.seconds===Math.max(60,Math.ceil(rules.profile.minutes*60*maximum/rules.profile.maximum));
 }
 export function empiricalPlanPin(auth,plan) {
   const subject=plan.edition?.rules?.profile?.subject;

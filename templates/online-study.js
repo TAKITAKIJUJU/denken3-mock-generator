@@ -522,24 +522,40 @@ function studyJobs(allowRequest) {
 // No private item IDs or approval artifacts are embedded in the shell.
 // Only an owner's live, separately approved topics enable this control.
 function studyBank(bank,mode,subject,topic) {
-  const options=bank.flatMap(x=>mode==="E"
-    ? (x.bankTopics||[]).map(t=>({subject:x.subject,topic:t,label:x.label+" · "+t}))
-    : x.bankF?[{subject:x.subject,label:x.label}]:[]);
-  if(!options.length)return;
+  const options=bank.filter(x=>!subject||x.subject===subject).flatMap(x=>mode==="E"
+    ? (x.bankTopics||[]).filter(t=>!topic||t===topic).map(t=>({subject:x.subject,topic:t,label:x.label+" · "+t}))
+    : x.bankF?[{subject:x.subject,label:x.label,sets:x.bankSets||[]}]:[]);
+  if(!options.length){
+    if(subject||topic)studyNote(app,mode==="E"?"指定の科目・分野で利用できる承認済みバンクの大問はありません。":
+      "指定の科目で弱点補強に利用できる承認済みバンクの大問はありません。");
+    return;
+  }
   const section=studyPanel(mode==="E"?"E 分野別 · 承認済みバンク":"F 弱点補強 · 承認済みバンク");
-  studyNote(section,(mode==="E"?"選んだ分野":"直近90日・2受験・10欄以上で確認できた弱点")+
-    "から大問を1問選びます。新規作問ではありません。既に見た問題を含むことがあり、再現型Dの初見候補も減ります。");
-  const index=options.findIndex(o=>(!subject||o.subject===subject)&&(!topic||o.topic===topic));
+  studyNote(section,(mode==="E"?"選んだ分野から大問を1問選びます。":
+    "直近90日・2受験・10欄以上で確認できた弱点を1分野選びます。")+
+    "新規作問ではありません。既に見た問題を含むことがあり、再現型Dの初見候補も減ります。");
   const selector=studySelect(section,mode==="E"?"科目と分野":"弱点を調べる科目",
-    options.map((o,i)=>[String(i),o.label]),String(Math.max(0,index)));
+    options.map((o,i)=>[String(i),o.label]),"0");
+  const size=mode==="F"&&options.some(o=>o.sets.length)?studySelect(section,"バンクの希望大問数",[],null):null;
+  if(size){
+    const update=()=>{
+      size.replaceChildren();
+      for(const n of [1,...options[selector.selectedIndex].sets])element("option",n+"大問",size).value=String(n);
+    };
+    update();
+    selector.addEventListener("change",update);
+    studyNote(section,"同じ弱点で希望数を組めない場合は、別分野や少ない問題数に自動で切り替えません。");
+  }
   const status=element("p","",section);
   status.setAttribute("role","status");
   let retry;
   button(section,"承認済みの大問を選ぶ",async()=>{
     if(busy||modal)return;
     const {subject,topic}=options[selector.selectedIndex];
-    if(retry?.subject!==subject||retry?.topic!==topic)
-      retry={variant:"bank-practice",mode,subject,topic,request:crypto.randomUUID()};
+    const count=size&&size.value!=="1"?Number(size.value):undefined;
+    if(retry?.subject!==subject||retry?.topic!==topic||retry?.count!==count)
+      retry={variant:"bank-practice",mode,subject,topic,count,request:crypto.randomUUID()};
+    if(size)size.disabled=true;
     busy=true;selector.disabled=true;status.textContent="利用条件を確認中です。";
     try {
       const plan=await api("instant",retry);
@@ -554,7 +570,7 @@ function studyBank(bank,mode,subject,topic) {
         button(inside,"開始する",()=>{if(dialog.open){dialog.close();open({planId:plan.planId},true);}},true);
       });
     }catch{status.textContent="確認できませんでした。同じ条件で再試行できます。";}
-    finally{busy=false;selector.disabled=false;}
+    finally{busy=false;selector.disabled=false;if(size)size.disabled=false;}
   });
 }
 

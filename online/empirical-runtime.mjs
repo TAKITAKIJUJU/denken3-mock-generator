@@ -130,37 +130,71 @@ async function resolveRows(bucket,selected,admitted,rules){
   return rows;
 }
 
-// One whole, non-elective, independently cleared question only. The
-// original row, order, scoring rules and dependency structure are untouched.
-// Never infer a new permission from an existing D rights review.
-export async function buildPractice({bucket,release,subject,rules,mode,topic,seed,label,started=[]}){
+// F sets only: keep original positions and all dependent parts. No renumbering,
+// no partial return, no substitution outside this weak topic. A bounded search
+// can decline an assembly; that is not proof of an empty bank.
+function practiceSet(candidates,count,seed,seen){
+  const rotate=xs=>xs.length?xs.slice(seed%xs.length).concat(xs.slice(0,seed%xs.length)):[];
+  const available=[...rotate(candidates.filter(c=>!seen(c))),...rotate(candidates.filter(seen))];
+  if(new Set(available.map(c=>c.number)).size<count)return null;
+  const picked=[];
+  let budget=8192;
+  function select(start){
+    if(picked.length===count)return true;
+    for(let i=start;i<=available.length-(count-picked.length);i++){
+      if(--budget<0)return false;
+      const c=available[i];
+      if(picked.some(p=>p.number===c.number||p.family===c.family||
+        (c.originRef&&p.originRef===c.originRef)||(c.ancestor&&p.ancestor===c.ancestor)))continue;
+      picked.push(c);
+      if(select(i+1))return true;
+      picked.pop();
+    }
+    return false;
+  }
+  return select(0)?picked.sort((a,b)=>Number(a.number)-Number(b.number)):null;
+}
+
+// An independent F set grant is required for *each* packet; a D admission
+// or a stand-alone practice grant never implies permission to bundle.
+export async function buildPractice({bucket,release,subject,rules,mode,topic,seed,label,started=[],count=1}){
+  insist(count===1||mode==="F"&&[3,4,5].includes(count));
   const {m,admitted}=await readPool({bucket,release,subject,rules});
   const grants=new Map(practiceGrants(release,subject,mode,rules).map(g=>[g.digest,g]));
   const candidates=m.candidates.filter(c=>{
     const g=grants.get(c.digest),proof=admitted.get(c.digest);
     const slot=rules.slots.find(s=>s.number===g?.number);
-    return g&&g.topic===topic&&c.topic===topic&&c.id===g.id&&c.legalAsOf===g.legalAsOf&&
+    return g&&(count===1||g.setApproved===true)&&g.topic===topic&&c.topic===topic&&c.id===g.id&&c.legalAsOf===g.legalAsOf&&
       c.targetNumber===g.number&&c.number===g.number&&!c.group&&c.section===slot.section&&
       same(c.points,slot.points)&&g.usageEvidence!==proof.rightsEvidence&&
       components.every(key=>g.versions[key]===proof.versions[key])&&
       m.profiles.some(p=>(!c.profileIds||c.profileIds.includes(p.id))&&
         p.slots.some(s=>s.number===g.number&&matchesObservedSlot(c,p,s)));
   });
-  insist(candidates.length>0);
-  const fresh=candidates.filter(c=>!started.some(o=>o.member===c.id||o.family===c.family||
-    (c.originRef&&o.originRef===c.originRef)||(c.ancestor&&o.ancestor===c.ancestor)));
-  const supply=fresh.length?fresh:candidates;
-  const c=supply[seed%supply.length],usage=grants.get(c.digest);
-  const rows=await resolveRows(bucket,{stage:"ready",rows:[c]},admitted,rules);
-  insist(rows[0].meta.revision===usage.revision&&usage.until*1000>Date.now());
-  const maximum=c.points.reduce((a,b)=>a+b,0);
+  const seen=c=>started.some(o=>o.member===c.id||o.family===c.family||
+    (c.originRef&&o.originRef===c.originRef)||(c.ancestor&&o.ancestor===c.ancestor));
+  let selected;
+  if(count===1){
+    insist(candidates.length>0);
+    const fresh=candidates.filter(c=>!seen(c));
+    const supply=fresh.length?fresh:candidates;
+    selected=[supply[seed%supply.length]];
+  }else{
+    selected=practiceSet(candidates,count,seed,seen);
+    if(!selected)return null;
+  }
+  const usages=selected.map(c=>grants.get(c.digest));
+  const rows=await resolveRows(bucket,{stage:"ready",rows:selected},admitted,rules);
+  insist(rows.every((r,i)=>r.meta.revision===usages[i].revision&&usages[i].until*1000>Date.now()));
+  const maximum=selected.flatMap(c=>c.points).reduce((a,b)=>a+b,0);
   return {kind:"bank-practice",seed,rows,generated:0,choices:[],maximum,
     seconds:Math.max(60,Math.ceil(rules.profile.minutes*60*maximum/rules.profile.maximum)),
     label:label+" "+mode+" 承認済みバンク · "+topic,
     note:"新規作問ではなく、別途演習利用が承認された大問をそのまま出題します。配点比例の練習時間です。"+
-      (!fresh.length?" 条件を満たす候補は直近の受験と重複します。":""),
-    empirical:{manifest:release.manifest,admission:release.admission,usage,items:[c.digest],
-      ancestors:[c.ancestor??null]}};
+      (selected.some(seen)?" 直近の受験と重複する大問があります。":""),
+    empirical:{manifest:release.manifest,admission:release.admission,
+      usage:count===1?usages[0]:usages,items:selected.map(c=>c.digest),
+      ancestors:selected.map(c=>c.ancestor??null)}};
 }
 
 export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null,recentDigests=[],started=[]}){
