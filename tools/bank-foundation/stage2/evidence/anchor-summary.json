@@ -1,0 +1,30 @@
+{
+  "calibration": "NOT_RUN",
+  "comparison_axes": {
+    "calculation": 445,
+    "knowledge": 639,
+    "law": 225
+  },
+  "demand": {
+    "calculation": 417,
+    "knowledge": 611,
+    "mixed": 28
+  },
+  "historic_without_kept_pdf": 584,
+  "index_sha256": "07187f7d9854df6193cea0d749b196177a5d8af2011014df38f3cdfc3b9299e0",
+  "ledger": "8e6cdd90d5f6543571eb66851c27896566133b35b90e2c3f86634e8c2f864e3a",
+  "measured": null,
+  "official_answer_pdfs": 22,
+  "official_papers": 66,
+  "personal": null,
+  "record_sha256": "57f043f20cc27d3c8beaa4a8f4f21fda21877e537490fa5b3e2e22018ceba955",
+  "rows": 1056,
+  "scope": "private index, displayed written slots, 2009-2026 upper; no CBT inference, no authority",
+  "slots": "a4baf985e67414ee7bd7d98cf812209c6e404213de65883f546a439de6ee39c3",
+  "subject_count": {
+    "law": 286,
+    "power": 374,
+    "theory": 396
+  },
+  "version": "written-anchor-candidates-v1"
+}
