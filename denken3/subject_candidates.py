@@ -17,7 +17,10 @@ from .choices import numeric_issue, shown_number
 from .circuits import SVG, validate_markup
 from .exam import ENV, VerifiedItem, answer_position_warnings, public_item
 from .job import save_json, write_atomic
-from .knowledge.logic import Bindings, Compare, Quantity, Signature, Variable, prove
+from .knowledge.logic import (
+    Bindings, Compare, ProofUnavailable, Quantity, Signature, Variable,
+    isolated_proof_arena, prove,
+)
 from .models import Choice, Item, Part, digest, hashes
 from .recipes import decimal_string
 from .theory.similarity import compare, lexical_similarity
@@ -58,9 +61,25 @@ class KnowledgeFamily:
     def truths(self):
         signature = Signature(numbers={self.property: "1"})
         bindings = Bindings(numbers={self.property: str(self.expected)})
-        return [prove(signature, [], Compare(op="eq", left=Variable(kind="variable", name=self.property),
-                     right=Quantity(kind="quantity", unit="1", value=str(code))), bindings).truth
-                for code, _, _ in self.claims]
+        truths = []
+        replayed = False
+        with isolated_proof_arena():
+            for code, _, _ in self.claims:
+                claim = Compare(op="eq", left=Variable(kind="variable", name=self.property),
+                                right=Quantity(kind="quantity", unit="1", value=str(code)))
+                result = prove(signature, [], claim, bindings)
+                # Same cutoffs; a brief wall-clock cancellation may get one
+                # fresh solver per fixed option set. Do not retry resource,
+                # inconsistent or unsupported input, or infer its truth.
+                if result.diagnostic == "timeout" and not replayed:
+                    replayed = True
+                    with isolated_proof_arena():
+                        result = prove(signature, [], claim, bindings)
+                if (result.truth, result.diagnostic) not in (
+                        ("TRUE", "entailed"), ("FALSE", "refuted")):
+                    raise ProofUnavailable(result.diagnostic)
+                truths.append(result.truth)
+        return truths
 
 
 def _number(value):
@@ -111,7 +130,7 @@ def generate(subject, name, family, seed, points):
         if len(points) != 1 or len({code for code, _, _ in family.claims}) != 5:
             raise ValueError("knowledge claims require five distinct predicates")
         truths = family.truths()
-        if truths.count("TRUE") != 1 or "UNKNOWN" in truths:
+        if truths.count("TRUE") != 1:
             raise ValueError("the model does not identify a unique correct statement")
         choices = [Choice(id=f"statement-{n}", text=text, rationale=reason)
                    for n, (_, text, reason) in enumerate(family.claims)]
