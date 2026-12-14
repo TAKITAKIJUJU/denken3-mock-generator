@@ -10,6 +10,11 @@ const valid=condition=>{if(!condition)throw new RangeError("generation unavailab
 const fail=(reasonCode,message)=>({stage:"insufficient",planId:null,reasonCode,message});
 const names={theory:"理論",power:"電力",law:"法規"};
 const findCourse=(catalog,s,mode="D")=>catalog.courses.find(c=>c.mode===mode&&c.rules?.profile?.subject===s);
+const guestDay=now=>Math.floor((now+9*3600)/86400);
+const guestQuota=()=>fail("quota","本日のゲスト新規作問は上限です。過去問の弱点補強は使えます。");
+async function guestBudgetFull(db,day){
+  return Boolean(await db.prepare("SELECT 1 FROM guest_recipe_budget WHERE day=? AND used>=40").bind(day).first());
+}
 
 export function offerings(catalog){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
@@ -86,6 +91,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     return result(row);
   };
   const prior=await replay();if(prior)return prior;
+  if(guest && await guestBudgetFull(db,guestDay(second())))return await replay()??guestQuota();
   await reapExpired(db,bucket,owner);
   const now=second();
   const quota=await db.prepare("SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?")
@@ -140,12 +146,6 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   const existingIds=new Set(sourceRows.map(x=>x.meta.id));
   const createdIds=entries.map(e=>e.id).filter(id=>!existingIds.has(id));
   valid(createdIds.length===built.generated && createdIds.length>0);
-  if(guest){
-    const budget=await db.prepare(`INSERT INTO guest_recipe_budget(day,used) VALUES(?,1)
-      ON CONFLICT(day) DO UPDATE SET used=used+1 WHERE used<40 RETURNING used`)
-      .bind(Math.floor((second()+9*3600)/86400)).first();
-    if(!budget)return fail("quota","本日のゲスト新規作問は上限です。過去問の弱点補強は使えます。");
-  }
   const id=crypto.randomUUID();
   const {digest}=await putBody(bucket,id,built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,
@@ -153,20 +153,27 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     note:built.note+(context.basis?" 直近90日の採点履歴から選んだ弱点："+context.topic+"。":""),
     generated:{id,digest,catalog:pin,signature,kind:built.kind,generated:built.generated,seed:built.seed,topic:context.topic},
     ...facts};
+  const created=second();
+  const day=guestDay(created);
   try {
-    const created=second();
+    // Charge the daily budget only for the winning plan, in the same D1 batch.
+    const budgetGuard=guest ? " AND NOT EXISTS(SELECT 1 FROM guest_recipe_budget WHERE day=? AND used>=40)" : "";
     const [ins]=await db.batch([
       db.prepare(`INSERT OR IGNORE INTO plans(id,owner,nonce,course_index,created,frozen)
         SELECT ?,?,?,-900,?,? WHERE (SELECT count(*) FROM plans WHERE owner=? AND course_index=-900 AND created>?)<12
         AND NOT EXISTS(SELECT 1 FROM generation_jobs WHERE owner=? AND dedupe=?)
-        AND NOT EXISTS(SELECT 1 FROM instant_members WHERE owner=? AND member IN (SELECT value FROM json_each(?)))`)
-        .bind(id,owner,request,created,JSON.stringify(plan),owner,created-3600,owner,request,owner,JSON.stringify(createdIds)),
+        AND NOT EXISTS(SELECT 1 FROM instant_members WHERE owner=? AND member IN (SELECT value FROM json_each(?)))${budgetGuard}`)
+        .bind(id,owner,request,created,JSON.stringify(plan),owner,created-3600,owner,request,owner,JSON.stringify(createdIds),
+          ...(guest?[day]:[])),
       db.prepare('INSERT INTO instant_members(owner,member,plan_id) SELECT p.owner,j.value,p.id FROM plans p,json_each(?) j WHERE p.id=? AND p.owner=?')
         .bind(JSON.stringify(createdIds),id,owner),
       registerLife(db,owner,plan),
       db.prepare(`INSERT INTO generation_jobs(id,owner,dedupe,kind,stage,plan_id,updated)
         SELECT ?,owner,nonce,?,'ready',id,created FROM plans WHERE owner=? AND id=?`)
         .bind(crypto.randomUUID(),mode==="C"?"variant":"authoring",owner,id),
+      ...(guest?[db.prepare(`INSERT INTO guest_recipe_budget(day,used)
+        SELECT ?,1 FROM plans WHERE owner=? AND id=?
+        ON CONFLICT(day) DO UPDATE SET used=used+1`).bind(day,owner,id)]:[]),
     ]);
     if(!ins.meta.changes)await dropUnused(db,bucket,owner,{id,digest});
   }catch(e){
@@ -174,5 +181,8 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     // delete an ambiguously committed body; quiesced reconciliation owns it.
     throw e;
   }
-  return await replay()??fail("quota","他の生成が先に確定しました。必要なら再試行してください。");
+  const saved=await replay();
+  if(saved)return saved;
+  if(guest && await guestBudgetFull(db,day))return guestQuota();
+  return fail("quota","他の生成が先に確定しました。必要なら再試行してください。");
 }
