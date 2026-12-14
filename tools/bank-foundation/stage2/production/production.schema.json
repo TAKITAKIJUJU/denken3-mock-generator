@@ -320,6 +320,87 @@
             ],
             "type": "object"
         },
+        "EvidenceClaim": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "content_sha256": {
+                    "type": "string"
+                },
+                "peer_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "purpose": {
+                    "enum": [
+                        "source_original",
+                        "source_rights",
+                        "source_key_basis",
+                        "observation",
+                        "fact_source",
+                        "similarity_review",
+                        "verifier_output"
+                    ]
+                },
+                "reference_day": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "rules_sha256": {
+                    "oneOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "schema": {
+                    "enum": [
+                        "production-claim/1"
+                    ]
+                },
+                "subject": {
+                    "enum": [
+                        "theory",
+                        "power",
+                        "law"
+                    ]
+                },
+                "target_sha256": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "purpose",
+                "subject",
+                "target_sha256",
+                "peer_sha256",
+                "reference_day",
+                "rules_sha256",
+                "content_sha256"
+            ],
+            "type": "object"
+        },
         "Fact": {
             "additionalProperties": false,
             "properties": {
@@ -583,6 +664,90 @@
             ],
             "type": "object"
         },
+        "RoleAttestation": {
+            "additionalProperties": false,
+            "properties": {
+                "admission": {
+                    "enum": [
+                        "HOLD"
+                    ]
+                },
+                "blind_sha256": {
+                    "type": "string"
+                },
+                "descriptor_sha256": {
+                    "type": "string"
+                },
+                "engine": {
+                    "$ref": "#/$defs/Engine"
+                },
+                "environment_sha256": {
+                    "type": "string"
+                },
+                "input_sha256": {
+                    "type": "string"
+                },
+                "job": {
+                    "type": "string"
+                },
+                "packet_sha256": {
+                    "type": "string"
+                },
+                "payload_sha256": {
+                    "type": "string"
+                },
+                "purpose": {
+                    "enum": [
+                        "verifier_output"
+                    ]
+                },
+                "role": {
+                    "enum": [
+                        "solver",
+                        "diagram",
+                        "similarity",
+                        "difficulty",
+                        "logic",
+                        "audit"
+                    ]
+                },
+                "rules_sha256": {
+                    "type": "string"
+                },
+                "schema": {
+                    "enum": [
+                        "production-role-evidence/1"
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "PASS",
+                        "FAIL",
+                        "HOLD",
+                        "UNSUPPORTED",
+                        "ERROR",
+                        "TIMEOUT"
+                    ]
+                }
+            },
+            "required": [
+                "schema",
+                "admission",
+                "purpose",
+                "role",
+                "job",
+                "input_sha256",
+                "packet_sha256",
+                "descriptor_sha256",
+                "rules_sha256",
+                "blind_sha256",
+                "environment_sha256",
+                "engine",
+                "status",
+                "payload_sha256"
+            ],
+            "type": "object"
+        },
         "Similarity": {
             "additionalProperties": false,
             "properties": {
@@ -826,6 +991,12 @@
         },
         {
             "$ref": "#/$defs/Record"
+        },
+        {
+            "$ref": "#/$defs/EvidenceClaim"
+        },
+        {
+            "$ref": "#/$defs/RoleAttestation"
         }
     ]
 }

@@ -176,6 +176,46 @@ class Record(TypedDict):
     status: Status
 
 
+EvidencePurpose = Literal[
+    "source_original",
+    "source_rights",
+    "source_key_basis",
+    "observation",
+    "fact_source",
+    "similarity_review",
+    "verifier_output",
+]
+
+
+class EvidenceClaim(TypedDict):
+    schema: Literal["production-claim/1"]
+    admission: Literal["HOLD"]
+    purpose: EvidencePurpose
+    subject: Literal["theory", "power", "law"]
+    target_sha256: str
+    peer_sha256: str | None
+    reference_day: str | None
+    rules_sha256: str | None
+    content_sha256: str
+
+
+class RoleAttestation(TypedDict):
+    schema: Literal["production-role-evidence/1"]
+    admission: Literal["HOLD"]
+    purpose: Literal["verifier_output"]
+    role: Role
+    job: str
+    input_sha256: str
+    packet_sha256: str
+    descriptor_sha256: str
+    rules_sha256: str
+    blind_sha256: str
+    environment_sha256: str
+    engine: Engine
+    status: Status
+    payload_sha256: str
+
+
 @lru_cache(maxsize=None)
 def members(cls):
     # Hints originate in this module, never from an engine payload.
@@ -235,7 +275,9 @@ def schema():
         return {"type": {str: "string", int: "integer", type(None): "null"}[t]}
 
     return {"$schema": "https://json-schema.org/draft/2020-12/schema",
-            "oneOf": [describe(t) for t in (Draft, Visible, Teaching, Record)], "$defs": definitions}
+            "oneOf": [describe(t) for t in (
+                Draft, Visible, Teaching, Record, EvidenceClaim, RoleAttestation)],
+            "$defs": definitions}
 
 
 def _names(names):

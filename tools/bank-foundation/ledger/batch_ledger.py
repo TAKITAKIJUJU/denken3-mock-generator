@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
+import inspect
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,8 @@ def encode(data, expected):
                 raise ValueError("invalid subject")
         else:
             check_hash(value)
+    if expected == OUTPUT and data["artifact_sha256"] == data["evidence_sha256"]:
+        raise ValueError("artifact and evidence digests must differ")
     return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -218,15 +221,34 @@ class Ledger:
             return state
 
     def cached(self, job, verify):
-        """verify(h) must read private CAS bytes and return True iff their hash matches."""
+        """verify(purpose, h, spec) or verify(purpose, h) or legacy verify(h) must return True."""
+        params = list(inspect.signature(verify).parameters.values())
+        has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params)
+        positional = [p for p in params
+                      if p.kind in (inspect.Parameter.POSITIONAL_ONLY,
+                                    inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+        arity = 3 if has_varargs or len(positional) >= 3 else len(positional)
+        if arity < 1:
+            raise ValueError("verify callback must accept at least one argument")
         with self._tx() as (con, now):
             row = con.execute("SELECT * FROM jobs WHERE id=? AND state='pending_review'",
                               (check_hash(job),)).fetchone()
             if not row:
                 return None
-            checked(row["spec"], job, INPUT)
+            spec = checked(row["spec"], job, INPUT)
             result = checked(row["result"], row["result_hash"], OUTPUT)
-            if not all(verify(h) is True for h in result.values()):
+            ok = True
+            for purpose, h in sorted(result.items()):
+                if arity >= 3:
+                    matched = verify(purpose, h, dict(spec)) is True
+                elif arity == 2:
+                    matched = verify(purpose, h) is True
+                else:
+                    matched = verify(h) is True
+                if not matched:
+                    ok = False
+                    break
+            if not ok:
                 con.execute("UPDATE jobs SET state='hold' WHERE id=?", (job,))
                 self._event(con, now, job, "cache_unverified", row["result_hash"])
                 return None

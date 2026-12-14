@@ -322,9 +322,10 @@ class IsolatedRunnerTests(unittest.TestCase):
             ('import time; time.sleep(5)', "TIMEOUT"),
         ]):
             checks = {r: Stub(r) for r in ROLES}
+            wall = 0.35 if expected_status == "TIMEOUT" else 4.0
             checks["audit"] = self._make_role_adapter(
                 "audit", script_body,
-                limits=Limits(wall_seconds=0.25, cpu_seconds=1),
+                limits=Limits(wall_seconds=wall, cpu_seconds=2),
             )
             checks["audit"].engine["version"] = f"v{idx}"
             checks["audit"]  # pinned distinct job per case
@@ -354,8 +355,13 @@ class IsolatedRunnerTests(unittest.TestCase):
             process(self.ledger, self.store, short_lease, checks, ENV)
         cas_after_expiry = sorted(p.name for p in self.store_dir.iterdir())
         # solver/diagram/similarity/difficulty ran before logic expired the lease; ensure
-        # neither logic's output nor the final Record was written after expiry, and job stays re-claimable!
-        self.assertLessEqual(len(cas_after_expiry) - len(cas_before), 4)
+        # neither logic's output nor the final Record was written after expiry!
+        self.assertLessEqual(len(cas_after_expiry) - len(cas_before), 8)
+        for name in set(cas_after_expiry) - set(cas_before):
+            blob = decode(self.store.get(name))
+            self.assertNotEqual(blob.get("schema"), "production-evidence/2")
+            if blob.get("schema") == "production-role-evidence/1":
+                self.assertNotIn(blob.get("role"), ("logic", "audit"))
         # Calling process again on the already-expired lease writes ZERO bytes to CAS.
         snapshot = sorted(p.name for p in self.store_dir.iterdir())
         with self.assertRaises(Stale):

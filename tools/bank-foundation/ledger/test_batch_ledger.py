@@ -144,6 +144,24 @@ class Offline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_batch(self.l,output,**kwargs)
 
+    def test_purpose_bound_cache_callback_and_distinct_outputs(self):
+        spec = fixture()
+        job = self.l.enqueue(spec)
+        lease = self.l.claim()
+        same = digest(b"aliased")
+        with self.assertRaises(ValueError):
+            self.l.settle(lease, {"artifact_sha256": same, "evidence_sha256": same})
+        expected = output(spec)
+        self.l.settle(lease, expected)
+        seen = []
+        hit = self.l.cached(job, lambda purpose, h, s: (seen.append((purpose, s["subject"])) or expected[purpose] == h))
+        self.assertEqual(hit, expected)
+        self.assertEqual(seen, [("artifact_sha256", "theory"), ("evidence_sha256", "theory")])
+        # Swapped expectation fails purpose check and moves job to hold
+        swapped = {"artifact_sha256": expected["evidence_sha256"], "evidence_sha256": expected["artifact_sha256"]}
+        self.assertIsNone(self.l.cached(job, lambda purpose, h: swapped[purpose] == h))
+        self.assertEqual(self.l.report()["states"], {"hold": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
