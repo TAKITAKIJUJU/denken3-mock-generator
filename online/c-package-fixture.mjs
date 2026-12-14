@@ -1,7 +1,6 @@
 // Explicitly synthetic. No command-line inputs, production pins or real answers.
 import {readFile} from "node:fs/promises";
 import {canonicalBytes,fingerprint} from "./contracts.mjs";
-import {privateRuntime} from "./personal-test-runtime.mjs";
 import {cAddendum} from "./c-package.mjs";
 
 const topics={theory:"theory:静電気",power:"power:水力発電",law:"law:法令系"};
@@ -48,6 +47,7 @@ export async function fixture(index,revision=1){
   return {pkg,receipt,pin:await fingerprint(receipt)};
 }
 export async function fixtureRuntime({page,policy}={}){
+  const {privateRuntime}=await import("./personal-test-runtime.mjs");
   const list=await Promise.all([0,1,2,3].map(i=>fixture(i)));
   const {pin,index,objects}=await cAddendum(basePin,list,readEvidence);
   objects.set(basePin,canonicalBytes(base));

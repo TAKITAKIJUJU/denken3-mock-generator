@@ -7,7 +7,7 @@ import {readFile,mkdir,writeFile} from "node:fs/promises";
 import {resolve,join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {isCanonicalTopic} from "./analysis.mjs";
-import {canonicalBytes,fingerprint,prepare,summary,versions} from "./contracts.mjs";
+import {canonicalBytes,fingerprint,prepare,summary,versions,isCSetId,validCIndex} from "./contracts.mjs";
 
 const code=s=>typeof s==="string"&&s.length<=128&&s.trim()&&!/[\u0000-\u001f]/.test(s);
 const hash=s=>typeof s==="string"&&/^[a-f0-9]{64}$/.test(s)&&!/^0+$/.test(s);
@@ -40,12 +40,40 @@ function asset(s){
   return !stack.length;
 }
 
+// Private comparison metadata for the full major. No reviewer output,
+// correct choice, commentary, item ID, option ID or array position enters
+// a visible-content digest. 'shape' is only a number-masked heuristic:
+// never treat its equality or inequality as proof of semantic novelty.
+async function unitOf({row,occurrence,source_paper,change}){
+  const normalized=(value,mask)=>{
+    const s=value.normalize("NFKC").replace(/\s+/gu," ").trim();
+    return mask?s.replace(/[0-9]+(?:[.,][0-9]+)*/g,"#"):s;
+  };
+  const visible=(ordered,mask=false)=>{
+    const fold=s=>normalized(s,mask);
+    return [fold(row.stem),fold(row.figure),row.parts.map(part=>{
+      const choices=part.choices.map(c=>JSON.stringify([
+        part.columns.length?"":fold(c.text),fold(c.math),c.cells.map(fold)]));
+      return [fold(part.prompt),part.columns.map(fold),ordered?choices:choices.sort()];
+    })];
+  };
+  return {
+    family:await fingerprint([source_paper,occurrence]),
+    content:await fingerprint(visible(true)),
+    variant:await fingerprint(visible(false)),
+    shape:await fingerprint(visible(false,true)),change,
+  };
+}
+
 async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   assert(hash(pin)&&await fingerprint(receipt)===pin,"C: missing independent approval pin");
   const {rules,revision,frameSha,items,sourceDay}=pkg;
   const {profile,slots,sitting}=rules,subject=profile.subject;
   const packageSha=await fingerprint(pkg);
-  assert(pkg.schema==="c-sitting-v1"&&receipt.schema==="c-approval-v1"&&
+  const v2=pkg.schema==="c-sitting-v2";
+  assert((v2?receipt.schema==="c-approval-v2"&&isCSetId(pkg.set_id)&&receipt.set_id===pkg.set_id:
+    pkg.schema==="c-sitting-v1"&&receipt.schema==="c-approval-v1"&&
+      !Object.hasOwn(pkg,"set_id")&&!Object.hasOwn(receipt,"set_id"))&&
     receipt.scope==="owner-isolated-C"&&receipt.state==="active"&&
     receipt.packageSha===packageSha&&receipt.frameSha===frameSha&&
     hash(frameSha)&&frameSha===await fingerprint(rules)&&receipt.sitting===sitting&&
@@ -64,7 +92,9 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   assert(items.length===slots.length&&items.length<=20&&profile.maximum===100&&
     (subject==="law"?day(sourceDay)&&sourceDay<=profile.session&&day(profile.legal_reference_day):
      sourceDay===null&&profile.legal_reference_day===null),"C: incomplete or unsupported");
-  const label=subjects[subject]+" C · "+rules.year+"年度"+terms[rules.term]+" 改変 v"+revision;
+  // No user-provided slug in the UI: only an opaque, stable short token.
+  const tag=v2?"セット "+(await fingerprint([sitting,pkg.set_id])).slice(0,10):"";
+  const label=subjects[subject]+" C · "+rules.year+"年度"+terms[rules.term]+" 改変"+tag+" v"+revision;
   const course={mode:"C",rules,keys:[],shuffled:false,choices:[],label,
     note:"公表筆記の年度別改変版（固定）。当該回の出題構成。難易度は未校正。"+
       (sourceDay?"法令基準日：原典 "+sourceDay+" / 改変 "+profile.legal_reference_day+"。":"")};
@@ -99,13 +129,16 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   const temp={schema:2,members,courses:[course],enemies:[]};
   await prepare(temp,course,packageSha,k=>objects.get(k),{ok:true,mode:"owner-personal",
     ownerMembers:new Map(Object.entries(members)),enforceDisplay:true});
-  return {schema:"c-fixed-v1",packageSha,pin,revision,frameSha,rules,rows,label,note:course.note,
+  const traces=v2?{set_id:pkg.set_id,sourceDay,
+    sourceSha:await fingerprint([receipt.evidence.paper,items.map(i=>i.occurrence)]),
+    units:await Promise.all(items.map(unitOf))}:{};
+  return {schema:v2?"c-fixed-v2":"c-fixed-v1",...traces,packageSha,pin,revision,frameSha,rules,rows,label,note:course.note,
     choices:course.choices,maximum:course.maximum,seconds:course.seconds};
 }
 
 export async function cAddendum(base,admissions,readEvidence){
   assert(hash(base)&&Array.isArray(admissions)&&admissions.length>0,"C: private base and inputs required");
-  const objects=new Map(),editions=[],seen=new Set(),versionsSeen=new Set();
+  const objects=new Map(),editions=[];
   async function store(v){
     const bytes=canonicalBytes(v),digest=await fingerprint(v);
     assert(bytes.length<=524288,"C: packet too large");
@@ -115,12 +148,13 @@ export async function cAddendum(base,admissions,readEvidence){
   for(const {pkg,receipt,pin} of admissions){
     const packet=await checkedPacket(pkg,receipt,pin,now,readEvidence);
     const {sitting,profile}=packet.rules;
-    assert(!seen.has(sitting)&&!versionsSeen.has(packet.packageSha),"C: duplicate active sitting");
-    seen.add(sitting);versionsSeen.add(packet.packageSha);
+    const {set_id,units,frameSha,sourceDay,sourceSha}=packet;
     editions.push({sitting,subject:profile.subject,label:packet.label,revision:packet.revision,
+      ...(packet.schema==="c-fixed-v2"?{set_id,units,frameSha,sourceDay,sourceSha}:{}),
       key:packet.packageSha,approval:pin,until:receipt.until,object:await store(packet)});
   }
-  const index={schema:"c-index-v1",base,editions};
+  const index={schema:editions.some(e=>e.set_id)?"c-index-v2":"c-index-v1",base,editions};
+  assert(validCIndex(index,base),"C: conflicting sets, frame/source or repeated content");
   return {index,pin:await store(index),objects};
 }
 

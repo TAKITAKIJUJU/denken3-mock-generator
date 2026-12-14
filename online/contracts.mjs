@@ -114,13 +114,74 @@ export async function authorizeCatalog(catalog,trustPem) {
   return {mode:"synthetic",ok:true};
 }
 
+// v2: the signed unit remains a *whole fixed sitting*, never individual
+// interchangeable questions. These functions do not confer approval. They
+// check the pinned addendum and preserve the existing v1 read path.
+export const isCSetId = id => typeof id==="string" && /^[a-z0-9][a-z0-9-]{0,47}$/.test(id);
+const cHash = s => hex64(s) && s!=="0".repeat(64);
+const cChange = new Set(["condition","numeric","inverse","structure","knowledge","law"]);
+const cV2 = e => Object.hasOwn(e,"set_id");
+export function validCIndex(x,pin) {
+  if (!x || !["c-index-v1","c-index-v2"].includes(x.schema) ||
+      !cHash(pin) || x.base!==pin || !Array.isArray(x.editions)) return false;
+  const sets=new Set(),keys=new Set(),sources=new Map(),prints=new Set(),labels=new Set();
+  let multi=false;
+  for (const e of x.editions) {
+    if (!e || !["theory","power","law"].includes(e.subject) ||
+        typeof e.sitting!=="string" || !validSittingForSubject(e.sitting,e.subject) ||
+        ![e.key,e.object,e.approval].every(cHash) ||
+        !text(e.label) || !positive(e.until) || !positive(e.revision) || keys.has(e.key)) return false;
+    keys.add(e.key);
+    const versioned=cV2(e);
+    const set=e.sitting+"#"+(versioned?e.set_id:"");
+    if (sets.has(set)) return false;
+    sets.add(set);
+    let source="v1";
+    if (versioned) {
+      multi=true;
+      if (!isCSetId(e.set_id) || !cHash(e.frameSha) || !cHash(e.sourceSha) ||
+          !(e.subject==="law"?date(e.sourceDay):e.sourceDay===null) ||
+          !Array.isArray(e.units) || !e.units.length || e.units.length>20 ||
+          !e.units.every(u=>u && [u.family,u.content,u.variant,u.shape].every(cHash) && cChange.has(u.change)) ||
+          new Set(e.units.map(u=>u.family)).size!==e.units.length) return false;
+      source=canonical([e.frameSha,e.sourceDay,e.sourceSha,e.units.map(u=>u.family)]);
+      // Reordering the five options, relabeling IDs or editing only the
+      // explanations cannot create another exercise. Count B as one major.
+      const print=canonical([e.sitting,e.units.map(u=>u.variant).sort()]);
+      if (prints.has(print) || labels.has(e.label)) return false;
+      prints.add(print);
+      labels.add(e.label);
+    } else if (["frameSha","sourceSha","sourceDay","units"].some(k=>Object.hasOwn(e,k))) return false;
+    // Different sittings may independently use v1 or v2, never both for
+    // one sitting. Do not silently reclassify an old authorization.
+    if (sources.has(e.sitting) && sources.get(e.sitting)!==source) return false;
+    sources.set(e.sitting,source);
+  }
+  return multi===(x.schema==="c-index-v2");
+}
+export async function validCPacket(packet,fixed) {
+  try {
+    if (!packet || !fixed || packet.packageSha!==fixed.key || packet.pin!==fixed.approval ||
+        packet.rules.sitting!==fixed.sitting || packet.rules.profile.subject!==fixed.subject ||
+        packet.label!==fixed.label || packet.revision!==fixed.revision ||
+        await fingerprint(packet.rules)!==packet.frameSha || await fingerprint(packet)!==fixed.object)
+      return false;
+    if (!cV2(fixed)) return packet.schema==="c-fixed-v1" && !cV2(packet);
+    return packet.schema==="c-fixed-v2" && packet.set_id===fixed.set_id &&
+      packet.frameSha===fixed.frameSha && packet.sourceDay===fixed.sourceDay &&
+      packet.sourceSha===fixed.sourceSha && packet.rows.length===fixed.units.length &&
+      sameContract(packet.units,fixed.units);
+  } catch { return false; }
+}
+
 // An admission may authorize starts, not rewrite an attempt. Withdrawing
 // an edition blocks pending plans; prior personal snapshots remain private.
 export function startableC(auth,plan) {
   const g=plan.generated;
   if(g?.kind!=="fixed-c")return true;
   return Boolean(auth?.cEditions?.some(e=>e.key===g.edition&&e.approval===g.approval&&
-    e.object===g.packet&&e.sitting===plan.edition.rules.sitting&&e.until*1000>Date.now()));
+    e.object===g.packet&&e.sitting===plan.edition.rules.sitting&&e.until*1000>Date.now()&&
+    (cV2(e)?g.set_id===e.set_id&&g.revision===e.revision&&sameContract(g.units,e.units):!cV2(g))));
 }
 
 export function summary(course) {
