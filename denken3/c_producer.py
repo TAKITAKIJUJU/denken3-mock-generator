@@ -63,6 +63,7 @@ def projection(opened):
         for p in row["parts"]:
             item = _take(p, PART)
             _require(all(isinstance(item[k], str) for k in ("number", "prompt", "formula")))
+            _require(type(item["points"]) is int and item["points"] > 0)
             _require(isinstance(p["columns"], list) and all(map(_text, p["columns"])))
             item["choices"] = [_take(c, ("id", "text", "math", "cells")) for c in p["choices"]]
             for c in item["choices"]:
@@ -110,7 +111,20 @@ def _tie_source(q, ledger):
              and slot["editorial_pin"] == digest([ledger["packet_hash"], n, slot["candidates"]]))
     _require(len(s["official"]) == len(slot["points"])
              and all(type(x) is int and 1 <= x <= 5 for x in s["official"]))
-    if slot["status"] == "official-overlay":
+    if "paperOnly" in s:
+        # An unusable candidate stays visible in the original ledger. The
+        # substitute is a separate visual witness, not a promotion of that row.
+        visual = s["paperOnly"]
+        _require(slot["status"] in {"ambiguous-period-or-section", "competing",
+                                    "structure-review", "key-order-review", "position-only"}
+                 and slot["candidates"] and s["ref"] is None
+                 and q["occurrence"] == slot["editorial_pin"] == visual["editorialPin"]
+                 and q["topic"].startswith(q["subject"] + ":") and _text(s["topicReason"])
+                 and s["printed"] == [] and s["permutation"] == []
+                 and _text(visual["reason"]) and _text(visual["reviewer"])
+                 and visual["checked"] == ["source", "all-options", "figures-or-na", "answer-table"]
+                 and date.fromisoformat(visual["date"]) >= date.fromisoformat(profile["session"]))
+    elif slot["status"] == "official-overlay":
         # No invented DB candidate. S2's separately pinned visual supplement
         # supplies the occurrence; a distinct assessment must provide the topic.
         _require(not slot["candidates"] and slot["visual"] and s["ref"] is None
@@ -143,6 +157,8 @@ def _tie_source(q, ledger):
 
 def _item(q, view, ledger, review, checked):
     slot = _tie_source(q, ledger)
+    if "paperOnly" in q["source"]:
+        _require(checked["paperOnlySha256"] == digest(q["source"]["paperOnly"]))
     row, plan = q["row"], q["plan"]
     _require(set(row) == {"number", "stem", "figure", "solution_figure", "parts"}
              and isinstance(row["solution_figure"], str)
@@ -180,15 +196,19 @@ def _item(q, view, ledger, review, checked):
             _require(isinstance(texts, list) and len(texts) == 5 and all(map(_text, texts)))
         if q["subject"] == "law":
             _require(_text(p["teaching"]["basis"]) and p["teaching"]["referenceDay"] == q["day"])
-        labels, ids = [], []
-        for c in p["choices"]:
-            _require(len(c["cells"]) == len(p["columns"]))
-            labels.append(("／".join(c["cells"]) if p["columns"] else c["text"]) + c["math"])
-            ids.append(c["id"])
-        report = inspect_choices(labels, mode="C", correct=choice, ids=ids, figure=row["figure"])
+        report = _screen(p, row["figure"])
         _require(not report["errors"])
         flags.extend(report["warnings"])
     return flags
+
+
+def _screen(part, figure):
+    labels, ids = [], []
+    for choice in part["choices"]:
+        _require(len(choice["cells"]) == len(part["columns"]))
+        labels.append(("／".join(choice["cells"]) if part["columns"] else choice["text"]) + choice["math"])
+        ids.append(choice["id"])
+    return inspect_choices(labels, mode="C", correct=part["correct"], ids=ids, figure=figure)
 
 
 def _save(path, data):
@@ -259,11 +279,8 @@ def reconcile(ledgers, packets, pins, dest):
     return [digest(w) for w in held]
 
 
-def assemble(dest, proofs, revision):
-    """One externally selected reviewed variant per complete slot. Not an admission."""
-    _require(proofs and type(revision) is int and revision > 0)
-    items, rules, occurrences = {}, None, set()
-    batches = {}
+def read_witness(dest, proof, batches):
+    """Verify the files, including the blinded batch. Cache only within this operation."""
     def read(key):
         _require(_sha(key))
         path = dest / "evidence" / key
@@ -271,23 +288,63 @@ def assemble(dest, proofs, revision):
         data = path.read_bytes()
         _require(_raw(data) == key)
         return data
+    record = _json(read(proof))
+    pins = record["pins"]
+    batch = digest(pins)
+    if batch not in batches:
+        packets = {k: read(pins[k]) for k in STAGES}
+        ledgers = {k: read(v) for k, v in pins.items() if k not in STAGES}
+        batches[batch] = {digest(w) for w in _validated(ledgers, packets, pins)}
+    _require(proof in batches[batch])
+    _require(record["schema"] == "c-slot-proof-v1" and record["delivery"] == "HOLD")
+    return record, _json(read(pins[record["draft"]["sitting"]]))
+
+
+def compare_transcript(packet, data, pin):
+    """Require independent re-entry of the full keyed table, not a score or PDF hash alone.
+
+    The operator is responsible for obtaining the second read independently.
+    This comparison cannot attest who read an image, or that both reads are true.
+    """
+    _require(_raw(data) == pin)
+    observed = _json(data)
+    expected = _take(packet, ("sitting", "answer_sha256", "key_pages"))
+    expected["rows"] = [_take(r, ("number", "positions")) for r in packet["rows"]]
+    _require(digest(expected) == digest(observed)
+             and len(expected["rows"]) == len(packet["rules"]["slots"]))
+    for row, slot in zip(expected["rows"], packet["rules"]["slots"], strict=True):
+        _require(row["number"] == slot["number"] and type(row["positions"]) is list
+                 and len(row["positions"]) == len(slot["points"])
+                 and all(type(p) is int and 1 <= p <= 5 for p in row["positions"]))
+
+
+def assemble(dest, proofs, revision, *, set_id=None, transcript=None):
+    """One externally selected reviewed variant per complete slot. Not an admission."""
+    _require(proofs and type(revision) is int and 0 < revision < 2**53)
+    _require(set_id is None or isinstance(set_id, str) and re.fullmatch("[a-z0-9][a-z0-9-]{0,47}", set_id))
+    _require(transcript is None if set_id is None else _sha(transcript))
+    items, rules, occurrences = {}, None, set()
+    batches = {}
     for proof in proofs:
-        record = _json(read(proof))
-        pins = record["pins"]
-        batch = digest(pins)
-        if batch not in batches:
-            packets = {k: read(pins[k]) for k in STAGES}
-            ledgers = {k: read(v) for k, v in pins.items() if k not in STAGES}
-            batches[batch] = {digest(w) for w in _validated(ledgers, packets, pins)}
-        _require(proof in batches[batch])
-        _require(record["schema"] == "c-slot-proof-v1" and record["delivery"] == "HOLD")
+        record, ledger = read_witness(dest, proof, batches)
+        _require(record["flags"] == [])
         q = record["draft"]
-        ledger = _json(read(record["pins"][q["sitting"]]))
         original = _frame(ledger)
         if rules is None:
             rules = dict(original, profile=dict(original["profile"], legal_reference_day=q["day"]))
             source_day = q["source"]["day"]
             source_pin = record["pins"][q["sitting"]]
+            if set_id is not None:
+                name = rules["sitting"]
+                path = dest / (name.replace(":", "-") + ".transcript.json")
+                _require(not path.is_symlink())
+                data = path.read_bytes()
+                key = record["pins"][name + ".packet"]
+                src = dest / "evidence" / key
+                original_packet = src.read_bytes()
+                _require(_raw(original_packet) == key and not src.is_symlink())
+                compare_transcript(_json(original_packet), data, transcript)
+                _save(dest / "evidence" / transcript, data)
         _require(record["pins"][q["sitting"]] == source_pin and q["day"] == rules["profile"]["legal_reference_day"]
                  and q["sitting"] == rules["sitting"] and q["occurrence"] not in occurrences)
         occurrences.add(q["occurrence"])
@@ -298,7 +355,11 @@ def assemble(dest, proofs, revision):
              and len({x["id"] for x in items.values()}) == len(items))
     pkg = dict(schema="c-sitting-v1", revision=revision, rules=rules, sourceDay=source_day,
                frameSha=digest(rules), items=[items[s["number"]] for s in rules["slots"]])
-    _save(dest / "pending" / digest([rules["sitting"], revision]), canonical(pkg))
+    key = [rules["sitting"], revision]
+    if set_id is not None:
+        pkg.update(schema="c-sitting-v2", set_id=set_id, keyTranscriptSha256=transcript)
+        key.insert(1, set_id)
+    _save(dest / "pending" / digest(key), canonical(pkg))
     return pkg
 
 
@@ -332,7 +393,10 @@ def main():
             _save(root / "results" / args.pin, canonical({"proofs": keys, "delivery": "HOLD"}))
             print("Independent comparison only, delivery HOLD. Slots:", len(keys))
         else:
-            pkg = assemble(root, r["proofs"], r["revision"])
+            _require(set(r) == {"proofs", "revision"} or
+                     (set(r) == {"proofs", "revision", "set_id", "transcript"} and r["set_id"] is not None))
+            pkg = assemble(root, r["proofs"], r["revision"], set_id=r.get("set_id"),
+                           transcript=r.get("transcript"))
             print("Pending external admission, delivery HOLD:", digest(pkg))
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError):
         raise SystemExit("HOLD: invalid or incomplete private C inputs / revision conflict") from None
