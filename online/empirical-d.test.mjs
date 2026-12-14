@@ -115,3 +115,61 @@ test("exact cross-year originals cannot recreate a measured paper in full",()=>{
   f.candidates[0].originRef="a-different-verified-original";
   assert.equal(composeEmpiricalD({...f,admitted:admit(),seed:12}).stage,"ready");
 });
+
+function boundedLaw() {
+  const f=fixture("law");
+  f.profiles=f.profiles.slice(0,1);
+  const observed=f.profiles[0];
+  observed.state="bounded";
+  for(let i=0;i<observed.slots.length;i++){
+    const s=observed.slots[i],category=i<7?"R0":i<10?"R1":i<12?"R2":"U";
+    Object.assign(s,{category,subtype:category==="R2"?"R2c":undefined,
+      originRef:category==="U"?undefined:"source-"+i,originDay:category==="U"?undefined:"2000-01-01"});
+    if(category==="U")Object.assign(s,{confirmed:false,allowed:["R0","R1","R2a","R2b","R2c","N"],holdReason:"fixture gap"});
+  }
+  const make=(s,i,choice)=>({...s,category:choice??s.category,subtype:choice==="R2"?"R2a":s.subtype,subject:"law",
+    id:"test"+i+choice,family:"family"+i+choice,digest:hash(3000+i+((choice&&choice!=="N")?100:0)),
+    origin:origin[choice??s.category],originRef:choice==="N"?undefined:"other-"+i,
+    originSitting:choice==="N"?undefined:"year"+i,originDay:choice==="N"?undefined:"2020-01-01",legalAsOf:f.rules.profile.legal_reference_day});
+  f.candidates=observed.slots.flatMap((s,i)=>s.category==="U"?[make(s,i,"N"),make(s,i,"R0")]:[make(s,i)]);
+  const admit=()=>new Map(f.candidates.map(c=>[c.digest,{...c,signature:profileKey(c),primaryVerified:true,
+    keyVerified:true,ownerRights:true,displayVerified:true}]));
+  return {f,observed,admit};
+}
+
+test("bounded Law counts and points, U remains unclassified, only one allocation",()=>{
+  const {f,observed,admit}=boundedLaw(), before=JSON.stringify(observed);
+  const p=measureProfile(observed,f.rules);
+  assert.deepEqual(p.counts,{R0:7,R1:3,R2:2,U:1});
+  assert.deepEqual(p.bounds.displayed.reused,{min:{count:12,points:86},max:{count:13,points:100}});
+  assert.deepEqual(p.bounds.displayed.categories.R0,{min:{count:7,points:42},max:{count:8,points:56}});
+  for(let i=0;i<20;i++){
+    const g=composeEmpiricalD({...f,admitted:admit(),seed:(i*0x9e3779b1)>>>0});
+    assert.equal(g.stage,"ready");
+    const a=g.realized.displayed.categories;
+    assert.equal(a.R0.min.count+a.R1.min.count+a.R2.min.count+a.N.min.count,13);
+    assert.equal(a.R0.min.points+a.R1.min.points+a.R2.min.points+a.N.min.points,100);
+    assert.equal((a.R0.min.count-7)+a.N.min.count,1);
+  }
+  assert.equal(JSON.stringify(observed),before);
+});
+
+test("bounded observed choice enforces the joint slot and does not confuse U with N",()=>{
+  const {f,observed,admit}=boundedLaw();
+  observed.slots.at(-1).allowed=["R1","R2c"];
+  assert.equal(composeEmpiricalD({...f,admitted:admit(),seed:12}).reason,"verified_supply_insufficient");
+  observed.slots.forEach(s=>Object.assign(s,{category:"U",subtype:null,confirmed:false,allowed:["R0","R1"],holdReason:"no evidence"}));
+  assert.equal(composeEmpiricalD({...f,admitted:admit(),seed:12}).reason,"profile_unverified");
+});
+
+test("theory reports 110 printed points and two separate 100-point choice paths",()=>{
+  const f=fixture("theory"),p=f.profiles[0];p.state="bounded";
+  Object.assign(p.slots[17],{category:"U",subtype:null,confirmed:false,allowed:["R0","N"],holdReason:"round evidence unavailable"});
+  const result=measureProfile(p,f.rules);
+  const totals=x=>Object.values(x.categories).reduce((p,c)=>p+c.min.points,0);
+  assert.equal(totals(result.bounds.displayed),100);
+  assert.equal(result.bounds.displayed.categories.N.max.points-result.bounds.displayed.categories.N.min.points,10);
+  assert.equal(totals(result.bounds.scoring["17"]),100);
+  assert.equal(totals(result.bounds.scoring["18"]),90);
+  assert.equal(result.bounds.scoring["17"].categories.N.min.points,result.bounds.scoring["17"].categories.N.max.points);
+});

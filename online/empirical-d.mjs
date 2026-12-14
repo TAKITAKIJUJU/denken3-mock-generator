@@ -1,6 +1,28 @@
 // Offline/preflight selector for measured written-paper profiles. Not imported
 // by the live Worker: independent evidence and bank admission are prerequisites.
 const kinds=["R0","R1","R2","N"];
+const tokens=["R0","R1","R2a","R2b","R2c","N"];
+const category=t=>t.startsWith("R2")?"R2":t;
+const token=s=>s.category==="R2"?s.subtype:s.category;
+const alternatives=s=>s.category==="U"?s.allowed:[token(s)];
+const bounds=(slots,labels,convert=x=>x)=>{
+  const zero=()=>({count:0,points:0});
+  const result=Object.fromEntries(labels.map(t=>[t,{min:zero(),max:zero()}]));
+  for(const s of slots){
+    const alternativesHere=new Set(alternatives(s).map(convert));
+    const pts=s.points.reduce((a,b)=>a+b,0);
+    for(const c of alternativesHere){
+      if(!Object.hasOwn(result,c))continue;
+      result[c].max.count++;result[c].max.points+=pts;
+      if(alternativesHere.size===1){result[c].min.count++;result[c].min.points+=pts;}
+    }
+  }
+  return result;
+};
+const measureBounds=slots=>({
+  categories:bounds(slots,kinds,category),subtypes:bounds(slots,tokens),
+  reused:bounds(slots,["reused"],t=>t==="N"?"N":"reused").reused,
+});
 const sha=/^[a-f0-9]{64}$/;
 const add=(counts,key,n)=>{counts[key]=(counts[key]||0)+n;};
 const secondary=s=>Array.isArray(s.secondary)&&s.secondary.every(source)&&
@@ -18,21 +40,27 @@ const day=s=>typeof s==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&
 
 export function measureProfile(p,rules) {
   const subject=rules?.profile?.subject;
-  if(!supported(subject)||p?.subject!==subject||!source(p.id)||p.state!=="verified"||
+  if(!supported(subject)||p?.subject!==subject||!source(p.id)||!["verified","bounded"].includes(p.state)||
     !sha.test(p.evidence||"")||!official(p.paper)||!official(p.answers)||
     !day(p.sittingDay)||!source(p.comparison)||p.seconds!==rules.profile.minutes*60||
     !Array.isArray(p.slots)||p.slots.length!==rules.slots.length)return null;
   if(subject==="law"&&(!day(p.observedLegalAsOf)||p.observedLegalAsOf>p.sittingDay))return null;
   const counts={},displayedPoints={},requiredPoints={},choicePoints={},joint={},topics=Object.create(null),demands={};
-  const groups=new Set();
+  const groups=new Set();let unknown=0;
   for(const [i,s] of p.slots.entries()){
     const ref=rules.slots[i];
     if(s.number!==ref.number||s.section!==ref.section||(s.group??null)!==(ref.group??null)||
       JSON.stringify(s.points)!==JSON.stringify(ref.points)||
-      !kinds.includes(s.category)||!studied(s.demand)||!source(s.topic)||!source(s.skill)||!secondary(s)||
-      !sha.test(s.evidence||"")||s.confirmed!==true||
+      !([...kinds,"U"].includes(s.category))||!studied(s.demand)||!source(s.topic)||!source(s.skill)||!secondary(s)||
+      !sha.test(s.evidence||""))return null;
+    if(s.category==="U"){
+      if(p.state!=="bounded"||s.confirmed!==false||!source(s.holdReason)||s.subtype!=null||
+        !Array.isArray(s.allowed)||!s.allowed.length||new Set(s.allowed).size!==s.allowed.length||
+        s.allowed.some(t=>!tokens.includes(t)))return null;
+      unknown++;
+    }else if(s.confirmed!==true||s.allowed!==undefined||!tokens.includes(token(s))||
       (s.category!=="N"&&(!source(s.originRef)||!day(s.originDay)||s.originDay>=p.sittingDay))||
-      (s.category==="R2"&&!["R2a","R2b","R2c"].includes(s.subtype)))return null;
+      (s.category!=="R2"&&s.subtype!=null))return null;
     const points=s.points.reduce((sum,v)=>sum+v,0);
     add(counts,s.category,1);add(displayedPoints,s.category,points);
     add(demands,s.demand,1);
@@ -45,11 +73,15 @@ export function measureProfile(p,rules) {
     }else add(requiredPoints,s.category,points);
   }
   // Existing CBT contract: at most one optional group, choose exactly one.
-  if(groups.size>1)return null;
+  if(groups.size>1||(p.state==="bounded"&&(!unknown||unknown===p.slots.length)))return null;
   const required=Object.values(requiredPoints).reduce((a,b)=>a+b,0);
   if(groups.size===0 ? required!==rules.profile.maximum :
     Object.values(choicePoints).some(c=>required+Object.values(c)[0]!==rules.profile.maximum))return null;
-  return {counts,displayedPoints,requiredPoints,choicePoints,joint,topics,demands};
+  const requiredSlots=p.slots.filter(s=>!s.group);
+  return {counts,displayedPoints,requiredPoints,choicePoints,joint,topics,demands,unknown,
+    bounds:{displayed:measureBounds(p.slots),scoring:groups.size?
+      Object.fromEntries(p.slots.filter(s=>s.group).map(s=>[s.number,measureBounds([...requiredSlots,s])])):
+      {all:measureBounds(requiredSlots)}}};
 }
 
 function rng(seed){
@@ -93,13 +125,17 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
       c.subject!==rules.profile.subject||!source(c.id)||!source(c.family)||
       (c.category!=="N"&&(!source(c.originRef)||!source(c.originSitting)||!day(c.originDay)))||
       (c.subject==="law"&&(!day(rules.profile.legal_reference_day)||c.legalAsOf!==rules.profile.legal_reference_day)))continue;
+    if(!tokens.includes(token(c))||!secondary(c)||!studied(c.demand))continue;
     const k=profileKey(c)+"|"+c.skill;
     if(!banks.has(k))banks.set(k,[]);
     banks.get(k).push(c);
   }
   let nodes=0, exhausted=false;
   for(const p of ordered){
-    const requirements=p.slots.map((s,i)=>({i,rows:shuffle((banks.get(profileKey(s)+"|"+s.skill)||[]).filter(c=>c.category==="N"||c.originDay<p.sittingDay),r)}))
+    const requirements=p.slots.map((s,i)=>({i,rows:shuffle(alternatives(s).flatMap(t=>{
+      const k=profileKey({...s,category:category(t),subtype:category(t)==="R2"?t:null})+"|"+s.skill;
+      return banks.get(k)||[];
+    }).filter(c=>c.category==="N"||c.originDay<p.sittingDay),r)}))
       .sort((a,b)=>a.rows.length-b.rows.length || a.i-b.i);
     if(requirements.some(x=>!x.rows.length))continue;
     const selected=new Array(p.slots.length);
@@ -109,7 +145,9 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
       if(i===requirements.length){
         return !selected.every(c=>c.originSitting&&c.originSitting===selected[0].originSitting)&&
           !(selected.every(c=>c.category==="R0") &&
-            originalSets.has(JSON.stringify(selected.map(c=>c.originRef).sort())));
+            (originalSets.has(JSON.stringify(selected.map(c=>c.originRef).sort()))||
+            (p.state==="bounded" && p.slots.every(s=>s.category==="U"||s.category==="R0") &&
+              p.slots.filter(s=>s.category==="R0").every(s=>ancestors.has(s.originRef)))));
       }
       const {i:slot,rows}=requirements[i];
       for(const c of rows){
@@ -129,7 +167,13 @@ export function composeEmpiricalD({profiles,rules,candidates,admitted,seed,maxNo
         origin:c.origin,originDay:c.originDay??null,originSitting:c.originSitting??null,originRef:c.originRef??null,
         section:c.section,group:c.group??null,points:[...c.points],demand:c.demand,topic:c.topic,
         secondary:[...c.secondary],skill:c.skill,
-      })),measurement:measureProfile(p,rules)};
+      })),measurement:measureProfile(p,rules),
+      realized:(()=>{const slots=p.slots.map((s,i)=>({...s,category:selected[i].category,
+        subtype:selected[i].subtype}));const required=slots.filter(s=>!s.group);
+        return {displayed:measureBounds(slots),scoring:slots.some(s=>s.group)?
+          Object.fromEntries(slots.filter(s=>s.group).map(s=>[s.number,measureBounds([...required,s])])):
+          {all:measureBounds(required)}};
+      })()};
     if(exhausted)return reject("search_budget");
   }
   return reject("verified_supply_insufficient");
