@@ -53,6 +53,7 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label}){
   insist([m,a].every(x=>x.purpose===purpose&&x.subject===subject&&x.catalog===release.catalog&&x.rules===rulesHash)&&
     a.manifest===release.manifest&&a.until===release.until&&a.scope==="owner-only"&&
     a.independent===true&&hash(a.profileEvidence)&&hash(a.assemblyEvidence)&&
+    (a.compositionCount===undefined||Number.isSafeInteger(a.compositionCount)&&a.compositionCount>=1)&&
     Array.isArray(m.profiles)&&m.profiles.length>=1&&m.profiles.length<=7&&
     m.profiles.every(p=>measureProfile(p,rules))&&
     Array.isArray(m.candidates)&&m.candidates.length<=2000&&Array.isArray(a.proofs)&&a.proofs.length<=2000);
@@ -85,7 +86,8 @@ export async function buildEmpirical({bucket,release,subject,rules,seed,label}){
   return {kind:"empirical",seed,rows,generated:0,choices:rules.slots.flatMap((s,i)=>s.group?[i]:[]),
     maximum:rules.profile.maximum,seconds:rules.profile.minutes*60,
     label:label+" D 筆記試験再現型",
-    note:"筆記試験の観測に基づく再現型。条件を満たす承認済み設問を組み合わせます。非公開CBTと同じ難度・構成を保証するものではありません。",
+    note:"筆記試験の観測に基づく再現型。条件を満たす承認済み設問を組み合わせます。非公開CBTと同じ難度・構成を保証するものではありません。"+
+      (a.compositionCount===1?" 現在は1構成のみで、再生成しても同じ構成です。":""),
     empirical:{manifest:release.manifest,admission:release.admission,profile:selected.profileId,
       first:selected.sampledProfileId,alternative:selected.alternative,unknown:measurement.unknown,
       items:selected.rows.map(x=>x.digest),limits:measurement.bounds,realized}};
