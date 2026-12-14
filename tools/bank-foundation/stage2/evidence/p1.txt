@@ -1,0 +1,9 @@
+test_capability_anti_inflation_guards (stage2.quality.test_capabilities_and_harness.CapabilityAndHarnessTests.test_capability_anti_inflation_guards) ... ok
+test_capability_revisions_shared_sqlite_and_missing_evidence_hold (stage2.quality.test_capabilities_and_harness.CapabilityAndHarnessTests.test_capability_revisions_shared_sqlite_and_missing_evidence_hold) ... ok
+test_harness_isolated_subprocess_detector_registration_and_timeout (stage2.quality.test_capabilities_and_harness.CapabilityAndHarnessTests.test_harness_isolated_subprocess_detector_registration_and_timeout) ... ok
+test_harness_preserves_baseline_counts_and_supports_bounded_resume (stage2.quality.test_capabilities_and_harness.CapabilityAndHarnessTests.test_harness_preserves_baseline_counts_and_supports_bounded_resume) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.115s
+
+OK
