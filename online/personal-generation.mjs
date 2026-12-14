@@ -66,8 +66,9 @@ async function studyInputs(db,owner,subject,mode){
   return {seen,topic:target.topic,basis:target};
 }
 
-export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load){
+export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{guest=false}={}){
   const {subject,mode,request}=doc;
+  if(guest)valid(mode==="F" && catalog.personal?.purpose==="denken3-guest-reference-v1");
   valid(auth?.mode==="owner-personal" && auth.ok && subjects.includes(subject) && ["C","D","F"].includes(mode) &&
     typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===3);
   const signature=await fingerprint({mode,subject});
@@ -90,7 +91,9 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load){
   const quota=await db.prepare("SELECT count(*) n FROM plans WHERE owner=? AND course_index=-900 AND created>?")
     .bind(owner,now-3600).first();
   if(quota.n>=12)return fail("quota","生成回数の上限です。時間をおいてください。");
-  const course=findCourse(catalog,subject,mode==="C"?"C":"D");
+  const course=guest ? catalog.courses.find(c=>c.mode==="A" && c.rules.profile.subject===subject &&
+    (subject!=="law" || c.rules.profile.legal_reference_day==="2026-04-01")) :
+    findCourse(catalog,subject,mode==="C"?"C":"D");
   if(!course)return fail("supply_insufficient","この科目の作問基準を確認できません。");
   const context=await studyInputs(db,owner,subject,mode);
   if(context.failure)return context.failure;
@@ -137,6 +140,12 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load){
   const existingIds=new Set(sourceRows.map(x=>x.meta.id));
   const createdIds=entries.map(e=>e.id).filter(id=>!existingIds.has(id));
   valid(createdIds.length===built.generated && createdIds.length>0);
+  if(guest){
+    const budget=await db.prepare(`INSERT INTO guest_recipe_budget(day,used) VALUES(?,1)
+      ON CONFLICT(day) DO UPDATE SET used=used+1 WHERE used<40 RETURNING used`)
+      .bind(Math.floor((second()+9*3600)/86400)).first();
+    if(!budget)return fail("quota","本日のゲスト新規作問は上限です。過去問の弱点補強は使えます。");
+  }
   const id=crypto.randomUUID();
   const {digest}=await putBody(bucket,id,built.rows.map(x=>x.row));
   const plan={authorization:auth.mode,catalog:pin,edition:{mode,rules:course.rules},entries,

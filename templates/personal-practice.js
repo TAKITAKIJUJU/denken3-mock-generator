@@ -355,6 +355,10 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       loaded = await api("courses");
       study = Boolean(studyNav && loaded.study);
       personalMode = loaded.personal === true;
+      // Cross-site launches can omit a Strict cookie on the document request.
+      // The same-origin catalog determines the mode shown to the user.
+      if(loaded.guest===true) document.documentElement.dataset.cbtChannel="guest";
+      else delete document.documentElement.dataset.cbtChannel;
       showScreen(false);
       courseList = loaded.courses;
       history = loaded.history;
@@ -448,7 +452,7 @@ function historyPanel(history, before) {
       }
     });
   }
-  if (!offline && before !== undefined) historyRecovery();
+  if (!offline && before !== undefined && document.documentElement.dataset.cbtChannel!=="guest") historyRecovery();
 }
 
 function historyRecovery() {
@@ -978,6 +982,11 @@ function wrapMedia(content, parent, name) {
 
 function safeMarkup(text, parent, name = "") {
   if (!text) return;
+  if (/^https:\/\/www\.shiken\.or\.jp\/chief\/upload\/\d{8}_ch_third_q0[124]\.pdf#page=[1-9]\d?$/.test(text)) {
+    const link=element("a","公式問題PDFの "+text.split("#page=")[1]+" ページを開く（別タブ）",parent);
+    link.className="study-link"; link.href=text;link.target="_blank";link.rel="noopener noreferrer";
+    return;
+  }
   const wrapper = element("figure");
   // Official question crops are opaque raster images, never HTML markup.
   if (text.startsWith("data:")) {

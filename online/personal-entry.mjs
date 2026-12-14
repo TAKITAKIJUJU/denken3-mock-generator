@@ -43,6 +43,11 @@ export async function authorizePersonal(catalog) {
   return {mode:"owner-personal",ok:true,ownerMembers,enforceDisplay:true};
 }
 
+export async function hasPrivateSession(req,env){
+  const matches=(req.headers.get("Cookie")||"").split(";").map(c=>c.trim()).filter(c=>c.startsWith(cookieName+"="));
+  return matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
+}
+
 export function personalHandler(page,csp){
   const app=handler(page,csp,{study,personal:authorizePersonal,life,instant});
   return {async fetch(req,env){
@@ -58,8 +63,7 @@ export function personalHandler(page,csp){
       if(u.hostname==="denken3-final-isolated.toughstar.workers.dev" &&
         (!/^\d{13}$/.test(env.PERSONAL_UNTIL||"")||Number(env.PERSONAL_UNTIL)<=Date.now()||
           Number(env.PERSONAL_UNTIL)>Date.now()+3600000))return denied();
-      const matches=(req.headers.get("Cookie")||"").split(";").map(c=>c.trim()).filter(c=>c.startsWith(cookieName+"="));
-      const signedIn=matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
+      const signedIn=await hasPrivateSession(req,env);
       if(u.pathname==="/robots.txt")return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain"}});
       if(u.pathname==="/private-login"&&req.method==="POST"){
         if(req.headers.get("origin")!==u.origin||req.headers.get("sec-fetch-site")==="cross-site"||

@@ -54,7 +54,13 @@ function renderStudy(data) {
       document.title = title;
     } else anchor.removeAttribute("aria-current");
   }
-  document.querySelector(".site-head .notice").textContent = data.personal ? "本人専用 · 学習履歴はこのサイトに保存されます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  const guest=document.documentElement.dataset.cbtChannel==="guest";
+  document.querySelector(".site-head .notice").textContent = guest ? "キー不要 · 履歴はこのブラウザー専用です。公式問題は別タブで開きます。" :
+    data.personal ? "本人専用 · 学習履歴はこのサイトに保存されます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  if(guest && !document.querySelector("#private-mode")){
+    const link=studyLink(document.querySelector(".site-head"),"本人専用版（C・Dと旧履歴）","/private-login");
+    link.id="private-mode";
+  }
   if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
   if (path === "/analysis") return studyAnalysis(data);
   if (path === "/" || path === "/history") resumeRows(data.history);
@@ -81,7 +87,7 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
+      studyNote(guide, guest ? "Aは公式公表筆記、Bはその再編成です。問題本文は公式PDFで、採点・振り返りはここで行えます。C・Dは本人専用版に残しています。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
       if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
       const absent = [...studyModes].filter(([key]) => !["E","F"].includes(key) &&
