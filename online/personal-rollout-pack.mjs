@@ -6,15 +6,18 @@ import {join} from "node:path";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 const [base,setsPath,bankPath,destination,...more]=process.argv.slice(2);
-const {CATALOG:catalog,SETS_PIN:setsPin,BANK_PIN:bankPin}=process.env;
+const {CATALOG:catalog,SETS_PIN:setsPin,BANK_PIN:bankPin,
+  STUDY_EVIDENCE_FILE:evidencePath,STUDY_EVIDENCE_PIN:evidencePin}=process.env;
 const sum=b=>createHash("sha256").update(b).digest("hex");
 const read=async f=>JSON.parse(await readFile(f,"utf8"));
 try{
   assert(destination&&!more.length&&/^[a-f0-9]{64}$/.test(catalog));
   const bytes=await readFile(base);
   assert(sum(bytes)===catalog);
+  assert(Boolean(evidencePath)===Boolean(evidencePin),"evidence path and independent pin must be supplied together");
   const result=await prepareOverlay({legacy:JSON.parse(bytes),catalog,setsPin,bankPin,
-    sets:await read(setsPath),bank:await read(bankPath)});
+    sets:await read(setsPath),bank:await read(bankPath),
+    ...(evidencePath?{evidence:await read(evidencePath),evidencePin}:{})});
   await mkdir(destination,{mode:0o700});
   const dir=join(destination,"objects");
   await mkdir(dir,{mode:0o700});

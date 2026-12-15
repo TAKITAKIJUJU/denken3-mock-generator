@@ -14,8 +14,9 @@ const study="personal_study_approved";
 // decisions governed by withdrawal rather than a timer, use the top of the
 // ISO calendar, not a timer that forces an unchanged paper through review.
 const until=253402300799;
-async function decision(a,body,subject,sitting){
-  assert(a?.policy===study&&a.version===1&&a.scope==="owner-isolated"&&a.state==="active"&&
+const date=x=>typeof x==="string"&&/^\d{4}-\d\d-\d\d$/.test(x)&&!isNaN(Date.parse(x))&&new Date(x).toISOString().startsWith(x);
+async function decision(a,body,subject,sitting,external=false){
+  assert(a?.policy===study&&(a.version===1||a.version===2&&(external||body.schema==="c-sitting-v2"))&&a.scope==="owner-isolated"&&a.state==="active"&&
     a.rights==="official-written-educational"&&text(a.attribution)&&a.attribution.includes("電気技術者試験センター")&&
     a.attribution.includes("改変")&&a.difficulty==="uncalibrated"&&
     a.subject===subject&&a.sitting===sitting&&["theory","power","law"].includes(subject)&&
@@ -23,6 +24,18 @@ async function decision(a,body,subject,sitting){
     /^\d{4}-\d\d-\d\d$/.test(a.reviewed)&&new Date(a.reviewed).toISOString().startsWith(a.reviewed)&&
     hash(a.evidenceSha)&&a.evidenceSha!==a.packageSha&&a.packageSha===await fingerprint(body),
     "study: untrusted decision, unsupported scope or changed version");
+  if(a.version===2){
+    if(external)return fingerprint(a);
+    assert([a.source?.ledgerSha,a.source?.packetSha,a.source?.frameSha,a.paperSha,a.answersSha].every(hash)&&
+      a.source.frameSha===await fingerprint(subject==="law"?{...body.rules,profile:{...body.rules.profile,legal_reference_day:body.sourceDay}}:body.rules),"study: C source pins");
+    if(subject==="law"){
+      const l=a.law,p=body.rules?.profile;
+      assert(date(l?.sourceDay)&&l.sourceDay===body.sourceDay&&l.sourceDay<=p.session&&
+        date(l.targetDay)&&l.targetDay===p.legal_reference_day&&l.targetDay<=a.reviewed&&
+        [l.assessmentSha,l.policySha,l.guideSha].every(hash),"study: law cutoff");
+    }else assert(!Object.hasOwn(a,"law"),"study: unexpected law policy");
+    return fingerprint(a);
+  }
   if(subject==="law"){
     // Only the pinned fixed-set path, never a practice grant or old paper.
     const law=a.law,p=body.rules?.profile;
@@ -48,32 +61,70 @@ function drillRules(subject){
     slots:Array.from({length:14},(_,i)=>({number:String(i+1),points:[5],section:"A",group:null}))};
 }
 
+// A trusted independent validation run supplies a separate input and pin.
+// The candidate cannot opt into a verifier, grant itself uses, or replace
+// a licensed source by adding fields to its own payload.
+async function verifiedPractice(d,a,evidence){
+  const list=evidence.filter(e=>e.packageSha===a.packageSha);
+  assert(list.length===1,"study: verifier record missing or ambiguous");
+  const e=list[0],p=d.row.parts?.[0];
+  assert(e.schema==="study-verification-v1"&&e.subject===d.subject&&
+    e.rights===a.rights&&e.attribution===a.attribution&&
+    hash(e.verifierSha)&&hash(e.producerSha)&&e.verifierSha!==e.producerSha&&
+    (e.reviewer==="independent-verifier")&&e.display===true&&e.explanation===true&&
+    e.approvalScope==="owner-isolated"&&
+    Array.isArray(e.uses)&&e.uses.length===a.uses.length&&a.uses.every(m=>e.uses.includes(m))&&
+    e.options?.length===5&&e.options.every((o,i)=>o.id===p?.choices?.[i]?.id&&
+      o.matchesKey===(i===p.correct-1)&&text(o.reason))&&
+    await fingerprint(e)===a.evidenceSha,"study: independent evidence mismatch");
+  if(d.subject==="law"){
+    const l=e.law;
+    assert(date(d.day)&&date(l?.sourceDay)&&l.targetDay===d.day&&d.day<=a.reviewed&&
+      Array.isArray(l.primary)&&l.primary.length>0&&
+      l.primary.every(x=>hash(x.sha)&&text(x.article)&&date(x.effective)&&x.effective<=d.day)&&
+      [l.applicability,l.transitions,l.exceptions].every(text)&&
+      text(p.teaching?.basis)&&p.teaching.referenceDay===d.day&&
+      await fingerprint(p.teaching.basis)===l.basisSha,"study: unverified law basis");
+  }else assert(e.law===undefined,"study: unexpected law basis");
+}
+
+// Scope this slice to the confirmed 6-point, stand-alone law A contract.
+// B/dependent items and mixed law cutoffs cannot share a release.
+function practiceRules(d){
+  if(d.subject!=="law")return drillRules(d.subject);
+  return {profile:{subject:"law",minutes:65,maximum:100,legal_reference_day:d.day,session:d.day},
+    slots:Array.from({length:10},(_,i)=>({number:String(i+1),points:[6],section:"A",group:null}))};
+}
+
 async function practicePacket(d,a,rules){
   const {id,subject,sitting,day,skill,topic,source_paper,occurrence,revision}=d;
   const row={...d.row,number:String(d.row.number)};
-  assert(hash(source_paper)&&hash(occurrence)&&text(skill)&&text(id)&&day===null&&
+  assert(hash(source_paper)&&hash(occurrence)&&text(skill)&&text(id)&&day===rules.profile.legal_reference_day&&
     Number.isSafeInteger(revision)&&revision>0&&isCanonicalTopic(subject,topic)&&
-    ["numeric","condition","inverse","structure"].includes(d.change)&&
+    ["numeric","condition","inverse","structure",...(subject==="law"?["law","knowledge"]:[])].includes(d.change)&&
     a.practiceApproved===true&&Array.isArray(a.uses)&&a.uses.length&&a.uses.every(m=>m==="E"||m==="F")&&
     new Set(a.uses).size===a.uses.length&&rules.slots.some(s=>s.number===row.number)&&
     row.parts.length===1&&asset(row.figure)&&asset(row.solution_figure),"study: unsupported drill");
   const p=row.parts[0];
-  assert(p.points===5&&text(p.prompt)&&p.choices.length===5&&
+  assert(p.points===rules.slots.find(s=>s.number===row.number)?.points[0]&&text(p.prompt)&&p.choices.length===5&&
     new Set(p.choices.map(c=>c.id)).size===5&&p.choices.every(c=>text(c.id)&&asset(c.math))&&
     Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5&&p.lines.length&&p.lines.every(text)&&
     p.rationales.length===5&&p.rationales.every(text)&&asset(p.formula)&&
     (!p.teaching||p.teaching.mathml.every(asset)),"study: drill content");
   requireDisplay(row,"modified",{enforceDisplay:true});
-  const meta={id,revision,topic,secondary:[skill],family:"C-"+occurrence,day,legal:false,
+  const meta={id,revision,topic,secondary:[skill],family:"C-"+occurrence,day,legal:subject==="law",
     origin:{item:occurrence,sourceVersion:source_paper,recipeVersion:a.packageSha,
       kind:"modified",sitting,status:"official-written",position:"A"+row.number}};
   return {row,meta};
 }
 
-export async function registerStudy({sets,bank,setsPin,bankPin}){
+export async function registerStudy({sets,bank,setsPin,bankPin,evidence=[],evidencePin}){
   assert(Array.isArray(sets)&&hash(setsPin)&&setsPin===await fingerprint(sets)&&
     Array.isArray(bank)&&hash(bankPin)&&bankPin===await fingerprint(bank),"study: trust pin mismatch");
-  const objects=new Map(),holds=[],editions=[],accepted=[],releases={},ids=new Set(),digests=new Set();
+  assert(Array.isArray(evidence)&&(evidencePin===undefined?evidence.length===0:
+    hash(evidencePin)&&evidencePin===await fingerprint(evidence)&&![setsPin,bankPin].includes(evidencePin)),
+    "study: verifier trust pin mismatch");
+  const objects=new Map(),holds=[],editions=[],accepted=[],releases={},ids=new Set(),digests=new Set(),drills=new Set(),revisions=new Map();
   async function store(x,limit=524288){
     const bytes=canonicalBytes(x),key=await fingerprint(x);
     assert(bytes.length<=limit,"study: object limit");objects.set(key,bytes);return key;
@@ -81,18 +132,25 @@ export async function registerStudy({sets,bank,setsPin,bankPin}){
   for(const [i,value] of bank.entries()){
     try{
       const {draft:d,approval:a}=value;
-      const admission=await decision(a,d,d.subject,d.sitting);
-      const {subject}=d,rules=drillRules(subject);
+      const external=a?.version===2;
+      const admission=await decision(a,d,d.subject,d.sitting,external);
+      if(external)await verifiedPractice(d,a,evidence);
+      const {subject}=d,rules=practiceRules(d);
+      assert(subject!=="law"||external&&(!releases.law||
+        releases.law.rules.profile.legal_reference_day===d.day),"study: unsupported law release");
       const packet=await practicePacket(d,a,rules);
       const {meta,row}=packet;
       const digest=await fingerprint(packet);
-      assert(!ids.has(d.id)&&!digests.has(digest),"study: duplicate");
+      const printed=await fingerprint([subject,meta.day,row.stem,row.figure,row.parts.map(p=>[
+        p.prompt,p.columns??null,p.choices.map(({id,...c})=>new TextDecoder().decode(canonicalBytes(c))).sort()
+      ])]);
+      assert(!ids.has(d.id)&&!digests.has(digest)&&(!external||!drills.has(printed)),"study: duplicate");
       const grants=a.uses.map(mode=>({mode,subject,digest,id:meta.id,topic:meta.topic,number:row.number,
-        legalAsOf:null,revision:meta.revision,scope:"owner-only",usageEvidence:admission,attribution:a.attribution,
+        legalAsOf:meta.day,revision:meta.revision,scope:"owner-only",usageEvidence:admission,attribution:a.attribution,
         family:meta.family,originRef:meta.origin.item,until,independent:true,approved:true,standalone:true,
         setApproved:mode==="F"&&a.practiceApproved===true}));
       const version=await versions(row,rules);
-      await store(packet);ids.add(d.id);digests.add(digest);
+      await store(packet);ids.add(d.id);digests.add(digest);drills.add(printed);
       const rel=releases[subject]??={rules,until,practice:[],admission:bankPin,tieWeights:{}};
       accepted.push({value,rel,digest});
       for(const g of grants)rel.practice.push({...g,versions:version});
@@ -119,13 +177,21 @@ export async function registerStudy({sets,bank,setsPin,bankPin}){
       const {set_id,revision,label,frameSha,sourceDay,sourceSha,units}=packet;
       const e={sitting,subject,label,revision,set_id,units,frameSha,sourceDay,sourceSha,
         key:packet.packageSha,approval,until,object:await fingerprint(packet)};
-      assert(validCIndex({schema:"c-index-v2",base:pin,editions:[...editions,e]},pin),"study: conflicting set");
-      await store(packet);editions.push(e);
+      const lineage=JSON.stringify([subject,sitting,set_id]);
+      const prior=editions.findIndex(x=>x.sitting===sitting&&x.set_id===set_id);
+      assert(prior<0||e.revision>editions[prior].revision&&e.sourceSha===editions[prior].sourceSha,
+        "study: stale revision or changed original");
+      const next=editions.filter((_,j)=>j!==prior).concat(e);
+      assert(validCIndex({schema:"c-index-v2",base:pin,editions:next},pin),"study: conflicting set");
+      await store(packet);
+      if(prior>=0)editions[prior]=e;else editions.push(e);
+      revisions.set(lineage,(revisions.get(lineage)??0)+1);
     }catch(e){holds.push({kind:"set",i,reason:safeReason(e)});}
   }
   const index={schema:editions.length?"c-index-v2":"c-index-v1",base:pin,editions};
   const cPin=await store(index);
-  return {study:true,pin,objects,cPin,index,holds,counts:{sets:editions.length,bank:ids.size,
+  const registered=[...revisions.values()].reduce((a,b)=>a+b,0);
+  return {study:true,pin,objects,cPin,index,holds,registered,counts:{sets:editions.length,bank:ids.size,
     ...Object.fromEntries(["E","F"].map(m=>[m,Object.values(releases).flatMap(r=>r.practice).filter(g=>g.mode===m).length]))}};
 }
 
@@ -136,26 +202,39 @@ function safeReason(e){
 // Compile a private overlay, never a replacement catalog. CATALOG and its
 // signed/retained contents remain byte-for-byte immutable, including existing
 // empirical release pins. An overlay alone confers NO production approval.
-export async function prepareOverlay({legacy,catalog,sets,setsPin,bank,bankPin}){
+export async function prepareOverlay({legacy,catalog,sets,setsPin,bank,bankPin,evidence,evidencePin}){
   const {authorizePersonal}=await import("./personal-entry.mjs");
   assert(hash(catalog)&&await fingerprint(legacy)===catalog&&(await authorizePersonal(legacy)).ok&&
     legacy.personal.study===undefined&&legacy.courses.length>0&&Object.keys(legacy.members).length>0,
     "study: non-empty owner base required");
-  const reg=await registerStudy({sets,setsPin,bank,bankPin});
-  assert(reg.holds.length===0&&reg.counts.bank===bank.length&&reg.counts.sets===sets.length&&
-    reg.counts.E===bank.length&&reg.counts.F===bank.length&&sets.length&&bank.length,
+  const reg=await registerStudy({sets,setsPin,bank,bankPin,evidence,evidencePin});
+  assert(reg.holds.length===0&&reg.counts.bank===bank.length&&reg.registered===sets.length&&
+    reg.counts.E===bank.filter(b=>b.approval.uses.includes("E")).length&&
+    reg.counts.F===bank.filter(b=>b.approval.uses.includes("F")).length&&sets.length&&bank.length,
     "study: incomplete private migration");
   const identities=new Set(Object.values(legacy.members).map(m=>m.binding.meta.id));
   const courses=legacy.courses.filter(c=>c.mode==="C");
-  // Legacy numerical recipes are addressed by sitting, never by C-v2 key.
-  // Do not assume compatibility if a pre-existing course occupies this slot.
+  // A legacy option is selected as "legacy:<sitting>"; a v2 option is
+  // selected by packet hash. Do not accept ambiguous legacy metadata.
+  const sameSitting=c=>{
+    const {sitting,year,term,profile}=c.rules;
+    return sitting===profile.subject+":"+year+":"+term;
+  };
   assert(new Set(courses.map(c=>c.rules.sitting)).size===courses.length&&
     !reg.index.editions.some(e=>courses.some(c=>
-      c.rules.sitting===e.sitting||c.label===e.label||c.set_id===e.set_id)),
+      (c.rules.sitting===e.sitting&&(!e.set_id||!sameSitting(c)))||
+      c.label===e.label||(c.set_id&&c.set_id===e.set_id))),
     "study: legacy C collision");
-  for(const item of [...bank.map(b=>b.draft),...sets.flatMap(s=>s.pkg.items)]){
+  for(const {draft:item} of bank){
     assert(text(item.id)&&!identities.has(item.id),"study: identity collision");
     identities.add(item.id);
+  }
+  const cIdentities=new Map();
+  for(const {pkg} of sets)for(const item of pkg.items){
+    const lineage=JSON.stringify([pkg.rules.sitting,pkg.set_id,item.occurrence]);
+    assert(text(item.id)&&!identities.has(item.id)&&
+      (!cIdentities.has(item.id)||cIdentities.get(item.id)===lineage),"study: identity collision");
+    cIdentities.set(item.id,lineage);
   }
   const link={schema:"personal-overlay-v1",catalog,practice:reg.pin,editions:reg.cPin};
   const pin=await fingerprint(link);

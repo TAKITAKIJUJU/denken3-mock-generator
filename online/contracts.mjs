@@ -247,8 +247,7 @@ export function provenance(meta,rules,slot,mode,auth) {
     if (day > rules.profile.session || Object.hasOwn(meta,"lawReview")) {
       const r=meta.lawReview;
       assert(legal && subject==="law" && mode==="C" && auth?.ok && auth.mode==="owner-personal" &&
-        rules.sitting==="law:2023:second" && rules.profile.session==="2024-03-24" &&
-        r?.sourceDay==="2023-04-01" && day==="2026-04-01" && cHash(r.assessment) &&
+        date(r?.sourceDay) && r.sourceDay<=rules.profile.session && cHash(r.assessment) &&
         cHash(r.approval) && cHash(origin?.recipeVersion) && auth.cEditions?.some(e=>
           e.key===origin.recipeVersion && e.approval===r.approval && e.subject===subject &&
           e.sourceDay===r.sourceDay && e.sitting===rules.sitting),"legal study scope");

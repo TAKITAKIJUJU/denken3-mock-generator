@@ -5,12 +5,14 @@ supplies an out-of-band digest of a NEW use review, not a claim in the candidate
 An old HOLD is neither overwritten nor interpreted as a release authorization.
 """
 import argparse
+import re
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .c_producer import _json, _raw, _save, _sha, _text, assemble
+from .c_source import _frame as official_frame, _paper_evidence
 from .display_choices import position_review
 from .models import canonical, digest
 
@@ -224,11 +226,177 @@ def select(sources, decisions, revoked=()):
     return records, status
 
 
-def verifier_sha():
-    """A verifier change, even without a data change, needs explicit reassessment."""
-    return digest({name: _raw(Path(__file__).with_name(name).read_bytes())
-                   for name in ("c_personal_sets.py", "c_producer.py", "display_choices.py",
-                                "session_ledger.py", "models.py")})
+def _iso(value):
+    return isinstance(value, str) and date.fromisoformat(value).isoformat() == value
+
+
+def _content(pkg):
+    """Ignore labels, identifiers, solutions and option order for duplicate screening."""
+    def choice(c):
+        return {k: c[k] for k in ("text", "math", "cells") if k in c}
+    return digest([
+        [item["row"].get("stem"), item["row"].get("figure"),
+         [[p["prompt"], p.get("formula"), sorted(digest(choice(c)) for c in p["choices"])]
+          for p in item["row"]["parts"]]] for item in pkg["items"]
+    ])
+
+
+def _check_generic_law(source, pkg, d, frame, revoked):
+    day, target = pkg["sourceDay"], pkg["rules"]["profile"]["legal_reference_day"]
+    require(_iso(day) and _iso(target) and day == frame["source_cutoff"]
+            and target in frame["targets"] and d["reviewed"] >= target, "LAW_CUTOFF")
+    policy = frame["targets"][target]
+    pin = d["assessmentSha"]
+    evidence = source / "law-evidence"
+    require(not evidence.is_symlink(), "EVIDENCE_REQUIRED")
+    require(pin not in revoked, "REVOKED")
+    assessment = _json(_read(evidence / pin, pin))
+    require(assessment["schema"] == "owner-c-law-reviewed-v2"
+            and assessment["packageSha"] == digest(pkg) and assessment["sourceDay"] == day
+            and assessment["targetDay"] == target and assessment["reviewed"] == d["reviewed"]
+            and _text(assessment["author"]) and _text(assessment["reviewer"])
+            and assessment["author"] != assessment["reviewer"]
+            and assessment["policySha"] == policy["policySha"] and assessment["guideSha"] == policy["guideSha"]
+            and assessment["use"] == "owner-isolated-C", "LAW_CUTOFF")
+    findings = assessment["findings"]
+    require(set(findings) == {str(i["row"]["number"]) for i in pkg["items"]}, "LAW_COVERAGE")
+    refs = {policy["policySha"], policy["guideSha"]}
+    for item in pkg["items"]:
+        record = findings[str(item["row"]["number"])]
+        parts = item["row"]["parts"]
+        require(record["itemSha"] == digest(item) and item["day"] == target
+                and all(_text(record.get(k)) for k in ("basis", "transition", "applicability", "exceptions"))
+                and isinstance(record["refs"], list) and record["refs"]
+                and all(_sha(h) for h in record["refs"])
+                and len(record["options"]) == len(record["verdicts"]) == len(parts), "LAW_FINDING")
+        refs.update(record["refs"])
+        for part, reasons, verdict in zip(parts, record["options"], record["verdicts"], strict=True):
+            require(part["teaching"]["referenceDay"] == target and _text(part["teaching"]["basis"])
+                    and isinstance(reasons, list) and len(reasons) == 5 and all(map(_text, reasons))
+                    and canonical(verdict) == canonical([j == part["correct"] for j in range(1, 6)]),
+                    "LAW_OPTIONS")
+    for h in refs:
+        require(h not in revoked, "REVOKED")
+        _read(evidence / h, h)
+    return dict(sourceDay=day, targetDay=target, assessmentSha=pin,
+                policySha=policy["policySha"], guideSha=policy["guideSha"])
+
+
+def admit_generic(source, d, frame, revoked=()):
+    """C v2: frame from an independent, operator-pinned source index, not from d."""
+    name, subject = d["sitting"], d["subject"]
+    require(subject in SUBJECTS and re.fullmatch(subject + r":[12][0-9]{3}:(annual|first|second)", name)
+            and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", d["set_id"])
+            and type(d["revision"]) is int and 0 < d["revision"] < 2**53, "SET_BINDING")
+    require(d["schema"] == "personal-c-use-v2" and d["scope"] == USE and d["uses"] == ["C"]
+            and d["state"] == "active" and d["difficulty"] == "uncalibrated"
+            and d["terms"] == TERMS and d["rights"] == RIGHTS and d["assets"] == "own-text-and-diagrams"
+            and d["errata"] == "checked" and _iso(d["reviewed"]) and _text(d["notes"]),
+            "SCOPE_OR_WITHDRAWAL")
+    ledger_pin, packet_pin = frame["ledgerSha"], frame["packetSha"]
+    require(all(_sha(p) for p in (ledger_pin, packet_pin, d["packageSha"])), "SOURCE_PIN")
+    require(not ({ledger_pin, packet_pin, d["packageSha"], digest(d)} & set(revoked)), "REVOKED")
+    bundle = source / "bundle"
+    require(not any(p.is_symlink() for p in (source, bundle, bundle / "pending", bundle / "evidence")), "EVIDENCE_REQUIRED")
+    evidence = bundle / "evidence"
+    packet = _json(_read(evidence / packet_pin, packet_pin))
+    ledger = _json(_read(evidence / ledger_pin, ledger_pin))
+    sitting, _ = official_frame(packet)
+    original = sitting.rules()
+    paper, answers = packet["paper_sha256"], packet["answer_sha256"]
+    require(name == original["sitting"] == ledger["sitting"] and subject == sitting.profile.subject
+            and ledger["packet_hash"] == packet_pin and ledger["rules_hash"] == digest(original)
+            and ledger["rules"] == original and ledger["paper_sha256"] == paper
+            and ledger["answer_sha256"] == answers and frame["source_cutoff"] == packet["source_cutoff"]
+            and d["paperSha"] == paper and d["answersSha"] == answers, "SOURCE_BINDING")
+    require(not ({paper, answers} & set(revoked)), "REVOKED")
+    # Predictable local CAS paths only; never follow URL/filename supplied in the candidate.
+    originals = source / "originals"
+    require(not originals.is_symlink(), "EVIDENCE_REQUIRED")
+    _read(originals / paper, paper)
+    _read(originals / answers, answers)
+    _paper_evidence(packet, originals / paper, originals / answers)
+    ident = digest([name, d["set_id"], d["revision"]])
+    pkg = _json(_read(bundle / "pending" / ident, d["packageSha"]))
+    require(pkg["schema"] == "c-sitting-v2" and digest(pkg) == d["packageSha"]
+            and pkg["set_id"] == d["set_id"] and pkg["revision"] == d["revision"]
+            and pkg["sourceDay"] == frame["source_cutoff"], "SET_BINDING")
+    expected = deepcopy(original)
+    if subject == "law":
+        expected["profile"]["legal_reference_day"] = pkg["rules"]["profile"]["legal_reference_day"]
+    require(pkg["rules"] == expected and pkg["frameSha"] == digest(expected)
+            and len(pkg["items"]) == len(expected["slots"]), "INCOMPLETE_FRAME")
+    for i, slot in zip(pkg["items"], expected["slots"], strict=True):
+        require(str(i["row"]["number"]) == slot["number"] and [p["points"] for p in i["row"]["parts"]] == slot["points"]
+                and i["source_paper"] == paper and i["subject"] == subject and i["sitting"] == name, "SOURCE_BINDING")
+        proof = _json(_read(evidence / i["evidence"], i["evidence"]))
+        require(proof["pins"][name] == ledger_pin and proof["pins"][name + ".packet"] == packet_pin, "SOURCE_PIN")
+    require(_replay(bundle, pkg, revoked) == answers, "TRANSCRIPT_BINDING")
+    diagnostics = position_review([p["correct"] for i in pkg["items"] for p in i["row"]["parts"]])["warnings"]
+    require(diagnostics == d["reviewedWarnings"] and set(diagnostics) <= {"W_ANSWER_POSITION_RUN"},
+            "UNRESOLVED_WARNING")
+    term = {"annual": "", "first": "上期", "second": "下期"}[sitting.term]
+    a = dict(policy=POLICY, version=2, state="active", scope=USE, uses=["C"], subject=subject,
+             sitting=name, packageSha=digest(pkg), evidenceSha=digest(d), reviewed=d["reviewed"],
+             rights=RIGHTS, difficulty="uncalibrated", set_id=pkg["set_id"], revision=pkg["revision"],
+             answersSha=answers, paperSha=paper, diagnostics=diagnostics,
+             source=dict(ledgerSha=ledger_pin, packetSha=packet_pin, frameSha=digest(original)),
+             attribution=f"出典：電気技術者試験センター {sitting.year}年度{term} 第三種電気主任技術者試験（筆記）{SUBJECTS[subject][0]}を改変")
+    if subject == "law":
+        a["law"] = _check_generic_law(source, pkg, d, frame, revoked)
+    require(digest(a) not in revoked, "REVOKED")
+    return dict(pkg=pkg, approval=a)
+
+
+def select_generic(sources, index, frames):
+    records, status = [], {}
+    revoked = index["revoked"]
+    prior = frames["editions"]
+    require(isinstance(prior, list) and all(_sha(e["contentSha"]) and _sha(e["paperSha"])
+            and type(e["revision"]) is int and e["revision"] > 0
+            and type(e["withdrawn"]) is bool for e in prior), "PRIOR_INDEX")
+    seen = {(e["sitting"], e["set_id"]): e for e in sorted(prior, key=lambda e: e["revision"])}
+    active = {(e["sitting"], e["set_id"], e["revision"]): e for e in prior}
+    for n, (source, d) in enumerate(zip(sources, index["decisions"], strict=True)):
+        key = str(n)
+        try:
+            record = admit_generic(source, d, frames["frames"][d["sitting"]], revoked)
+            pkg, a = record["pkg"], record["approval"]
+            identity = (a["sitting"], a["set_id"])
+            prev = seen.get(identity)
+            require(not any(e["withdrawn"] for k, e in active.items() if k[:2] == identity), "REVOKED")
+            require(not prev or (a["revision"] > prev["revision"] and prev["paperSha"] == a["paperSha"]), "STALE_OR_SOURCE_CHANGED")
+            ch = _content(pkg)
+            require(not any(k[0] == identity[0] and k[1] != identity[1] and e["contentSha"] == ch
+                            for k, e in active.items()), "DUPLICATE_CONTENT")
+            entry = dict(sitting=identity[0], set_id=identity[1], revision=a["revision"],
+                         paperSha=a["paperSha"], contentSha=ch, withdrawn=False)
+            active[(*identity, a["revision"])] = seen[identity] = entry
+            records.append(record)
+        except Hold as exc:
+            status[key] = {"state": "HOLD", "reason": str(exc)}
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, IndexError, OverflowError):
+            status[key] = {"state": "HOLD", "reason": "INCOMPLETE_OR_INVALID_EVIDENCE"}
+        else:
+            status[key] = dict(state=POLICY, sitting=a["sitting"], set_id=a["set_id"],
+                               revision=a["revision"], majors=len(pkg["items"]), evidenceSha=a["evidenceSha"])
+    return records, status
+
+
+
+def verifier_sha(legacy=False):
+    """Legacy v1 pins continue to identify the unchanged v1 checks."""
+    files = {name: _raw(Path(__file__).with_name(name).read_bytes())
+             for name in ("c_personal_sets.py", "c_producer.py", "display_choices.py",
+                          "session_ledger.py", "models.py")}
+    if legacy:
+        # C28 c_personal_sets.py, before the additive C29 branch.
+        files["c_personal_sets.py"] = "46a7884cb4fc98e17d7fdff841ed6d983fe3af0dc6b1931774d8ab23749e461f"
+    else:
+        for name in ("exam_session.py", "c_source.py"):
+            files[name] = _raw(Path(__file__).with_name(name).read_bytes())
+    return digest(files)
+
 
 
 def main():
@@ -238,14 +406,27 @@ def main():
     for flag in ("review", "out"):
         ap.add_argument("--" + flag, required=True, type=Path)
     ap.add_argument("--trusted-review-sha", required=True)
+    ap.add_argument("--source", type=Path, action="append", default=[])
+    ap.add_argument("--frames", type=Path)
+    ap.add_argument("--trusted-frames-sha")
     args = ap.parse_args()
     index = _json(_read(args.review, args.trusted_review_sha))
-    require(index["verifierSha"] == verifier_sha(), "VERIFIER_CHANGED")
+    valid_verifiers = {verifier_sha()}
+    if not args.source:
+        valid_verifiers.add(verifier_sha(legacy=True))
+    require(index["verifierSha"] in valid_verifiers, "VERIFIER_CHANGED")
     require(isinstance(index["revoked"], list) and all(_sha(v) for v in index["revoked"]), "REVOCATIONS")
     # A delta may be issued independently of the earlier unchanged admissions.
     sources = {s: getattr(args, s) for s in SUBJECTS if getattr(args, s)}
-    require(sources, "NO_SUBJECT")
-    records, status = select(sources, index["decisions"], index["revoked"])
+    if args.source:
+        require(not sources and args.frames is not None and args.trusted_frames_sha != args.trusted_review_sha
+                and index["schema"] == "personal-c-review-index-v2", "V2_TRUST_REQUIRED")
+        frames = _json(_read(args.frames, args.trusted_frames_sha))
+        require(frames["schema"] == "personal-c-source-index-v2", "V2_TRUST_REQUIRED")
+        records, status = select_generic(args.source, index, frames)
+    else:
+        require(sources and not args.frames and not args.trusted_frames_sha, "NO_SUBJECT")
+        records, status = select(sources, index["decisions"], index["revoked"])
     # Use a fresh output directory for each change; promote only the current
     # out-of-band trust pin, never an older export selected by a learner.
     _save(args.out / "status.json", canonical(status))
