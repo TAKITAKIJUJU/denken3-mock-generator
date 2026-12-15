@@ -127,7 +127,8 @@ function showScreen(isExam) {
 }
 
 function focusHeading(heading) {
-  heading.tabIndex = -1;
+  // A review <summary> is already keyboard-reachable. Keep it in the tab order.
+  if (heading.tabIndex < 0) heading.tabIndex = -1;
   heading.focus({preventScroll: true});
 }
 
@@ -293,9 +294,8 @@ function courseFacts(c) {
   return c.count + "大問 · " + targets + " · " + c.maximum + "点 · " + formatDuration(c.seconds);
 }
 
-function createDialog(title, style, fill, onClose) {
+function createDialog(title, style, fill, onClose, invoker = document.activeElement) {
   if (modal) return null;
-  const invoker = document.activeElement;
   const dialog = element("dialog", undefined, document.body);
   if (style) dialog.className = style;
   modal = dialog;
@@ -317,13 +317,16 @@ function createDialog(title, style, fill, onClose) {
     }
   });
   const close = button(bar, "閉じる", () => dialog.close());
+  close.autofocus = true;
   const inner = element("div", undefined, dialog);
   inner.className = "dialog-inner";
   dialog.addEventListener("close", () => {
     if (modal === dialog) modal = null;
     dialog.remove();
-    const moved = onClose?.();
-    if (!moved && invoker?.isConnected) invoker.focus({preventScroll: true});
+    // Restore the original control before opening a follow-up sheet, so it
+    // inherits the same return target. Never steal focus from a new screen.
+    if (invoker?.isConnected && !modal) invoker.focus({preventScroll: true});
+    onClose?.();
   }, {once: true});
   fill(inner, dialog);
   dialog.showModal();
@@ -356,7 +359,7 @@ function startConfirmation(value, {question = null} = {}) {
       if (!dialog.open) return;
       dialog.close();
       open(value, true, {question});
-    }, true).autofocus = true;
+    }, true);
   });
 }
 
@@ -785,12 +788,18 @@ function progress() {
     flags: new Set(current.flags || []).size};
 }
 
+// Match the announced score sheet and meter before and after the elective
+// choice. Pending slots are not yet answerable; keep their status separate.
+function answerCount(s) {
+  return "回答 " + s.answered + " / " + (s.total + s.unselected) + "欄";
+}
+
 function updateProgress() {
   const text = document.querySelector("#unanswered");
   if (!text) return;
   const s = progress();
   text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length;
-  element("span", " · 回答 " + s.answered + " / " + s.total + "欄", text).className = "cbt-badge";
+  element("span", " · " + answerCount(s), text).className = "cbt-badge";
   if (s.unselected) element("span", " · B未選択", text).className = "cbt-badge";
   const meter = document.querySelector(".cbt-meter");
   if (meter) {
@@ -943,7 +952,7 @@ function questionState(q) {
   return {state, label: [active(q) ? text : "", route].filter(Boolean).join(" · ")};
 }
 
-function showQuestionList(initial = "all") {
+function showQuestionList(initial = "all", invoker) {
   let selected = initial;
   let targeted = null;
   let end = false;
@@ -952,7 +961,7 @@ function showQuestionList(initial = "all") {
     const summary = element("div", undefined, inner);
     summary.className = "jump-summary";
     const stats = element("p", undefined, summary);
-    const counts = ["回答 " + s.answered + " / " + s.total + "欄", "未回答 " + s.unanswered + "欄", "見直し " + s.flags + "問"];
+    const counts = [answerCount(s), "未回答 " + s.unanswered + "欄", "見直し " + s.flags + "問"];
     if (s.unselected) counts.push("選択B未選択 " + s.unselected + "欄");
     for (const text of counts) {
       if (stats.childElementCount) stats.append("　");
@@ -966,8 +975,12 @@ function showQuestionList(initial = "all") {
     const choices = [["all","全問"],["unanswered","未回答"],["flag","見直し"]];
     if (viewMode === "review") choices.splice(1,0,["wrong","間違い"]);
     const controls = new Map();
+    const count = element("span", "", inner);
+    count.className = "jump-count";
+    count.setAttribute("role", "status");
     const list = element("div", undefined, inner);
     list.className = "jump-grid";
+    list.id = "question-jump-list";
     function update() {
       for (const [k, b] of controls) b.setAttribute("aria-pressed", k === selected);
       list.replaceChildren();
@@ -982,16 +995,21 @@ function showQuestionList(initial = "all") {
         tile.dataset.marked = String(marked);
         element("small", label + (marked ? " · 見直し" : ""), tile);
       }
+      count.textContent = controls.get(selected).textContent + "、" + list.childElementCount + "問";
       if (!list.childElementCount) element("p", "該当する問題はありません。", list);
     }
-    for (const [k,text] of choices) controls.set(k, button(filters,text,() => {selected=k; update();}));
+    for (const [k,text] of choices) {
+      const toggle = button(filters, text, () => {selected = k; update();});
+      toggle.setAttribute("aria-controls", list.id);
+      controls.set(k, toggle);
+    }
     update();
   }, () => {
     if (!current || viewMode === "result") return false;
     if (targeted !== null) {moveTo(targeted); return true;}
     if (end) {showFinish(); return true;}
     return false;
-  });
+  }, invoker);
 }
 
 function showFinish() {
@@ -1000,7 +1018,7 @@ function showFinish() {
   let choose = false;
   createDialog("受験の終了確認", "sheet", (inner,dialog) => {
     const s = progress();
-    element("p", "残り " + formatDuration(secondsLeft()) + " · 回答 " + s.answered + " / " + s.total + "欄", inner);
+    element("p", "残り " + formatDuration(secondsLeft()) + " · " + answerCount(s), inner);
     const summary = element("p", "未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問 · ", inner);
     const receipt = element("span", "", summary);
     receipt.className = "confirm-save-status";
@@ -1026,7 +1044,7 @@ function showFinish() {
   });
 }
 
-function zoomMedia(node, name) {
+function zoomMedia(node, name, invoker) {
   // Moving (not cloning) the artwork keeps SVG fragment references unique.
   // Preserve the exact reading position even near the end of a long stem.
   const pane = node.closest(".workspace-scroll");
@@ -1043,9 +1061,12 @@ function zoomMedia(node, name) {
     const displayRatio = nativeImage || svg?.viewBox?.baseVal?.width > 0 ? intrinsic / Math.max(1, size.width) : 1;
     const tools = element("div", undefined, inner);
     tools.className = "actions";
+    tools.setAttribute("role", "group");
+    tools.setAttribute("aria-label", "表示倍率");
     const pan = element("div", undefined, inner);
     pan.className = "zoom-pan";
     pan.tabIndex = 0;
+    pan.setAttribute("role", "region");
     pan.setAttribute("aria-label", name + "。拡大後はスクロールで範囲を移動できます");
     const canvas = element("div", undefined, pan);
     canvas.className = "zoom-space";
@@ -1055,34 +1076,48 @@ function zoomMedia(node, name) {
     art.style.width = width + "px";
     art.append(node);
     moved = true;
-    let scale = 1;
+    let scale = 0;
     let fitSelected = false;
     const sizeLabel = element("small", "", tools);
-    function setScale(next) {
-      scale = Math.min(Math.max(5, displayRatio), Math.max(.01, next));
+    sizeLabel.setAttribute("role", "status");
+    const maxScale = Math.max(5, displayRatio);
+    function fitScale() {
+      return Math.min(pan.clientWidth / Math.max(width, art.scrollWidth),
+        pan.clientHeight / Math.max(1, art.scrollHeight));
+    }
+    function setScale(next, fit = false) {
+      // Anchor zoom to the centre of the visible drawing, not its top-left.
+      const x = (pan.scrollLeft + Math.min(pan.clientWidth, canvas.offsetWidth) / 2) / (scale || 1);
+      const y = (pan.scrollTop + Math.min(pan.clientHeight, canvas.offsetHeight) / 2) / (scale || 1);
+      const minScale = Math.min(.5, fitScale());
+      fitSelected = fit;
+      scale = Math.min(maxScale, Math.max(minScale, next));
       art.style.transform = "scale(" + scale + ")";
       canvas.style.width = Math.ceil(Math.max(art.scrollWidth, width) * scale) + "px";
       canvas.style.height = Math.ceil(art.scrollHeight * scale) + "px";
       sizeLabel.textContent = Math.round(scale * 100) + "%";
+      smaller.setAttribute("aria-disabled", scale <= minScale);
+      larger.setAttribute("aria-disabled", scale >= maxScale);
+      if (fit) pan.scrollTo(0,0);
+      else pan.scrollTo(x * scale - pan.clientWidth / 2, y * scale - pan.clientHeight / 2);
     }
-    function fit() {
-      fitSelected = true;
-      setScale(Math.min(pan.clientWidth / Math.max(1, art.scrollWidth),
-        pan.clientHeight / Math.max(1, art.scrollHeight)));
-      pan.scrollTo(0,0);
+    function step(control, factor) {
+      if (control.getAttribute("aria-disabled") !== "true") setScale((scale || 1) * factor);
     }
-    button(tools, "縮小", () => {fitSelected=false; setScale(scale / 1.25);});
-    button(tools, "拡大", () => {fitSelected=false; setScale(scale * 1.25);});
-    button(tools, "全体", fit);
-    button(tools, "原寸", () => {fitSelected=false; setScale(displayRatio);});
+    const smaller = button(tools, "縮小", () => step(smaller, .8));
+    const larger = button(tools, "拡大", () => step(larger, 1.25));
+    button(tools, "全体", () => setScale(fitScale(), true));
+    button(tools, "原寸", () => setScale(displayRatio));
     // "拡大" should always open at reading size. Fitting a long equation
     // to the phone width can otherwise make it far smaller than in the exam.
     requestAnimationFrame(() => {
-      if (!pan.isConnected || fitSelected) return;
+      if (!pan.isConnected || scale) return;
       setScale(node.querySelector("math") ? 1.5 : Math.max(1.25, Math.min(displayRatio, 2)));
       pan.scrollLeft = left * scale;
     });
-    const resize = new ResizeObserver(() => {if (fitSelected) fit();});
+    const resize = new ResizeObserver(() => {
+      if (fitSelected && pan.clientWidth && pan.clientHeight) setScale(fitScale(), true);
+    });
     resize.observe(pan);
     modal.addEventListener("close", () => resize.disconnect(), {once:true});
   }, () => {
@@ -1092,18 +1127,25 @@ function zoomMedia(node, name) {
       if (pane?.isConnected) pane.scrollTop = before;
     } else anchor.remove();
     return false;
-  });
+  }, invoker);
   if (!dialog) anchor.remove();
 }
 
-function wrapMedia(content, parent, name) {
+function wrapMedia(content, parent, name, goToChoices) {
   const frame = element("div", undefined, parent);
   frame.className = "media-frame";
+  const tools = goToChoices ? element("div", undefined, frame) : frame;
+  if (goToChoices) {
+    tools.className = "question-figure-tools";
+    button(tools, current.result ? "選択肢へ" : "回答欄へ", goToChoices);
+  }
   frame.append(content);
-  button(frame, "拡大", () => zoomMedia(content, name)).setAttribute("aria-label", name + "を拡大");
+  const zoom = button(tools, "拡大", event => zoomMedia(content, name, event.currentTarget));
+  zoom.setAttribute("aria-label", name + "を拡大");
+  zoom.setAttribute("aria-haspopup", "dialog");
 }
 
-function safeMarkup(text, parent, name = "") {
+function safeMarkup(text, parent, name = "", goToChoices) {
   if (!text) return;
   if (/^https:\/\/www\.shiken\.or\.jp\/chief\/upload\/\d{8}_ch_third_q0[124]\.pdf#page=[1-9]\d?$/.test(text)) {
     const link=element("a","公式問題PDFの "+text.split("#page=")[1]+" ページを開く（別タブ）",parent);
@@ -1121,7 +1163,7 @@ function safeMarkup(text, parent, name = "") {
     // Only the existing server-validated markup projection reaches this sink.
     wrapper.innerHTML = text;
   }
-  if (name) wrapMedia(wrapper, parent, name);
+  if (name) wrapMedia(wrapper, parent, name, goToChoices);
   else parent.append(wrapper);
 }
 
@@ -1130,6 +1172,7 @@ function addTable(p, parent) {
   const wrap = element("div");
   wrap.className = "table";
   wrap.tabIndex = 0;
+  wrap.setAttribute("role", "region");
   wrap.setAttribute("aria-label", "組合せ表");
   const table = element("table", undefined, wrap);
   const header = element("tr", undefined, element("thead", undefined, table));
@@ -1156,6 +1199,10 @@ function answerControls(p, target, enabled) {
     radio.value = String(index + 1);
     radio.disabled = !enabled;
     radio.checked = current.answers[p.slot] === radio.value;
+    if (p.columns.length && !entry.math) {
+      const cells = p.columns.map((column, i) => column + " " + entry.cells[i]);
+      radio.setAttribute("aria-label", [radio.value, ...cells].join("、"));
+    }
     const body = element("span", undefined, label);
     body.className = "choice-body";
     element("span", p.columns.length ? radio.value : "(" + radio.value + ")", body).className = "choice-index";
@@ -1169,7 +1216,9 @@ function answerControls(p, target, enabled) {
         const name = "選択肢 " + radio.value + " の式";
         formula.setAttribute("aria-label", name);
         // Never put a second action inside the answer's label.
-        button(choices, name + "を拡大", () => zoomMedia(formula, name)).className = "choice-zoom";
+        const zoom = button(choices, name + "を拡大", event => zoomMedia(formula, name, event.currentTarget));
+        zoom.className = "choice-zoom";
+        zoom.setAttribute("aria-haspopup", "dialog");
       }
     }
     element("span", "✓", label).setAttribute("aria-hidden", "true");
@@ -1298,7 +1347,7 @@ function changeRoute(next) {
   });
 }
 
-function showExamTools() {
+function showExamTools(event) {
   let action = "";
   createDialog("受験メニュー", "sheet", (inner, dialog) => {
     inner.classList.add("exam-tools");
@@ -1310,7 +1359,7 @@ function showExamTools() {
     if (action === "leave") {askLeave(); return true;}
     if (action === "submit") {showFinish(); return true;}
     return false;
-  });
+  }, event.currentTarget);
 }
 
 function renderQuestion() {
@@ -1331,6 +1380,7 @@ function renderQuestion() {
   const caption = element("div", undefined, title);
   const heading = element("h2", questionName(q), caption);
   heading.id = "question-heading";
+  article.setAttribute("aria-labelledby", heading.id);
   element("p", (q.optional ? "選択B" : q.parts.length === 2 ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
   if (!current.result) {
@@ -1350,7 +1400,7 @@ function renderQuestion() {
     flag.setAttribute("aria-label", "見直し");
     flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
     flag.textContent = current.flags?.includes(q.number) ? "見直し中" : "見直し";
-    button(actions, "メニュー", showExamTools);
+    button(actions, "メニュー", showExamTools).setAttribute("aria-haspopup", "dialog");
   } else {
     const tools = element("div", undefined, title);
     tools.className = "review-actions actions";
@@ -1379,8 +1429,8 @@ function renderQuestion() {
     }
   }
   element("p", q.stem, article);
-  safeMarkup(q.figure, article, "問題図");
   const partBlocks = [];
+  safeMarkup(q.figure, article, "問題図", () => focusAt(partBlocks[0]));
   if (q.parts.length > 1) {
     const links = element("div", undefined, article);
     links.className = "actions";
@@ -1414,6 +1464,8 @@ function renderQuestion() {
   const last = questionIndex + 1 === current.view.questions.length;
   navigatorBar.prev.disabled = questionIndex === 0;
   navigatorBar.next.textContent = last ? current.result ? "結果へ" : "終了確認" : "次へ";
+  if (last && !current.result) navigatorBar.next.setAttribute("aria-haspopup", "dialog");
+  else navigatorBar.next.removeAttribute("aria-haspopup");
   scrollPane.scrollTop = 0;
   focusHeading(heading);
   updateProgress();
@@ -1560,6 +1612,7 @@ function renderFrame(mode) {
     const clock = element("span", "", row);
     clock.id = "remaining";
     clock.setAttribute("role", "timer");
+    clock.setAttribute("aria-label", "残り時間");
     const stats = element("div", undefined, header);
     stats.className = "cbt-head-row";
     element("span", "", stats).id = "unanswered";
@@ -1594,7 +1647,8 @@ function renderFrame(mode) {
     return;
   }
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
-  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList());
+  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", event => showQuestionList("all", event.currentTarget));
+  list.setAttribute("aria-haspopup", "dialog");
   const next = button(footer, "次へ", () => {
     if (questionIndex + 1 < current.view.questions.length) moveTo(questionIndex + 1);
     else if (mode === "exam") showFinish();

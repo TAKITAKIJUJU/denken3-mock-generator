@@ -145,9 +145,10 @@ function renderStudy(data) {
   for (const anchor of studyNav.querySelectorAll("a")) {
     if (anchor.pathname === path) {
       anchor.setAttribute("aria-current", "page");
-      const title = "電験三種 CBT · " + anchor.textContent;
-      document.querySelector(".site-head h1").textContent = title;
-      document.title = title;
+      const heading = document.querySelector(".site-head h1");
+      heading.textContent = anchor.textContent;
+      element("span", "電験三種 CBT", heading).className = "study-brand";
+      document.title = "電験三種 CBT · " + anchor.textContent;
     } else anchor.removeAttribute("aria-current");
   }
   const guest=document.documentElement.dataset.cbtChannel==="guest";
@@ -191,6 +192,7 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else if (path === "/mock") {
       const guide = studyPanel("模試の選び方");
+      guide.classList.add("study-availability");
       if (!formalModes) studyNote(guide, guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
         "年度別の改変模試や、公式過去問を組み合わせた模試から選べます。");
       const modes = element("ul",undefined,guide);
@@ -215,7 +217,9 @@ function renderStudy(data) {
         if (["E","F"].includes(code) || (formalModes&&["A","B"].includes(code))) continue;
         const status = mockAvailable(code) ? "利用可" : data.hold ? "承認確認中" : guest && (code==="C"||formalModes&&code==="D") ?
           "キーなしで利用できる教材は未登録" : code==="D" ? "新方式の教材は準備中" : "この入口では提供していません";
-        element("li", `${studyModeName(code)}：${status}`, modes);
+        const row = element("li", undefined, modes);
+        element("span", studyModeName(code) + "：", row);
+        element("span", status, row);
       }
     }
     if (!data.hold && (path !== "/" || !courseList.length) &&
@@ -223,6 +227,8 @@ function renderStudy(data) {
     if (data.jobs && path === "/mock" && !data.hold) studyJobs(true);
     if (path === "/mock" && !data.hold) {
       for (const pool of data.variableMocks) studyPool(pool);
+      // Keep the catalogue intact, but place descriptive status after actions.
+      if (formalModes) app.append(app.querySelector(".study-availability"));
       if (!formalModes && !data.variableMocks.length)
         element("p", "可変編成できる模試は未登録です。", app);
     }
@@ -238,8 +244,10 @@ function renderStudy(data) {
     const bankTopic = bank.some(x=>(!subject||x.subject===subject)&&x.bankTopics?.includes(topic));
     if (topic && !target && !bankTopic)
       showMessage("指定分野の演習は未登録です。別の分野を選んでください。");
-    if (!data.topicDrills.length && !bank.some(x=>x.bankTopics?.length))
-      element("p", "分野別演習の教材は未登録です。", app);
+    if (!data.topicDrills.length && !bank.some(x=>x.bankTopics?.length)) {
+      const empty = studyPanel(studyModeName("E"));
+      studyNote(empty, "分野別演習の教材は未登録です。");
+    }
     if (bank.length) {
       studyBank(bank, "E", subject, topic);
       studyBank(bank, "F", subject);
@@ -255,6 +263,8 @@ function renderStudy(data) {
       if (data.topicDrills.length || !bank.some(x=>x.bankF)) studyReinforce(data);
     }
     else if (!bank.some(x=>x.bankF)) studyNote(app, "分野を自分で選ぶ演習です。"+studyModeName("F")+"は利用できません。");
+    if (formalModes && !data.topicDrills.length && !bank.length && (mockAvailable("C") || mockAvailable("D")))
+      studyLink(app,"模試を選ぶ","/mock");
   }
   if (path === "/history" || path === "/") {
     historyPanel(data.history, data.before);
@@ -557,7 +567,11 @@ async function studyAnalysis(catalog) {
     studyMetric(seen,"初見",exposure.firstSeen);
     studyMetric(seen,"既見・再受験",exposure.repeat);
     studyMetric(seen,"不明",exposure.unknown);
-  } else holder.prepend(element("p","この条件に該当する採点済みデータはありません。"));
+  } else {
+    const empty = element("p","この条件に該当する採点済みデータはありません。");
+    empty.className = "study-empty";
+    holder.prepend(empty);
+  }
   const weak = studyPanel("弱点候補",holder);
   weak.id = "weakness";
   if (trend.length) studyJumps(holder,"分析内の移動",[["弱点候補へ",weak],...shortcuts]);
@@ -835,11 +849,11 @@ function studyInstant(data,mode,empirical=false) {
 }
 
 function studyReinforce(catalog) {
-  const box = studyPanel(formalModes ? studyModeName("F")+" · 分野別プール" : catalog.instant?.some(x=>x.bankF) ? "F 弱点補強 · 分野別プール" : "F 弱点補強");
+  const box = studyPanel(formalModes ? studyModeName("F")+(catalog.topicDrills.length ? " · 分野別プール" : "") : catalog.instant?.some(x=>x.bankF) ? "F 弱点補強 · 分野別プール" : "F 弱点補強");
   box.id = "reinforce";
-  studyNote(box,"現在も有効な教材の確定採点履歴から弱点を選び、利用可能な分野別問題で部分演習を編成します。データが足りなければ開始しません。");
   const pools = catalog.topicDrills;
   if (!pools.length) return studyNote(box,"弱点補強に使える問題は未登録です。");
+  studyNote(box,"現在も有効な教材の確定採点履歴から弱点を選び、利用可能な分野別問題で部分演習を編成します。データが足りなければ開始しません。");
   const fields = element("div",undefined,box);
   fields.className = "study-fields";
   const requested = new URLSearchParams(location.search).get("subject");
@@ -896,6 +910,7 @@ function studyReinforce(catalog) {
 
 function studyMistakes(catalog) {
   const box = studyPanel("横断誤答復習");
+  box.classList.add("study-mistakes");
   studyNote(box,"採点済みの履歴から誤答・未回答を探せます。教材の利用停止後は成績が残り、当時の問題は開けません。");
   const fields = element("div",undefined,box);
   fields.className = "study-fields";
