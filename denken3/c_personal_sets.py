@@ -227,7 +227,12 @@ def select(sources, decisions, revoked=()):
 
 
 def _iso(value):
-    return isinstance(value, str) and date.fromisoformat(value).isoformat() == value
+    if not isinstance(value, str):
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
 
 
 def _content(pkg):
@@ -291,8 +296,11 @@ def admit_generic(source, d, frame, revoked=()):
     require(d["schema"] == "personal-c-use-v2" and d["scope"] == USE and d["uses"] == ["C"]
             and d["state"] == "active" and d["difficulty"] == "uncalibrated"
             and d["terms"] == TERMS and d["rights"] == RIGHTS and d["assets"] == "own-text-and-diagrams"
-            and d["errata"] == "checked" and _iso(d["reviewed"]) and _text(d["notes"]),
+            and d["errata"] == "checked" and _text(d["notes"]),
             "SCOPE_OR_WITHDRAWAL")
+    require(_iso(d.get("reviewed")), "REVIEW_DATE")
+    if subject == "law":
+        require(_iso(frame.get("source_cutoff")), "LAW_CUTOFF")
     ledger_pin, packet_pin = frame["ledgerSha"], frame["packetSha"]
     require(all(_sha(p) for p in (ledger_pin, packet_pin, d["packageSha"])), "SOURCE_PIN")
     require(not ({ledger_pin, packet_pin, d["packageSha"], digest(d)} & set(revoked)), "REVOKED")
@@ -318,12 +326,16 @@ def admit_generic(source, d, frame, revoked=()):
     _paper_evidence(packet, originals / paper, originals / answers)
     ident = digest([name, d["set_id"], d["revision"]])
     pkg = _json(_read(bundle / "pending" / ident, d["packageSha"]))
+    if subject == "law":
+        require(_iso(pkg.get("sourceDay")), "LAW_CUTOFF")
     require(pkg["schema"] == "c-sitting-v2" and digest(pkg) == d["packageSha"]
             and pkg["set_id"] == d["set_id"] and pkg["revision"] == d["revision"]
             and pkg["sourceDay"] == frame["source_cutoff"], "SET_BINDING")
     expected = deepcopy(original)
     if subject == "law":
-        expected["profile"]["legal_reference_day"] = pkg["rules"]["profile"]["legal_reference_day"]
+        target = pkg["rules"]["profile"].get("legal_reference_day")
+        require(_iso(target), "LAW_CUTOFF")
+        expected["profile"]["legal_reference_day"] = target
     require(pkg["rules"] == expected and pkg["frameSha"] == digest(expected)
             and len(pkg["items"]) == len(expected["slots"]), "INCOMPLETE_FRAME")
     for i, slot in zip(pkg["items"], expected["slots"], strict=True):

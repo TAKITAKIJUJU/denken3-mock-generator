@@ -123,3 +123,27 @@ def test_pin_withdrawal_and_permutation(tmp_path):
     records, status = ps.select_generic([root], dict(revoked=[], decisions=[d]),
                                         dict(frames={d["sitting"]: f}, editions=[e]))
     assert not records and status["0"]["reason"] == "REVOKED"
+
+
+def test_invalid_iso_is_held_with_specific_reasons(tmp_path):
+    root = tmp_path / "law"
+    d, f, p = case(root, 2024, "second", subject="law")
+    assert ps._iso("2024-02-29")
+    assert not any(ps._iso(x) for x in ("2026-02-29", "2025-04-31", "2026-13-01", "", "20260401", None, 2026))
+
+    def statuses(decision, frame):
+        got, status = ps.select_generic([root], dict(revoked=[], decisions=[decision]),
+                                        dict(frames={d["sitting"]: frame}, editions=[]))
+        assert not got
+        return status["0"]
+
+    assert statuses({**d, "reviewed": "2026-02-29"}, f) == {"state": "HOLD", "reason": "REVIEW_DATE"}
+    assert statuses(d, {**f, "source_cutoff": "2026-04-31"}) == {"state": "HOLD", "reason": "LAW_CUTOFF"}
+    p["rules"]["profile"]["legal_reference_day"] = "2026-04-31"
+    ident = digest([d["sitting"], d["set_id"], d["revision"]])
+    (root / "bundle" / "pending" / ident).write_bytes(canonical(p))
+    assert statuses({**d, "packageSha": digest(p)}, f) == {"state": "HOLD", "reason": "LAW_CUTOFF"}
+    p["rules"]["profile"]["legal_reference_day"] = "2026-04-01"
+    p["sourceDay"] = "2024-02-30"
+    (root / "bundle" / "pending" / ident).write_bytes(canonical(p))
+    assert statuses({**d, "packageSha": digest(p)}, f) == {"state": "HOLD", "reason": "LAW_CUTOFF"}
