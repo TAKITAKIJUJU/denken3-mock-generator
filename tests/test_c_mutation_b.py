@@ -48,7 +48,7 @@ def test_decoupled(monkeypatch):
 
 
 @pytest.mark.parametrize("fault", ["drop", "swap", "duplicate", "a-label", "b-label", "round-first", "inject",
-                                   "change-shared", "points", "zero-eff", "units", "mixed-pair"])
+                                   "change-shared", "points", "zero-eff", "units", "mixed-pair", "fraction-instead-of-decimal"])
 def test_display_defects(fault):
     d, v = _sample()
     row = v["row"]
@@ -76,6 +76,8 @@ def test_display_defects(fault):
         row["figure"] = row["figure"].replace(">87<", ">0<")
     elif fault == "units":
         row["figure"] = row["figure"].replace("kJ/L", "MJ/L")
+    elif fault == "fraction-instead-of-decimal":
+        a["choices"][0]["text"] = a["choices"][0]["text"].replace(".", "/")
     elif fault == "mixed-pair":
         row["parts"][1] = _sample(1)[1]["row"]["parts"][1]
     with pytest.raises(ValueError):

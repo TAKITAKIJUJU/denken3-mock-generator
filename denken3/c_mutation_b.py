@@ -180,7 +180,7 @@ def _solve(view, sitting, slot):
         for j, item in enumerate(part["choices"], 1):
             _check(set(item) == {"id", "text", "math", "cells"} and item["id"] == f"c{j}"
                    and item["cells"] == [] and item["math"] == "")
-            m = re.fullmatch((r"([1-9][0-9]{0,4}.[0-9]) GWh", r"([1-9][0-9]{0,7}) m³")[i], item["text"])
+            m = re.fullmatch((r"([1-9][0-9]{0,4}[.][0-9]) GWh", r"([1-9][0-9]{0,7}) m³")[i], item["text"])
             _check(m)
             v = F(m[1])
             _check(v not in numbers)
@@ -216,8 +216,9 @@ def verify_opened(view, draft, *, sitting, slot):
                   for v, r in zip(parts, result["parts"], strict=True)]
         explanations = _explain(p, *labels)
         for i, part in enumerate(parts):
+            screen = _screen(part, view["row"]["figure"])
             _check(type(part["correct"]) is int and part["correct"] == result["parts"][i]["choice"]
-                   and part["lines"] == explanations[i] and not _screen(part, view["row"]["figure"])["errors"])
+                   and part["lines"] == explanations[i] and not screen["errors"] and not screen["warnings"])
         # Check exact distractor label/value bindings after blind solving only.
         h, loss, eff, rate, heat = (p[k] for k in ("gross_m", "loss_m", "hydro_pct", "factor_pct", "thermal_pct"))
         demand = F(p["peak_mw"]*8760*rate, 100000)
@@ -231,6 +232,7 @@ def verify_opened(view, draft, *, sitting, slot):
             for choice, why in zip(part["choices"], part["rationales"], strict=True):
                 v = F(choice["text"].split()[0])
                 _check(abs(v-expected[i][_REASONS[i].index(why)]) < F(1, 20 if i == 0 else 2))
+        _check(draft["id"] == digest([sitting, draft["row"]]))
         return result
     except (TypeError, ValueError, AttributeError, IndexError, KeyError, ArithmeticError):
         raise ValueError("required B pair HOLD") from None
