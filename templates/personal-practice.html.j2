@@ -103,6 +103,10 @@ legend { padding: 0 5px; font-size: .88rem; font-weight: 650 }
 .media-frame { max-width: 100%; min-width: 0; margin: .5rem 0 }
 figure, .table { margin: 0; overflow: auto; max-width: 100%; min-width: 0; touch-action: pan-x pan-y pinch-zoom }
 figure svg { display: block; margin: auto; max-width: 100%; height: auto }
+/* Some Japanese and Latin glyphs have ascent above the SVG viewBox.
+   Leave a small protected margin before the figure's own scroll boundary. */
+.media-frame figure:has(> svg) { padding-block: .375rem }
+.media-frame figure > svg { overflow: visible }
 figure math { display: block; width: max-content; min-width: 100%; padding: .12em .08em }
 .media-frame img, .zoom-art img { display: block; width: 100%; height: auto }
 .media-frame button { margin-top: .35rem; font-size: .88rem }
