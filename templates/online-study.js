@@ -164,12 +164,9 @@ function renderStudy(data) {
       data.variableMocks.some(p=>p.mode===key && p.candidateCount>0) ||
       data.instant?.some(p=>p[key] || (key==="D" && p.empirical)));
   if (path === "/analysis") return studyAnalysis(data);
-  if (path === "/" || path === "/history") resumeRows(data.history);
-  // Keep a resumable attempt first, then the available fixed paper, before
-  // the broader catalogue. This only changes reading order, not eligibility.
-  if (path === "/" && !data.hold && courseList.length) {
-    fixedCourses(!data.history.some(s => !s.result && s.available !== false));
-  }
+  // Keep resumption in History; home is for choosing the next study session.
+  if (path === "/history") resumeRows(data.history);
+  if (path === "/" && !data.hold && courseList.length) fixedCourses(true);
   if (formalModes && path === "/") studyModeMenu(data,guest,mockAvailable);
   if (!data.hold && (path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
     const box=studyPanel("生成済み・未受験");
