@@ -301,3 +301,46 @@ def test_real_engine_into_synthetic_slot_without_bypassing_workflow(batch, monke
             with pytest.raises(ValueError):
                 edit(editorial, dict(request, reviewPairedNumeric="true"), [generated])
     assert all(r["cached"] for r in batch.execute(job)["runs"])
+
+
+def test_cross_run_duplicate_display_ignores_shuffle_ids_and_order(batch, monkeypatch):
+    original = cm.engine.generate
+    def duplicate(family, mode, spec, seed, attempts, deadline):
+        out = original(family, mode, spec, 7, attempts, deadline)
+        if seed == 8:
+            q = out["row"]["parts"][0]
+            q["choices"].reverse()
+            for k, c in enumerate(q["choices"], 1):
+                c["id"] = f"c{k}"
+            out["params"] = {"x": seed}
+        return out
+    monkeypatch.setattr(cm.engine, "generate", duplicate)
+    j = dict(batch.job, seeds=[7, 8])
+    cold = batch.execute(j)
+    warm = batch.execute(dict(j, seeds=[8, 7]))
+    assert cold["duplicateDisplays"] == warm["duplicateDisplays"] == 1
+    expected = {r["job"]: r.get("duplicateOf") for r in cold["runs"]}
+    assert expected == {r["job"]: r.get("duplicateOf") for r in warm["runs"]}
+    assert all(r["cached"] for r in warm["runs"])
+
+
+def test_common_half_steps_and_bounded_search():
+    from fractions import Fraction as F
+    from time import monotonic
+    from denken3.c_mutation_common import rounded, bounded_search
+    assert rounded(F(5, 4)) is None
+    assert rounded(F(-126, 100)) == "-1.3"
+    assert rounded(F(-1, 100)) == "0.0"
+    result = bounded_search("fixture", "numeric", {}, 0, 3, monotonic()+2,
+                            lambda *args: None, lambda *args: None)
+    assert result == {"hold": "physical-exhausted", "attempts": 3, "physical": 0}
+
+
+def test_display_tonnes_per_hour_is_scalar_not_vector_or_dimensionless():
+    from denken3.display_choices import inspect_choices
+    raw = [f"{x}.0 t/h" for x in range(30, 35)]
+    assert inspect_choices(raw, mode="C", correct=3)["warnings"] == []
+    assert inspect_choices(raw, mode="C", correct=3)["kind"] == "numeric"
+    mixed = raw[:4] + ["34.0 kW"]
+    assert "E_INCOMPATIBLE_UNIT" in inspect_choices(mixed, mode="C")["errors"]
+    assert inspect_choices(raw[:4] + [raw[3]], mode="C")["errors"]

@@ -7,10 +7,13 @@ from pathlib import Path
 import re
 import stat
 import time
+from time import perf_counter
 from unicodedata import normalize
 
 from . import c_mutation_engine as engine, c_source, c_workflow, c_producer, display_choices
 from .catalog.adapt import AUTHORING_FIELDS
+from . import c_mutation_common, c_mutation_families
+from .c_mutation_families import family
 from .c_producer import (_json, _raw, _save, _tie_source, canonical, digest,
                          projection)
 
@@ -30,8 +33,8 @@ _FILES = {"plan.json", "candidate.private.json", "blind.json",
 _REASONS = {"dependent-or-optional-B", "knowledge-or-law-not-supported",
             "display-check-failed", "opened-key-or-unit-mismatch",
             "human-editorial-review-and-rights-required", "unsupported-or-invalid-plan",
-            "source-missing-or-inconsistent", "deadline", "search-exhausted",
-            "physical-exhausted", "unsupported", "invalid-input"}
+            "source-missing-or-inconsistent", "unsupported-family-or-topic", "deadline", "search-exhausted",
+            "physical-exhausted", "unsupported", "invalid-input", "opened-explanation-mismatch"}
 _METRICS = {"attempts", "physical", "rendered", "verified", "preflight"}
 
 
@@ -171,18 +174,25 @@ def _source(job, db):
     _require(header["source"]["answerPage"] in packet["key_pages"]
              and header["source"]["official"] == packet["rows"][number-1]["positions"]
              and header["topic"] in job["topics"])
-    if slot["section"] != "A" or len(slot["points"]) != 1:
+    route = family(job["family"])
+    if (slot["section"] != (route.section if route else "A") or
+            len(slot["points"]) != (route.parts if route else 1)):
         return "dependent-or-optional-B", header, slot, {}, ledger, packet
-    if job["family"] != "hydro" or header["topic"] != "power:水力発電":
+    if header["subject"] == "law":
         return "knowledge-or-law-not-supported", header, slot, {}, ledger, packet
+    if route is None or header["topic"] not in route.topics:
+        return "unsupported-family-or-topic", header, slot, {}, ledger, packet
     _require(digest(opened["parameterSpec"]) == digest(job["spec"]))
     ref = header["source"]["ref"]
-    _require(ref is not None)
-    lead = hints(db, ref["item"], ref["revision"], ref["hash"])
+    if ref is None and "paperOnly" in header["source"] and len(slot["candidates"]) == 1:
+        # An ambiguous DB index can suggest editing leads, not identity or an
+        # original answer. The official-only source keeps its editorial pin.
+        ref = slot["candidates"][0]
+    lead = hints(db, ref["item"], ref["revision"], ref["hash"]) if ref else {}
     return None, header, slot, lead, ledger, packet
 
 
-def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
+def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src, clocks):
     hold, header, slot, lead, ledger, packet = src
     # The only data crossing the engine boundary are explicit typed parameters.
     # The curated mapping retains origin but a mention tagged here is not a rule.
@@ -190,8 +200,14 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
     result = {"status": "HOLD", "reason": hold, "metrics": metrics}
     if hold:
         return result, {}
-    generated = engine.generate(job["family"], mutation, job["spec"], seed,
-                                max_attempts, deadline)
+    route = family(job["family"])
+    if mutation not in route.modes:
+        result["reason"] = "unsupported"
+        return result, {}
+    start = perf_counter()
+    generated = route.module.generate(job["family"], mutation, job["spec"], seed,
+                                      max_attempts, deadline)
+    clocks["generation"] += perf_counter() - start
     metrics.update(attempts=generated["attempts"], physical=generated["physical"])
     if "hold" in generated:
         result["reason"] = generated["hold"] if generated["hold"] in _REASONS else "search-exhausted"
@@ -206,7 +222,8 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
     draft = {**header, "row": row, "id": "c-mut-" + ident, "revision": 1,
              "author": "c-mutation-generator (machine draft)", "change": mutation,
              "plan": dict(reason={"numeric": "原典と同じ計算対象の数値改変。",
-                                  "condition": "運転方向ごとに異なる損失条件を扱う条件改変。",
+                                  "condition": ("運転方向ごとに異なる損失条件を扱う条件改変。"
+                                                if job["family"] == "hydro" else "原典に対応する条件改変。"),
                                   "inverse": "既知量と求める量を入れ替える逆問題。"}[mutation]
                                  + "原典との難易度・技能同等性は未校正。",
                           conditions="表示条件と制約の対応範囲内。",
@@ -217,6 +234,7 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
     blind = projection([draft])
     (visible,) = _json(blind)
     plan = {"version": engine_pin, "seed": seed, "family": job["family"], "mutation": mutation,
+            "familyContract": route.protocol,
             "officialSource": {"paper": header["source_paper"], "occurrence": header["occurrence"],
                                "sitting": header["sitting"], "number": slot["number"],
                                "section": slot["section"], "points": slot["points"],
@@ -227,11 +245,14 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
             "delivery": "HOLD"}
     files = {"plan.json": canonical(plan), "candidate.private.json": canonical([draft]),
              "blind.json": blind}
+    start = perf_counter()
     try:
-        check = engine.verify_visible(visible)
+        check = route.module.verify_visible(visible)
     except (ValueError, ArithmeticError):
         result["reason"] = "display-check-failed"
         return result, files
+    finally:
+        clocks["blindCheck"] += perf_counter() - start
     # Opening step: the checker was called with display data only.
     if (type(check["choice"]) is not int or not 1 <= check["choice"] <= 5
             or check.get("unique") is not True
@@ -242,6 +263,13 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
             or check["choice"] != part["correct"] or check["unit"] != generated["unit"]):
         result["reason"] = "opened-key-or-unit-mismatch"
         return result, files
+    verify_opened = getattr(route.module, "verify_opened", None)
+    if verify_opened:
+        try:
+            verify_opened(visible, check, part)
+        except (ValueError, KeyError, IndexError, ArithmeticError):
+            result["reason"] = "opened-explanation-mismatch"
+            return result, files
     metrics["verified"] = 1
     if row["figure"]:
         # Reviewed by the display parser for its bounded table/SVG grammar only.
@@ -262,6 +290,19 @@ def _build(job, mutation, seed, max_attempts, deadline, engine_pin, src):
     return result, files
 
 
+def display_identity(blind, occurrence):
+    """Conservative display equality only. Ignore run IDs and option order.
+    This does not prove equality of rearranged prose/diagrams or conceptual novelty.
+    """
+    (entry,) = _json(blind)
+    row = entry["row"]
+    parts = []
+    for p in row["parts"]:
+        labels = sorted(digest([c["text"], c["math"], c["cells"]]) for c in p["choices"])
+        parts.append([p["prompt"], p["formula"], p["columns"], labels])
+    return digest([occurrence, row["stem"], row["figure"], parts])
+
+
 def run(manifest, db_path, destination, *, seconds=30, max_attempts=64):
     _require(type(seconds) is int and 1 <= seconds <= 120
              and type(max_attempts) is int and 1 <= max_attempts <= 500)
@@ -277,33 +318,47 @@ def run(manifest, db_path, destination, *, seconds=30, max_attempts=64):
                  and all(type(s) is int and 0 <= s <= 2**63-1 for s in j["seeds"])
                  and all(m in ("numeric", "condition", "inverse") for m in j["modes"])
                  and len(set(j["modes"])) == len(j["modes"])
-                 and len(set(j["seeds"])) == len(j["seeds"]))
+                 and len(set(j["seeds"])) == len(j["seeds"])
+                 and isinstance(j.get("family"), str) and len(j["family"]) <= 40)
         count += len(j["seeds"]) * len(j["modes"])
     _require(count <= _MAX_RUNS)
-    version = digest([_raw(Path(module.__file__).read_bytes()) for module in
-                      (engine, c_source, c_workflow, c_producer, display_choices)] + [_raw(Path(__file__).read_bytes())])
-    results, stats = [], Counter()
+    modules = [engine, c_source, c_workflow, c_producer, display_choices,
+               c_mutation_common, c_mutation_families]
+    routes = {k: family(k) for k in sorted({j["family"] for j in jobs})}
+    common_pins = [_raw(Path(module.__file__).read_bytes()) for module in modules]
+    route_pins = {r.module.__name__: digest([_raw(Path(x.__file__).read_bytes())
+                                           for x in (r.module, *getattr(r.module, "VERSION_DEPS", ()))])
+                  for r in routes.values() if r is not None}
+    index = _raw(Path(__file__).read_bytes())
+    version = digest([common_pins, route_pins, index])
+    results, stats, times, counts, seen = [], Counter(), Counter(), Counter(), {}
     begin = time.monotonic()
     deadline = begin + seconds
     with c_source.readonly(db_path) as db:
         for j in jobs:
+            start = perf_counter()
             source_error = False
             try:
                 src = _source(j, db)
             except (ValueError, OSError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
                 source_error = True
+            times["source"] += perf_counter() - start
+            route = routes[j["family"]]
+            item_version = digest([common_pins, route_pins.get(route.module.__name__) if route else None, index])
             per_job = {k: v for k, v in j.items()
                        if k not in ("modes", "seeds", "source", "packet", "ledger")}
             for mutation in j["modes"]:
                 for seed in j["seeds"]:
-                    identity = digest([version, per_job, mutation, seed, max_attempts])
+                    identity = digest([item_version, per_job, mutation, seed, max_attempts])
                     dest = destination / identity
                     report = dest / "result.json"
                     cached = False
                     if source_error:
                         result = {"status": "HOLD", "reason": "source-missing-or-inconsistent", "metrics": {}}
                     elif os.path.lexists(report):
-                        result = _cache(dest, identity, version, max_attempts)
+                        start = perf_counter()
+                        result = _cache(dest, identity, item_version, max_attempts)
+                        times["cache"] += perf_counter() - start
                         cached = True
                     elif time.monotonic() >= deadline:
                         result = {"status": "HOLD", "reason": "deadline", "metrics": {}}
@@ -311,7 +366,7 @@ def run(manifest, db_path, destination, *, seconds=30, max_attempts=64):
                         if os.path.lexists(dest):
                             _private_dir(dest)
                         try:
-                            result, files = _build(j, mutation, seed, max_attempts, deadline, version, src)
+                            result, files = _build(j, mutation, seed, max_attempts, deadline, item_version, src, times)
                         except (ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError, ArithmeticError):
                             result, files = ({"status": "HOLD", "reason": "unsupported-or-invalid-plan",
                                               "metrics": {}}, {})
@@ -322,13 +377,29 @@ def run(manifest, db_path, destination, *, seconds=30, max_attempts=64):
                         elif result["reason"] != "deadline":
                             for name, data in files.items():
                                 _save(dest / name, data)
-                            result.update(job=identity, version=version,
+                            result.update(job=identity, version=item_version,
                                           files={name: _raw(data) for name, data in files.items()})
                             _save(report, canonical(result))
-                    results.append(dict(result, job=identity, cached=cached, mutation=mutation))
+                    report_row = dict(result, job=identity, cached=cached, mutation=mutation,
+                                      family=j["family"] if route else "unsupported")
+                    if result["status"] == "candidate" and "blind.json" in result.get("files", {}):
+                        signature = display_identity(_pin(dest / "blind.json", result["files"]["blind.json"]),
+                                                     src[1]["occurrence"])
+                        seen.setdefault(signature, []).append(report_row)
+                    counts[report_row["family"], result["status"], result["reason"]] += 1
+                    results.append(report_row)
                     if not cached:
                         stats.update(result["metrics"])
+    for entries in seen.values():
+        keeper = min(e["job"] for e in entries)
+        for e in entries:
+            if e["job"] != keeper:
+                e["duplicateOf"] = keeper
     return {"runs": results, "mechanical": dict(stats), "version": version,
+            "duplicateDisplays": sum(len({x["job"] for x in es})-1 for es in seen.values()),
+            "phaseMs": {key: round(v*1000, 2) for key, v in times.items()},
+            "counts": [{"family": k[0], "status": k[1], "reason": k[2], "count": v}
+                       for k, v in sorted(counts.items())],
             "elapsedMs": round((time.monotonic()-begin)*1000, 2), "admissions": 0}
 
 

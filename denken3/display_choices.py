@@ -20,7 +20,7 @@ _PREFIX = {"p": -12, "n": -9, "μ": -6, "m": -3, "c": -2, "d": -1,
 _UNITS = "A V W Ω Hz C F H s m J N T Wb VA var Wh Pa S rad".split()
 _SCALES = {p + u: (u, e) for u in _UNITS for p, e in _PREFIX.items()}
 _SCALES.update({p + f"m{n}": (f"m{n}", e*n) for n in (2, 3) for p, e in _PREFIX.items()})
-_SCALES.update({k: (k, 0) for k in ("", "回", "倍", "%", "°", "℃", "台", "個", "m/s", "m3/s")})
+_SCALES.update({k: (k, 0) for k in ("", "回", "倍", "%", "°", "℃", "台", "個", "m/s", "m3/s", "t/h")})
 _SCALES.update({"turn": ("回", 0), "°C": ("℃", 0)})
 _DECIMAL = r"(?:[0-9]{1,3}(?:(?:,[0-9]{3})+|(?: [0-9]{3})+)|[0-9]+)(?:[.][0-9]+)?|[.][0-9]+"
 _SCALAR = re.compile(
