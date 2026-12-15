@@ -293,11 +293,27 @@ async function api(request, env, path, extension, verifyRelease) {
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
-  if(personal && auth?.ok && env.PERSONAL_C_PIN && extension.instant?.readCAddendum &&
+  const studyIndex=catalog.personal?.study;
+  if(personal && auth?.ok && studyIndex){
+    const ownerStudy=env.HOST==="denken3-final.test" && env.LOCAL_STUDY_OWNER===code &&
+      catalog.personal.purpose==="denken3-owner-only-v1" && studyIndex.version===1 &&
+      studyIndex.policy==="personal_study_approved";
+    // The owner's cookie is necessary but not sufficient: an unrelated
+    // history identity cannot use these packets before a successful recovery.
+    if(!ownerStudy)auth.ok=false;
+    else{
+      const head=await db.prepare("SELECT * FROM private_study_head WHERE id=1").first();
+      auth.studyHead=head?.catalog===catalogPin?head:null;
+      auth.studyBlocked=new Set(JSON.parse(auth.studyHead?.withdrawals??"[]"));
+      auth.empirical=extension.instant.studyReleases(studyIndex,catalogPin);
+    }
+  }
+  if(personal && auth?.ok && (!studyIndex||auth.studyHead?.cpin===env.PERSONAL_C_PIN) && env.PERSONAL_C_PIN && extension.instant?.readCAddendum &&
       ["/api/courses","/api/instant","/api/start"].includes(path)){
     // Fail closed on this optional addendum only. Preserve the base catalog
     // and all started attempts if the isolated addendum is absent or broken.
-    auth.cEditions=await extension.instant.readCAddendum(catalog,catalogPin,()=>object(env,env.PERSONAL_C_PIN));
+    auth.cEditions=(await extension.instant.readCAddendum(catalog,catalogPin,()=>object(env,env.PERSONAL_C_PIN)))
+      .filter(e=>!auth.studyBlocked?.has(e.object)&&!auth.studyBlocked?.has(e.key));
   }
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
@@ -381,8 +397,10 @@ async function api(request, env, path, extension, verifyRelease) {
     // Suppress withdrawn offers, not their immutable records.
     const supply=auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!withdrawn(catalog,p,auth))}:catalog;
     let instant=personal&&auth?.ok?extension.instant.offerings(catalog,auth):[];
-    if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:false,F:false}));
-    const authoredSupply=auth?.retireAuthored?{authoredSupply:{status:"preparing",modes:["D","E","F"]}}:{};
+    if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:false,F:false,
+      ...(auth.studyHead&&bankTopics?{bankTopics}:{}),...(auth.studyHead&&bankF?{bankF}:{}),
+      ...(auth.studyHead&&bankSets?{bankSets}:{})}));
+    const authoredSupply=auth?.retireAuthored?{authoredSupply:{status:"preparing",modes:auth.studyHead?["D"]:["D","E","F"]}}:{};
     const response = reply(200,{...packet,...authoredSupply,courses,...(personal?{ready}:{}),
       ...(versioned ? {...describePools(supply,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});

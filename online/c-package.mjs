@@ -23,7 +23,7 @@ const tags=new Set(("svg g line path rect circle ellipse polyline polygon text t
 const attrs=new Set(("xmlns viewBox width height x y x1 x2 y1 y2 r rx ry cx cy stroke stroke-width fill "+
   "stroke-dasharray stroke-linecap stroke-linejoin points d text-anchor font-size font-weight "+
   "transform role aria-label scope rowspan colspan display stretchy mathvariant fence separator form").split(" "));
-function asset(s){
+export function asset(s){
   if(s==="")return true;
   if(typeof s!=="string"||s.length>524288||!/^<(svg|table|math)[ >]/.test(s))return false;
   const stack=[];
@@ -99,6 +99,19 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
         r.number===slots[i].number&&Array.isArray(r.positions)&&r.positions.length===slots[i].points.length&&
         r.positions.every(c=>Number.isSafeInteger(c)&&c>=1&&c<=5)),"C: key transcription frame mismatch");
   }
+  return formatFixedPacket(pkg,pin,receipt.evidence.paper,receipt.evidence.answers);
+}
+
+// Formatting and frame validation only. Does not create an admission.
+// Strict callers still pass checkedPacket; the isolated personal compiler
+// independently checks its pinned decision before invoking this function.
+export async function formatFixedPacket(pkg,pin,paper,answers){
+  const {rules,revision,frameSha,items,sourceDay}=pkg;
+  const {profile,slots,sitting}=rules,subject=profile.subject;
+  const packageSha=await fingerprint(pkg),v2=pkg.schema==="c-sitting-v2";
+  assert(hash(pin)&&hash(paper)&&hash(answers)&&hash(frameSha)&&frameSha===await fingerprint(rules)&&
+    Number.isSafeInteger(revision)&&revision>0&&(!v2||isCSetId(pkg.set_id)&&hash(pkg.keyTranscriptSha256)&&
+    answers!==pkg.keyTranscriptSha256),"C: invalid pins");
   assert(items.length===slots.length&&items.length<=20&&profile.maximum===100&&
     (subject==="law"?day(sourceDay)&&sourceDay<=profile.session&&day(profile.legal_reference_day):
      sourceDay===null&&profile.legal_reference_day===null),"C: incomplete or unsupported");
@@ -113,7 +126,7 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   const members={},objects=new Map(),rows=[],seen=new Set();
   for(const [i,x] of items.entries()){
     const slot=slots[i],row={...x.row,number:String(x.row.number)};
-    assert(x.subject===subject&&x.sitting===sitting&&x.source_paper===receipt.evidence.paper&&
+    assert(x.subject===subject&&x.sitting===sitting&&x.source_paper===paper&&
       x.day===profile.legal_reference_day&&hash(x.evidence)&&code(x.id)&&code(x.occurrence)&&
       !seen.has(x.occurrence)&&code(x.skill)&&isCanonicalTopic(subject,x.topic)&&
       ["numeric","condition","inverse","structure","knowledge","law"].includes(x.change),"C: slot trace");
@@ -142,7 +155,7 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
   await prepare(temp,course,packageSha,k=>objects.get(k),{ok:true,mode:"owner-personal",
     ownerMembers:new Map(Object.entries(members)),enforceDisplay:true});
   const traces=v2?{set_id:pkg.set_id,sourceDay,
-    sourceSha:await fingerprint([receipt.evidence.paper,receipt.evidence.answers,pkg.keyTranscriptSha256,items.map(i=>i.occurrence)]),
+    sourceSha:await fingerprint([paper,answers,pkg.keyTranscriptSha256,items.map(i=>i.occurrence)]),
     units:await Promise.all(items.map(unitOf))}:{};
   return {schema:v2?"c-fixed-v2":"c-fixed-v1",...traces,packageSha,pin,revision,frameSha,rules,rows,label,note:course.note,
     choices:course.choices,maximum:course.maximum,seconds:course.seconds};

@@ -11,13 +11,13 @@ export const runtimeModules=[
   "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
-export async function privateRuntime({pin,objects,page="",policy="",persist,cPin}){
+export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false}){
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
   const options={compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:[{type:"ESModule",path:resolve(root,"local-private.mjs"),
       contents:`import {personalHandler} from "./personal-entry.mjs";export default personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)});`},
       ...runtimeModules.map(n=>({type:"ESModule",path:resolve(root,n+".mjs")}))],
-    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(cPin?{PERSONAL_C_PIN:cPin}:{})},
+    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(study?{LOCAL_STUDY:"yes"}:{}),...(cPin?{PERSONAL_C_PIN:cPin}:{})},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
       START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
     d1Databases:{DB:"one-owner"},r2Buckets:{BANK:"workbooks"},
@@ -31,11 +31,32 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
       await db.batch(m.split(/;(?!\s*END;)/).map(x=>x.trim()).filter(Boolean).map(s=>db.prepare(s)));
     }
     for(const [k,b] of objects)await bucket.put("cbt/v1/"+k,b);
+    // Isolated test registration only. An old environment snapshot cannot
+    // replace the current head or undo an item withdrawal on a live D1.
+    if(study){
+      await db.prepare(`CREATE TABLE IF NOT EXISTS private_study_head(
+        id INTEGER PRIMARY KEY CHECK(id=1),catalog TEXT NOT NULL,cpin TEXT NOT NULL,
+        generation INTEGER NOT NULL,withdrawals TEXT NOT NULL)`).run();
+      await db.prepare("INSERT OR IGNORE INTO private_study_head VALUES(1,?,?,1,'[]')").bind(pin,cPin).run();
+    }
     const request=async(path,doc,{cookie="__Host-cbt_private="+key,site=origin,extra={}}={})=>
       instance.dispatchFetch(origin+path,{method:doc==null?"GET":"POST",
         headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,"Content-Type":"application/json"}),...extra},
         body:doc==null?undefined:JSON.stringify(doc)});
     return {instance,db,bucket,host,origin,key,history,request,
+      ...(study?{
+        // Operator only; never routed from a request or bundled with the app.
+        withdrawStudy:async digest=>{
+          if(!/^[0-9a-f]{64}$/.test(digest))throw new RangeError();
+          return (await instance.getD1Database("DB")).prepare(`UPDATE private_study_head SET generation=generation+1,
+            withdrawals=json_insert(withdrawals,'$[#]',?) WHERE id=1 AND catalog=?`).bind(digest,pin).run();
+        },
+        activateStudyC:async (expected,digest)=>{
+          if(!/^[0-9a-f]{64}$/.test(digest))throw new RangeError();
+          return (await instance.getD1Database("DB")).prepare(`UPDATE private_study_head SET generation=generation+1,cpin=?
+            WHERE id=1 AND catalog=? AND cpin=?`).bind(digest,pin,expected).run();
+        },
+      }:{}),
       mountC:digest=>instance.setOptions({...options,bindings:{...options.bindings,PERSONAL_C_PIN:digest}}),
       close:()=>instance.dispose()};
   }catch(e){await instance.dispose();throw e;}

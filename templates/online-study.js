@@ -103,7 +103,9 @@ function renderStudy(data) {
     }
   }
   if (path === "/practice") {
-    if(data.authoredSupply)studyNote(app,"E・Fの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。");
+    if(data.authoredSupply)studyNote(app,data.authoredSupply.modes?.includes("E")?
+      "E・Fの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。":
+      "本人専用・難易度未校正。出典が共通の改変問題を含む分野別練習です。");
     const query = new URLSearchParams(location.search);
     const topic = query.get("topic"), subject = query.get("subject");
     const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));

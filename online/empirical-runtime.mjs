@@ -133,7 +133,7 @@ async function resolveRows(bucket,selected,admitted,rules){
 // F sets only: keep original positions and all dependent parts. No renumbering,
 // no partial return, no substitution outside this weak topic. A bounded search
 // can decline an assembly; that is not proof of an empty bank.
-function practiceSet(candidates,count,seed,seen){
+export function practiceSet(candidates,count,seed,seen){
   const rotate=xs=>xs.length?xs.slice(seed%xs.length).concat(xs.slice(0,seed%xs.length)):[];
   const available=[...rotate(candidates.filter(c=>!seen(c))),...rotate(candidates.filter(seen))];
   if(new Set(available.map(c=>c.number)).size<count)return null;

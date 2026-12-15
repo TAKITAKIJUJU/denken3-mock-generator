@@ -1,5 +1,5 @@
 import {assemblePoolPlan} from "./assembly.mjs";
-import {fingerprint,prepare,permitted,summary,startableC} from "./contracts.mjs";
+import {fingerprint,prepare,permitted,summary,startableC,empiricalPlanPin} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
@@ -90,6 +90,9 @@ export function withdrawn(catalog,item,auth) {
   if(!auth?.retireAuthored)return false;
   const mode=item?.edition?.mode ?? item?.mode;
   if(mode==="C" || mode==="A")return false;
+  if(auth.studyHead&&["E","F"].includes(mode)&&item.generated?.kind==="bank-practice"&&
+    item.generated.study==="personal_study_approved"&&empiricalPlanPin(auth,item)&&
+    item.generated.empirical.items.every(k=>!auth.studyBlocked.has(k)))return false;
   if(!["B","E","F"].includes(mode) || item.generated)return true;
   return !Array.isArray(item.keys)||!item.keys.length||item.keys.some(key=>{
     const origin=catalog.members?.[key]?.binding?.meta?.origin;
@@ -253,11 +256,14 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
     AND json_extract(a.plan,'$.generated.kind')='fixed-c'
     AND json_extract(a.plan,'$.edition.rules.sitting')=?
     AND json_extract(a.plan,'$.generated.set_id')=?)`:"";
+  const studyGuard=auth?.studyHead?` AND EXISTS(SELECT 1 FROM private_study_head
+    WHERE id=1 AND catalog=? AND cpin=? AND generation=?)`:"";
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
-      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${freshGuard}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
-      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(fresh?[plan.edition.rules.sitting,plan.generated.set_id]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
+      FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${freshGuard}${studyGuard}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
+      .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(fresh?[plan.edition.rules.sitting,plan.generated.set_id]:[]),
+        ...(auth?.studyHead?[auth.studyHead.catalog,auth.studyHead.cpin,auth.studyHead.generation]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src
@@ -304,7 +310,8 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
     const {prior_member:member,prior_family:family,prior_source:original} = events[i];
     // Newly approved C packages bind the designated skill without
     // requiring a calibrated difficulty or step count.
-    const skills=meta.demand?.skills??(plan.generated?.set_id&&mode==="C"?meta.secondary:[]);
+    const skills=meta.demand?.skills??((plan.generated?.set_id&&mode==="C")||
+      plan.generated?.study==="personal_study_approved"?meta.secondary:[]);
     return q.parts.map((p,j)=>{
       const chosen = answers[p.slot];
       const status = q.optional && selected!==q.number ? (selected===null?"unselected":"excluded")
