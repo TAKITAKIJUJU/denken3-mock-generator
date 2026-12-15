@@ -3,6 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {basePin,fixture,readEvidence} from "./c-package-fixture.mjs";
 import {fixtureSet,repin} from "./c-retake-fixture.mjs";
+import {compareCScoredPaths} from "./c-retake-review.mjs";
 import {cAddendum} from "./c-package.mjs";
 import {validCIndex,validCPacket,startableC,fingerprint} from "./contracts.mjs";
 
@@ -58,11 +59,24 @@ test("B03: choice ordering, ID, explanation changes are not fresh; numeric shape
   await assert.rejects(build(a,await repin(b)));
   b.pkg.items.at(-1).row.stem=b.pkg.items.at(-1).row.stem.replace("100","123");
   b.pkg.items.at(-1).change="numeric";
-  const [x,y]=(await build(a,await repin(b))).index.editions;
+  const release=await build(a,await repin(b));
+  const [x,y]=release.index.editions;
   assert.deepEqual(x.units.map(u=>u.shape),y.units.map(u=>u.shape));
   assert.equal(x.units.filter((u,i)=>u.variant===y.units[i].variant).length,17);
   assert.notEqual(x.units[0].content,y.units[0].content);
   assert.equal(y.units.at(-1).change,"numeric");
+  const prior=packet(release,0),candidate=packet(release,1);
+  const report=await compareCScoredPaths(release.index,basePin,prior,candidate);
+  const zero={majors:0,fields:0,points:0},one={majors:1,fields:2,points:10};
+  assert.equal(report.hasUnchangedScoredPath,true);
+  assert.deepEqual(report.minChangedSlotExposure,zero);
+  assert.deepEqual(report.maxChangedSlotExposure,one);
+  assert.deepEqual(report.routes.map(x=>x.totals),
+    [{majors:17,fields:20,points:100},{majors:17,fields:20,points:100}]);
+  assert.deepEqual(report.routes[1].sameMaskedShapeExposure,one);
+  assert.deepEqual(report.routes[1].changedByDeclaredSourceClass.numeric,one);
+  await assert.rejects(compareCScoredPaths(release.index,basePin,prior,prior));
+  await assert.rejects(compareCScoredPaths(release.index,basePin,prior,{...candidate,choices:[]}));
 });
 
 test("A09/B05: receipt, edition, stored bytes and packet metadata must agree",async()=>{
