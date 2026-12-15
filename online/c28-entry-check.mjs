@@ -308,6 +308,20 @@ async function run(){
     check(oldGrade.result?.maximum===100&&oldGrade.review,"grade_old_after_stop");
     assert.deepEqual(await count("GUEST_DB"),newPublicCounts);
     mark("new and old owner attempts grade and survive stop; public history unchanged");
+    phase="compatible_C27_rollback";
+    const headSql="SELECT catalog,cpin,generation,withdrawals FROM private_study_head WHERE id=1";
+    const headBefore=await (await db()).prepare(headSql).first();
+    const oldAndNewOwnerCounts=await count("DB");
+    await m.setOptions({...options,modules:beforeOptions.modules});
+    const returned=await api("session",{cookie:both,doc:{id:a.id}});
+    check(returned.result?.score===graded.result.score&&returned.result?.maximum===100&&returned.review,"rollback_keeps_c28_attempt");
+    const legacy=await api("session",{cookie:both,doc:{id:priorOwner.id}});
+    check(legacy.result?.score===oldGrade.result.score&&legacy.review,"rollback_keeps_c27_attempt");
+    assert.deepEqual(await (await db()).prepare(headSql).first(),headBefore);
+    assert.deepEqual(await count("DB"),oldAndNewOwnerCounts);
+    assert.deepEqual(await count("GUEST_DB"),newPublicCounts);
+    check(!trainingShown(await api("courses",{cookie:both})),"rollback_does_not_reactivate");
+    mark("compatible C27 software rollback preserved both graded editions, both history stores and the inactive head");
   }finally{
     await m.dispose();
   }
