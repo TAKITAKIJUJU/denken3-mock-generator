@@ -21,7 +21,8 @@ def family(name):
         return Family(c_mutation_engine, ("power:水力発電",),
                       ("numeric", "condition", "inverse"), "hydro-display-v1")
     modules = {"dc": "c_mutation_dc", "line": "c_mutation_line",
-               "steam-turbine": "c_mutation_third"}
+               "steam-turbine": "c_mutation_third", "ac": "c_mutation_ac",
+               "cap": "c_mutation_cap"}
     if not isinstance(name, str) or name not in modules:
         return None
     module = import_module("." + modules[name], __package__)

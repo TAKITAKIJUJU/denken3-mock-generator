@@ -122,3 +122,72 @@ def test_selected_projection_pins_occurrence_and_never_exports_old_answers():
         assert report["items"] == report["targets"] == len(report["selected"]) == 1
         assert report["occurrences"] == len(report["selected"][0]["occurrences"]) == 2
         assert b"NO_COPY" not in canonical(report)
+
+
+@pytest.mark.parametrize(("literal", "expected"), [
+    ("２．５×１０⁻³", "1/400"), (r"２\times10^{-3}", "1/500"), ("1/8", "1/8"),
+    (r"\frac{7}{8}", "7/8"), ("3E+2", "300"), ("−０．２", "-1/5"),
+])
+def test_typed_trace_exact_grammar(literal, expected):
+    assert str(mm._read_value(literal)) == expected
+
+
+@pytest.mark.parametrize("invalid", ["1/0", "9e300", "NaN", "sqrt(3)", "2**9", "5k", True, "1+2", "1×10"])
+def test_no_algebra_overflow_or_unsourced_conversion(invalid):
+    assert mm._read_value(invalid) is None
+
+
+def test_labeled_steam_conversion_and_nonterminating_ratio_hold():
+    p = mm.propose("power:汽力発電", "A", "タービン出力が３．６×１０⁴ kW タービン入口エンタルピー3.6MJ/kg", [], [], {})
+    assert p["offers"]["shaft_mw"][0]["value"] == 36
+    assert p["offers"]["inlet_kjkg"][0]["value"] == 3600
+    assert {q["unit"] for q in p["quantities"]} == {"W", "J/kg"}
+    bad = line("力率cosφ1=2/3(遅れ)")
+    assert "precision-review" in bad["notes"] and "pf1_pct" not in bad["offers"]
+
+
+def test_source_conflicts_not_resolved_by_relabeling():
+    rows = [dict(symbol="R_1", value="2", unit="kΩ", meaning="左上抵抗"),
+            dict(symbol="R1", value="3", unit="kΩ", meaning="右上抵抗")]
+    p = mm.propose("theory:直流回路", "A", "電圧は一定ではなく  V[V] の値は", rows, [], {})
+    assert {"inconsistent-symbol", "unit-mismatch", "negation-or-conflict"} <= set(p["notes"])
+    assert [q["state"] for q in p["quantities"]] == ["ambiguous", "ambiguous", "unknown"]
+    assert p["delivery"] == "HOLD" and not p["offers"]
+
+
+def test_signed_ac_leads_do_not_backfill_unknowns_or_mix_states():
+    def ac(rows, diagram):
+        return mm.propose("theory:単相交流", "A", "コンデンサと抵抗の直列 周波数を変えて求める", rows, diagram, {})
+
+    rows = [dict(symbol="I_1", value="1/4", unit="A"), dict(symbol="f_1", value="0.2", unit="kHz"),
+            dict(symbol="f_2", value="0.4", unit="kHz"), dict(symbol="V", value=8, unit="V", meaning="最大値")]
+    g = dict(sources=[dict(type="ac_voltage_source", connected_nodes=["a", "b"])],
+             components=[dict(type="capacitor", connected_nodes=["b", "c"]),
+                         dict(type="resistor", connected_nodes=["c", "a"], value=500, unit="Ω")])
+    p = ac(rows, [{"evidence": g}])
+    assert p["offers"]["i_mA"][0]["value"] == 250
+    assert p["offers"]["next_hz"][0]["value"] == 400
+    assert "r_ohm" not in p["offers"] and "v_rms" not in p["offers"]
+    assert "rms-conflict" in p["notes"] and "unsupported-connection" not in p["notes"]
+    g["components"][0]["connected_nodes"] = ["a", "b"]
+    bad = ac(rows + [dict(symbol="I_2", value=2, unit="A")], [{"evidence": g}])
+    assert {"multiple-operating-points", "unsupported-connection"} <= set(bad["notes"])
+    assert "i_mA" not in bad["offers"] and bad["delivery"] == "HOLD"
+
+
+def test_capacitor_ratio_orientation_and_independent_check():
+    p = mm.propose("theory:静電気", "A", "充電された静電容量C[F]のコンデンサと充電されていない静電容量"
+                   "(2/5)C[F]のコンデンサを並列接続。蓄えられたエネルギー", [], [], {})
+    assert p["state"] == "ambiguous" and p["delivery"] == "HOLD"
+    assert "verify-capacitance-ratio" in p["notes"]
+    result = mm.compare(p, dict(ratio_n=5, ratio_d=2, target="stored", q2_mc=0))
+    assert result["mismatch"] == ["ratio_n", "ratio_d"]
+    assert p["offers"]["ratio_n"][0]["value"] == 2
+
+
+def test_capacitor_switch_charge_and_unit_checks():
+    p = mm.propose("theory:静電気", "A", "スイッチS 電荷 C_1=0.003F C_2=1mF Q_1=0.2C "
+                   "Q_2=0C 消費されるエネルギー", [], [], {})
+    gold = dict(c1_mf=3, c2_mf=1, q1_mc=200, q2_mc=0, target="loss")
+    assert set(mm.compare(p, gold)["matched"]) == set(gold)
+    assert p["state"] == "ambiguous" and "verify-charge-and-switch-state" in p["review"]
