@@ -76,6 +76,7 @@ function studyLink(parent, label, href) {
 
 function studySelect(parent, label, options, initial) {
   const wrap = element("label", label, parent);
+  wrap.className = "cbt-study-select";
   const select = element("select", undefined, wrap);
   select.setAttribute("aria-label", label);
   for (const [value, text] of options) {
@@ -90,6 +91,54 @@ function studyNote(parent, text) {
   element("p", text, parent).className = "secondary";
 }
 
+// Keep local jumps out of the session history. A hash change on the same
+// page would make popstate reload the catalog and reset unsaved filters.
+function studyJumps(parent, label, targets) {
+  const nav = element("nav");
+  nav.className = "cbt-jumps";
+  nav.setAttribute("aria-label", label);
+  for (const [name,section] of targets) {
+    if (!section) continue;
+    button(nav, name, () => {
+      focusHeading(section.querySelector("h2"));
+      section.scrollIntoView({block:"start"});
+    });
+  }
+  if (nav.children.length) parent.prepend(nav);
+}
+
+function studyModeMenu(data, guest, mockAvailable) {
+  const catalog = studyPanel("学習モード");
+  catalog.classList.add("cbt-modes");
+  const bank = guest ? [] : data.instant ?? [];
+  const drills = data.topicDrills.some(pool => pool.candidateCount > 0);
+  const instantA = data.instant?.some(p => p.C);
+  const topics = bank.some(p=>p.bankTopics?.length);
+  const reinforce = bank.some(p=>p.bankF);
+  // These are links to selection or availability, never direct start buttons.
+  for (const [id,path,fragment,offered] of [
+    ["C","/mock",instantA ? "#annual" : "",mockAvailable("C")],
+    ["D","/mock","#original",mockAvailable("D")],
+    ["E","/practice","#topics",topics || drills],
+    ["F","/practice",reinforce ? "#bank-reinforce" : "#reinforce",reinforce || (data.completionStudy && drills)],
+  ]) {
+    const label = studyModeName(id);
+    const link = studyLink(catalog, undefined, path + (!data.hold && offered ? fragment : ""));
+    link.classList.add("cbt-mode");
+    link.setAttribute("aria-label", label);
+    element("span",wireMode(id),link).className = "cbt-mode-id";
+    element("span",formalStudy.get(id)[1],link).className = "cbt-mode-title";
+    if (data.hold || !offered) {
+      const status = element("span", data.hold ? "承認確認中" :
+        id==="D" && !guest ? "準備中" : "未登録",link);
+      status.className = "cbt-state";
+      status.id = "supply-" + wireMode(id);
+      link.setAttribute("aria-describedby", status.id);
+    }
+  }
+  if (data.history.some(item=>item.result)) studyLink(catalog,"弱点候補を確認","/analysis#weakness");
+}
+
 function renderStudy(data) {
   const path = location.pathname;
   main.classList.add("study");
@@ -102,17 +151,21 @@ function renderStudy(data) {
     } else anchor.removeAttribute("aria-current");
   }
   const guest=document.documentElement.dataset.cbtChannel==="guest";
-  document.querySelector(".site-head .notice").textContent = guest ? "登録・キー入力なしで学習できます。履歴はこのブラウザーにひも付きます。" :
-    data.personal ? "利用できる教材を表示しています。学習履歴は現在のセッションにひも付きます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  document.querySelector(".site-head .notice").textContent = guest ? "登録・キー入力なし。履歴はこのブラウザーにひも付きます。" :
+    data.personal ? "履歴は現在のセッションにひも付きます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
 
   if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
-  if (formalModes && path === "/") {
-    const catalog=studyPanel("学習モード");
-    for(const id of ["C","D","E","F"]) studyLink(catalog,studyModeName(id),["C","D"].includes(id)?"/mock":"/practice");
-  }
+  // A mixed mock / empirical flag cannot announce formal B supply.
+  const originalMocks = formalModes && !guest && !data.hold
+    ? (data.instant??[]).filter(p=>p.D&&p.originalMock===true) : [];
+  const mockAvailable = key => formalModes && key==="D" ? originalMocks.length>0 :
+    !data.hold && (courseList.some(c=>c.mode===key && c.available!==false) ||
+      data.variableMocks.some(p=>p.mode===key && p.candidateCount>0) ||
+      data.instant?.some(p=>p[key] || (key==="D" && p.empirical)));
   if (path === "/analysis") return studyAnalysis(data);
   if (path === "/" || path === "/history") resumeRows(data.history);
-  if ((path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
+  if (formalModes && path === "/") studyModeMenu(data,guest,mockAvailable);
+  if (!data.hold && (path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
     const box=studyPanel("生成済み・未受験");
     for(const p of data.ready){
       const line=element("div",undefined,box);line.className="course-row";
@@ -123,7 +176,7 @@ function renderStudy(data) {
     }
   }
   if (path === "/mock" || path === "/") {
-    if (path === "/") {
+    if (path === "/" && !formalModes) {
       const next = studyPanel("次の学習");
       if (!data.hold && !courseList.length && !data.variableMocks.length && !data.topicDrills.length && !data.instant?.some(p=>p.C||p.D||p.empirical||p.bankTopics?.length||p.bankF))
         element("p", "現在、受験できる教材は登録されていません。", next);
@@ -133,16 +186,16 @@ function renderStudy(data) {
       studyLink(links, "模試を選ぶ", "/mock");
       studyLink(links, "分野を選ぶ", "/practice");
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
-    } else {
+    } else if (path === "/mock") {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, formalModes ? "年度別過去問改変模試と完全オリジナル模試のうち、承認済みの教材を選べます。" : guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
+      if (!formalModes) studyNote(guide, guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
         "年度別の改変模試や、公式過去問を組み合わせた模試から選べます。");
-      // Formal B is offered only through the owner-only original mock grant.
-      // An older mixed mock or empirical flag cannot announce formal supply.
-      const originalMocks = formalModes && !guest && !data.hold
-        ? (data.instant??[]).filter(p=>p.D&&p.originalMock===true) : [];
+      const modes = element("ul",undefined,guide);
+      modes.className = "cbt-availability";
       if (formalModes && !guest && !data.hold) {
+        element("h3","B の科目別状況",guide);
         const statusBySubject = element("ul",undefined,guide);
+        statusBySubject.className = "cbt-subjects";
         statusBySubject.setAttribute("aria-label","完全オリジナル模試の科目別提供状況");
         const offered = new Set(originalMocks.map(p=>p.subject));
         for (const [subject,label] of studySubjects)
@@ -150,41 +203,38 @@ function renderStudy(data) {
       } else if (!formalModes && data.authoredSupply && !guest && !data.instant?.some(p=>p.D||p.empirical)) {
         studyNote(guide,"Dの新方式による教材は準備中です。開始済みの受験は履歴から開けます。");
       }
+      if (formalModes && !data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
       if (originalMocks.length) studyInstant({...data,instant:originalMocks},"D");
       if (!formalModes && !data.hold && !guest && data.instant?.some(p=>p.empirical)) studyInstant(data,"D",true);
       if (!formalModes && !data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
-      if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
-      const available = key => formalModes && key==="D" ? originalMocks.length>0 :
-        !data.hold && (courseList.some(c => c.mode === key) ||
-        data.variableMocks.some(c => c.mode === key) || data.instant?.some(p=>p[key]||(key==="D"&&p.empirical)));
-      const modes = element("ul",undefined,guide);
+      if (!formalModes && !data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
       for (const [code,label] of studyModes) {
         if (["E","F"].includes(code) || (formalModes&&["A","B"].includes(code))) continue;
-        const status = available(code) ? "利用可" : data.hold ? "承認確認中" : guest && (code==="C"||formalModes&&code==="D") ?
+        const status = mockAvailable(code) ? "利用可" : data.hold ? "承認確認中" : guest && (code==="C"||formalModes&&code==="D") ?
           "キーなしで利用できる教材は未登録" : code==="D" ? "新方式の教材は準備中" : "この入口では提供していません";
         element("li", `${studyModeName(code)}：${status}`, modes);
       }
     }
-    if (!data.hold && (!guest || courseList.length)) fixedCourses();
-    if (data.jobs && path === "/mock") studyJobs(true);
-    if (path === "/mock") {
+    if (!data.hold && (courseList.length || (!formalModes && !guest))) fixedCourses();
+    if (data.jobs && path === "/mock" && !data.hold) studyJobs(true);
+    if (path === "/mock" && !data.hold) {
       for (const pool of data.variableMocks) studyPool(pool);
-      if (!formalModes && !data.variableMocks.length && !data.hold)
+      if (!formalModes && !data.variableMocks.length)
         element("p", "可変編成できる模試は未登録です。", app);
     }
   }
-  if (path === "/practice") {
+  if (path === "/practice" && !data.hold) {
     if(data.authoredSupply)studyNote(app,data.authoredSupply.modes?.includes("E")?
       (formalModes?"C・Dの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。":"E・Fの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。"):
       "難易度未校正。出典が共通の改変問題を含む分野別練習です。");
     const query = new URLSearchParams(location.search);
     const topic = query.get("topic"), subject = query.get("subject");
     const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));
-    const bank = guest||data.hold ? [] : (data.instant||[]).filter(x=>x.bankTopics?.length || x.bankF);
+    const bank = guest ? [] : (data.instant||[]).filter(x=>x.bankTopics?.length || x.bankF);
     const bankTopic = bank.some(x=>(!subject||x.subject===subject)&&x.bankTopics?.includes(topic));
-    if (topic && !target && !bankTopic && !data.hold)
+    if (topic && !target && !bankTopic)
       showMessage("指定分野の演習は未登録です。別の分野を選んでください。");
-    if (!data.topicDrills.length && !data.hold && !bank.some(x=>x.bankTopics?.length))
+    if (!data.topicDrills.length && !bank.some(x=>x.bankTopics?.length))
       element("p", "分野別演習の教材は未登録です。", app);
     if (bank.length) {
       studyBank(bank, "E", subject, topic);
@@ -194,13 +244,13 @@ function renderStudy(data) {
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
     // Formal D may be available via the approved bank or a topic pool,
     // but neither authorizes the retired instant/F generation button.
-    if (!formalModes && !data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
+    if (!formalModes && data.instant?.some(p=>p.F)) studyInstant(data,"F");
     if (data.completionStudy) {
       // An approved personal bank and the original-source pool are separate.
       // Do not contradict the available bank with an empty legacy panel.
       if (data.topicDrills.length || !bank.some(x=>x.bankF)) studyReinforce(data);
     }
-    else studyNote(app, "分野を自分で選ぶ演習です。"+studyModeName("F")+"は利用できません。");
+    else if (!bank.some(x=>x.bankF)) studyNote(app, "分野を自分で選ぶ演習です。"+studyModeName("F")+"は利用できません。");
   }
   if (path === "/history" || path === "/") {
     historyPanel(data.history, data.before);
@@ -210,17 +260,24 @@ function renderStudy(data) {
       studyLink(access,"保存済み履歴・利用権限を確認する","/private-login");
     }
     if (path === "/history" && data.jobs) studyJobs(false);
-    if (path === "/history" && data.completionStudy) studyMistakes(data);
+    if (path === "/history" && data.completionStudy) {
+      const mistakes = studyMistakes(data);
+      if (data.history.some(item=>item.result)) studyJumps(app,"履歴内の移動",[["誤答・未回答を探す",mistakes]]);
+    }
   }
+  // The catalog loads asynchronously, after the browser's fragment lookup.
+  if (formalModes && !data.hold && ["#annual","#original","#topics"].includes(location.hash))
+    app.querySelector(location.hash)?.scrollIntoView({block:"start"});
 }
 
 function studyPool(pool, initialTopic = "all") {
   const drill = pool.mode === "E";
   const title = studyFormat({...pool, format:drill ? "topic_drill" : "variable_mock"});
   const section = studyPanel(title);
+  if (formalModes && drill && pool.candidateCount && !document.getElementById("topics")) section.id = "topics";
   element("p", pool.label, section);
   if (!drill) element("p", courseFacts(pool), section).className = "summary-line";
-  studyNote(section, "候補 " + pool.candidateCount + "大問 · 保留 " + pool.heldCount + "大問。重複や履歴などの条件で実際の出題数は変わります。");
+  studyNote(section, "候補 " + pool.candidateCount + "大問 · 保留 " + pool.heldCount + "大問。出題数は履歴や重複で変わります。");
   if (!pool.candidateCount) {
     element("p", pool.heldCount ? "承認保留（HOLD）のため開始できません。" : "候補が不足しています。", section);
     return;
@@ -239,7 +296,7 @@ function studyPool(pool, initialTopic = "all") {
   studyNote(section, drill
     ? "初見優先では既見や不明の問題で補いません。Bの小問はまとめて出題し、全欄を採点します。"
     : "初見優先では不足時に既見や不明の問題も使います。初見のみにすると不足時は開始できません。");
-  studyNote(section, "初見はこのサイトで記録した問題・系列・原典の履歴に基づきます。サイト外の学習は含みません。");
+  studyNote(section, "初見の判定には、サイト内の問題・系列・原典の履歴だけを使います。");
   const details = element("details", undefined, section);
   element("summary", "編成番号を指定する場合", details);
   const wrapper = element("div", undefined, details);
@@ -326,9 +383,12 @@ function studyMetric(parent, title, m) {
   const row = element("div", undefined, parent);
   row.className = "study-metric";
   element("h3", title, row);
-  element("p", m.gradedParts
-    ? "正答率 " + percent(m.accuracyPermille) + " · 得点率 " + percent(m.pointRatePermille)
-    : "採点データなし", row);
+  if (m.gradedParts) {
+    const rates = element("p",undefined,row);
+    rates.className = "cbt-metric-rates";
+    element("span","正答率 " + percent(m.accuracyPermille),rates);
+    element("span","得点率 " + percent(m.pointRatePermille),rates);
+  } else element("p","採点データなし",row);
   studyNote(row, m.attempts + "受験 · 採点" + m.gradedParts + "欄 · " +
     m.earnedPoints + " / " + m.maxPoints + "点 · 失点" + m.lostPoints + "点");
   studyNote(row, "解答" + m.answeredParts + "欄（正解" + m.correctParts + "・誤答" + m.wrongParts +
@@ -362,7 +422,10 @@ function studyTrend(parent, title, records) {
     for (const [cx,cy] of points) draw("circle",{cx,cy,r:3,fill:"#155598"});
     studyNote(details,"得点率 0〜100% · 左から古い順（直近" + recent.length + "回）。");
   }
-  const table = element("table", undefined, details);
+  // Keep the plot visible without pushing the next section hundreds of rows down.
+  const ledger = records.length > 5 ? element("details", undefined, details) : details;
+  if (ledger !== details) element("summary", "全" + records.length + "回の明細", ledger);
+  const table = element("table", undefined, ledger);
   element("caption",title + " · 新しい順",table);
   const header = element("tr", undefined, element("thead",undefined,table));
   for (const label of ["採点・形式","得点・満点","得点率・目安"])
@@ -408,6 +471,10 @@ function studyFilters(parent, options, query, topicName) {
     if(formalModes){args.set("modeVersion","2");if(args.has("mode"))args.set("mode",wireMode(args.get("mode")));}
     location.assign("/analysis?" + args);
   },true);
+  // Capture the applied values, not subsequent edits awaiting submission.
+  return [...controls].filter(([key,c])=>c.value && (key!=="mode" || c.value!=="all"))
+    .map(([key,c])=>(key==="secondary" ? "副分野：" : key==="topic" ? "主分野：" : "")+
+      c.selectedOptions[0].textContent).join(" · ");
 }
 
 async function studyAnalysis(catalog) {
@@ -439,16 +506,20 @@ async function studyAnalysis(catalog) {
     return studyPrimaryName(info);
   };
   const filters = studyPanel("集計条件",holder);
-  studyFilters(filters,options,query,topicName);
+  filters.classList.add("cbt-analysis-filters");
+  const shortcuts = [];
+  const applied = studyFilters(filters,options,query,topicName);
   if (Number.isInteger(data.activityAllSeconds)) {
     element("p","全科目の学習活動時間 " + formatDuration(data.activityAllSeconds) + "（測定区間の推定・重複除外）",filters);
     if (data.activityAllTruncated || data.activityAllMissing)
       studyNote(filters,"科目ごとに直近250受験まで。未計測の履歴や集計範囲外の時間は含みません。");
   }
   if (data.truncated)
-    element("p", "件数上限のため、この科目と旧履歴はそれぞれ直近" + data.limit + "件までの部分集計です。", filters).className = "message";
+    element("p", "件数上限のため、この科目と旧履歴はそれぞれ直近" + data.limit + "件までの部分集計です。", holder).className = "message";
   if (trend.length) {
     const summary = studyPanel("得点推移",holder);
+    element("p",applied,summary).className = "summary-line";
+    shortcuts.push(["集計条件へ",filters]);
     studyNote(summary, "採点済みの受験のみ。分野指定時も、該当する受験全体の得点と経過時間を示します。");
     const reference = benchmark.eligible
       ? "60%の目安に到達 " + benchmark.reached + " / " + benchmark.eligible + "回（" + (100 * benchmark.reached / benchmark.eligible).toFixed(1) + "%）"
@@ -459,17 +530,20 @@ async function studyAnalysis(catalog) {
     element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 " + activity,summary);
     if (data.activityCoverageIncomplete) studyNote(summary,"未計測・部分集計の履歴があります。表示値は全学習時間ではありません。");
     studyTrend(summary,"フル模試",trend.filter(r => !["E","F"].includes(r.mode)));
-    studyTrend(summary,"分野別演習",trend.filter(r => ["E","F"].includes(r.mode)));
+    studyTrend(summary,"分野別・弱点補強演習",trend.filter(r => ["E","F"].includes(r.mode)));
+    holder.append(filters);
     const metrics = studyPanel("採点欄の集計",holder);
     studyNote(metrics, "正答率は採点欄数、得点率は対象配点が分母です。未回答は失点、除外・選択未確定の候補は集計外。選択未確定でも模試全体の満点は変わりません。");
     studyMetric(metrics,"対象欄の合計（模試と演習を含む）",totals);
     const names = new Map([["fixed","固定模試"],["variable_mock","可変模試"],["topic_drill","分野別演習"],["weakness_drill","弱点補強"]]);
     for (const item of formats || []) studyMetric(metrics,names.get(item.format),item);
     const fields = studyPanel("主分野別",holder);
+    shortcuts.push(["分野別へ",fields]);
     studyNote(fields,"各欄は主分野に一度だけ計上。副分野は絞り込み専用です。");
     for (const row of topics) studyMetric(fields,topicName(row.topic),row);
     if(data.skills?.length) {
       const skills=studyPanel("要求技能別",holder);
+      shortcuts.push(["技能別へ",skills]);
       studyNote(skills,"技能が登録された欄のみ。複数の技能を含む欄はそれぞれに集計します。弱点候補は表示中の条件で2受験・10欄以上から判定します。");
       for(const row of data.skills)
         studyMetric(skills,row.topic+(row.state==="weak"?" · 弱点候補":row.state==="insufficient_data"?" · データ不足":""),row);
@@ -479,9 +553,10 @@ async function studyAnalysis(catalog) {
     studyMetric(seen,"初見",exposure.firstSeen);
     studyMetric(seen,"既見・再受験",exposure.repeat);
     studyMetric(seen,"不明",exposure.unknown);
-  } else element("p","この条件に該当する採点済みデータはありません。",holder);
+  } else holder.prepend(element("p","この条件に該当する採点済みデータはありません。"));
   const weak = studyPanel("弱点候補",holder);
   weak.id = "weakness";
+  if (trend.length) studyJumps(holder,"分析内の移動",[["弱点候補へ",weak],...shortcuts]);
   studyNote(weak, "選んだ科目の直近90日間を、他の絞り込み条件にかかわらず集計。主分野ごとに採点10欄以上かつ2受験以上で判定します。");
   studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。");
   if (catalog.completionStudy && data.weaknessComplete && weaknesses.some(row => row.state === "weak")) {
@@ -628,6 +703,7 @@ function studyBank(bank,mode,subject,topic) {
     return;
   }
   const section=studyPanel(formalModes?studyModeName(mode)+" · 承認済みバンク":mode==="E"?"E 分野別 · 承認済みバンク":"F 弱点補強 · 承認済みバンク");
+  if (formalModes && mode==="E") section.id = "topics";
   studyNote(section,(mode==="E"?"選んだ分野から大問を1問選びます。":
     "直近90日・2受験・10欄以上で確認できた弱点を1分野選びます。")+
     "新規作問ではありません。既に見た問題や、同じ原典からの改変を含むことがあります。");
@@ -691,6 +767,7 @@ function studyBank(bank,mode,subject,topic) {
 
 function studyInstant(data,mode,empirical=false) {
   const section=studyPanel(formalModes?studyModeName(mode):empirical?"D 筆記試験再現型":mode==="D"?"D 必要なときに模試を生成":mode==="C"?"C 年度別の改変模試":"F 弱点から新しい問題を作る");
+  if (formalModes) section.id = mode==="C" ? "annual" : "original";
   if(mode==="F")section.id="fresh-weakness";
   studyNote(section,empirical?"公開された筆記試験を基準に、分野・配点・形式を保って承認済みの設問を組み合わせます。再出題の区分が未確定の箇所は、観測と矛盾しない範囲に限ります。非公開のCBT問題を集計したものではありません。":mode==="D"?(formalModes?"承認済みの完全オリジナル問題だけを編成します。":"生成ルールで新しく作った設問と、監査済みの既存設問を組み合わせます。完全新作一回分ではありません。"):mode==="C"?"年度・配点を保った改変模試です。同じ回に複数セットがあれば、未出題の版を優先できます。数値だけの変更も含みます。":"保存済み採点から弱点を判定し、対応するルールがある場合に新しい問題を出します。");
   const choices=data.instant.filter(x=>x[empirical?"empirical":mode]).map(x=>[x.subject,x.label]);
@@ -743,7 +820,7 @@ function studyInstant(data,mode,empirical=false) {
       status.textContent="";
       createDialog(mode==="C"?"受験前の確認":"生成結果","sheet",(inside,dialog)=>{
         element("p",p.label,inside);
-        element("p",courseFacts(p),inside);
+        element("p",courseFacts(p),inside).className = "summary-line";
         studyNote(inside,p.note);
         studyNote(inside,"開始するまで計時しません。");
         button(inside,"開始する",()=>{if(dialog.open){dialog.close();open({planId:p.planId},true);}},true);
@@ -857,10 +934,12 @@ function studyMistakes(catalog) {
         data.rows.length ? "" : "条件に合う誤答・未回答はありません。";
       for (const r of data.rows) {
         const row = element("section",undefined,result);
+        row.className = "study-metric";
         const info=primary.get(r.primaryId??r.topic);
         const label=info ? studyPrimaryName(info) : (supply.get(r.topic)||r.topic);
         const exposure = r.first === true ? "初見" : r.first === false ? "既見" : "初見か不明";
-        element("p",localStamp(r.finished)+" · "+(formalModes?studyModeName(r.mode):r.mode)+" · "+label+" · "+(r.status==="wrong"?"誤答":"未回答")+" · "+exposure,row);
+        element("h3",label+" · "+(r.status==="wrong"?"誤答":"未回答"),row);
+        studyNote(row,localStamp(r.finished)+" · "+(formalModes?studyModeName(r.mode):r.mode)+" · "+exposure);
         if (r.available) button(row,"該当問題を復習",async()=>{
           await open(r.id,false);
           if (current?.id !== r.id || !current.result) return;
@@ -879,6 +958,7 @@ function studyMistakes(catalog) {
   };
   button(box,"誤答を絞り込む",refresh);
   refresh();
+  return box;
 }
 
 // The browser reports observed foreground intervals, not exclusive time or attendance.

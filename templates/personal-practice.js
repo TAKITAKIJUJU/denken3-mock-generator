@@ -672,11 +672,13 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
 }
 
 function refreshSaveStatus() {
-  const status = document.querySelector("#save-status");
-  if (status) {
-    status.textContent = expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
-    status.dataset.error = String(saveError || expiryBlocked);
+  const state = expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
+  for (const status of document.querySelectorAll("#save-status, .confirm-save-status")) {
+    if (status.textContent !== state) status.textContent = state;
+    status.dataset.error = String(expiryBlocked || (saveError && !saving));
   }
+  if (offline && !saveError && (message.textContent.startsWith("回答を端末に保存できません") ||
+      message.textContent.startsWith("未保存の回答"))) showMessage();
   const retry = document.querySelector("#retry-save");
   if (retry) {
     retry.hidden = !saveError && !expiryBlocked;
@@ -732,6 +734,11 @@ function queueSave({finalizing = false} = {}) {
       payload.write_version = s.write_version;
       s.unconfirmed = payload;
       const saved = await api("save", payload);
+      // Full and compact Worker replies acknowledge this attempt; a no-op
+      // may retain the current version. A malformed reply is not a receipt.
+      if (Number.isInteger(payload.write_version) && (saved?.id !== s.id ||
+          ![payload.write_version, payload.write_version + 1].includes(saved.write_version)))
+        throw new Error("unconfirmed save");
       delete s.unconfirmed;
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
       if (saveError && (message.textContent.startsWith("回答の保存に失敗") ||
@@ -772,6 +779,12 @@ function updateProgress() {
   text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length;
   element("span", " · 回答 " + s.answered + " / " + s.total + "欄", text).className = "cbt-badge";
   if (s.unselected) element("span", " · B未選択", text).className = "cbt-badge";
+  const meter = document.querySelector(".cbt-meter");
+  if (meter) {
+    // An unanswered elective group still has to be selected to finish.
+    meter.max = s.total + s.unselected;
+    meter.value = s.answered;
+  }
   for (const badge of document.querySelectorAll("[data-part-slot]")) {
     const currentBlock = current.view.questions[questionIndex];
     badge.textContent = active(currentBlock) ? current.answers[badge.dataset.partSlot] ? "回答済み" : "未回答" : "採点対象外";
@@ -899,10 +912,22 @@ function jumpFilter(q, filter) {
 
 function questionState(q) {
   const count = q.parts.filter(p => current.answers[p.slot]).length;
-  const value = count === q.parts.length ? "回答済み" : count ? "一部回答" : "未回答";
+  const done = count === q.parts.length;
+  let state = done ? "done" : count ? "partial" : "empty";
+  let text = done ? "回答済み" : count ? "一部回答" : "未回答";
+  if (!active(q)) state = "inactive";
+  else if (current.result && q.parts.every(p => current.review?.[p.slot])) {
+    if (jumpFilter(q, "wrong")) {
+      state = "wrong";
+      text = done ? "誤答あり" : "誤答・未回答";
+    } else if (done) {
+      state = "right";
+      text = "正解";
+    }
+  }
   const route = q.optional ? !current.selected ? "選択B未選択" : active(q) ? "選択B・採点対象" : "選択B・対象外" : "";
-  return [value + (q.parts.length > 1 && active(q) ? " " + count + "/" + q.parts.length : ""), route]
-    .filter((text, index) => text && (active(q) || index !== 0)).join(" · ");
+  if (!done && count) text += " " + count + "/" + q.parts.length;
+  return {state, label: [active(q) ? text : "", route].filter(Boolean).join(" · ")};
 }
 
 function showQuestionList(initial = "all") {
@@ -911,10 +936,19 @@ function showQuestionList(initial = "all") {
   let end = false;
   createDialog(viewMode === "review" ? "復習一覧" : "問題一覧", "sheet", (inner, dialog) => {
     const s = progress();
-    element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問" +
-      (s.unselected ? " · 選択B未選択 " + s.unselected + "欄" : ""), inner);
+    const summary = element("div", undefined, inner);
+    summary.className = "jump-summary";
+    const stats = element("p", undefined, summary);
+    const counts = ["回答 " + s.answered + " / " + s.total + "欄", "未回答 " + s.unanswered + "欄", "見直し " + s.flags + "問"];
+    if (s.unselected) counts.push("選択B未選択 " + s.unselected + "欄");
+    for (const text of counts) {
+      if (stats.childElementCount) stats.append("　");
+      element("span", text, stats).className = "cbt-badge";
+    }
+    if (!current.result) button(summary, "終了確認へ", () => {end = true; dialog.close();});
     const filters = element("div", undefined, inner);
     filters.className = "actions filter-row";
+    filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "問題フィルタ");
     const choices = [["all","全問"],["unanswered","未回答"],["flag","見直し"]];
     if (viewMode === "review") choices.splice(1,0,["wrong","間違い"]);
@@ -929,18 +963,18 @@ function showQuestionList(initial = "all") {
         const tile = button(list, "", () => {targeted = index; dialog.close();});
         if (index === questionIndex) tile.setAttribute("aria-current", "true");
         element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
-        const marked = current.flags?.includes(q.number) ? " · 見直し" : "";
-        element("small", questionState(q) + marked, tile);
+        const marked = current.flags?.includes(q.number) || false;
+        const {state, label} = questionState(q);
+        tile.dataset.state = state;
+        tile.dataset.marked = String(marked);
+        element("small", label + (marked ? " · 見直し" : ""), tile);
       }
       if (!list.childElementCount) element("p", "該当する問題はありません。", list);
     }
     for (const [k,text] of choices) controls.set(k, button(filters,text,() => {selected=k; update();}));
     update();
-    if (!current.result) {
-      button(inner, "終了確認へ", () => {end = true; dialog.close();});
-    }
   }, () => {
-    if (!current) return false;
+    if (!current || viewMode === "result") return false;
     if (targeted !== null) {moveTo(targeted); return true;}
     if (end) {showFinish(); return true;}
     return false;
@@ -954,7 +988,11 @@ function showFinish() {
   createDialog("受験の終了確認", "sheet", (inner,dialog) => {
     const s = progress();
     element("p", "残り " + formatDuration(secondsLeft()) + " · 回答 " + s.answered + " / " + s.total + "欄", inner);
-    element("p", "未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問", inner);
+    const summary = element("p", "未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問 · ", inner);
+    const receipt = element("span", "", summary);
+    receipt.className = "confirm-save-status";
+    receipt.setAttribute("role", "status");
+    refreshSaveStatus();
     if (s.unselected) {
       element("p", "選択Bが未選択です。提出前に選んでください。締切時はB選択枠が無得点になります。", inner).className = "route-panel";
     } else {
@@ -976,6 +1014,11 @@ function showFinish() {
 }
 
 function zoomMedia(node, name) {
+  // Moving (not cloning) the artwork keeps SVG fragment references unique.
+  // Preserve the exact reading position even near the end of a long stem.
+  const pane = node.closest(".workspace-scroll");
+  const before = pane?.scrollTop;
+  const left = node.scrollLeft;
   const anchor = document.createComment("media-position");
   node.before(anchor);
   let moved = false;
@@ -1000,10 +1043,10 @@ function zoomMedia(node, name) {
     art.append(node);
     moved = true;
     let scale = 1;
-    let fitSelected = true;
+    let fitSelected = false;
     const sizeLabel = element("small", "", tools);
     function setScale(next) {
-      scale = Math.min(5, Math.max(.25, next));
+      scale = Math.min(Math.max(5, displayRatio), Math.max(.01, next));
       art.style.transform = "scale(" + scale + ")";
       canvas.style.width = Math.ceil(Math.max(art.scrollWidth, width) * scale) + "px";
       canvas.style.height = Math.ceil(art.scrollHeight * scale) + "px";
@@ -1019,13 +1062,22 @@ function zoomMedia(node, name) {
     button(tools, "拡大", () => {fitSelected=false; setScale(scale * 1.25);});
     button(tools, "全体", fit);
     button(tools, "原寸", () => {fitSelected=false; setScale(displayRatio);});
-    requestAnimationFrame(fit);
+    // "拡大" should always open at reading size. Fitting a long equation
+    // to the phone width can otherwise make it far smaller than in the exam.
+    requestAnimationFrame(() => {
+      if (!pan.isConnected || fitSelected) return;
+      setScale(node.querySelector("math") ? 1.5 : Math.max(1.25, Math.min(displayRatio, 2)));
+      pan.scrollLeft = left * scale;
+    });
     const resize = new ResizeObserver(() => {if (fitSelected) fit();});
     resize.observe(pan);
     modal.addEventListener("close", () => resize.disconnect(), {once:true});
   }, () => {
-    if (moved) anchor.replaceWith(node);
-    else anchor.remove();
+    if (moved) {
+      anchor.replaceWith(node);
+      node.scrollLeft = left;
+      if (pane?.isConnected) pane.scrollTop = before;
+    } else anchor.remove();
     return false;
   });
   if (!dialog) anchor.remove();
@@ -1081,6 +1133,7 @@ function addTable(p, parent) {
 function answerControls(p, target, enabled) {
   const choices = element("div", undefined, target);
   choices.className = "choice-list";
+  let clear;
   for (const [index, entry] of p.choices.entries()) {
     const label = element("label", undefined, choices);
     label.className = enabled ? "choice" : "choice disabled";
@@ -1092,29 +1145,45 @@ function answerControls(p, target, enabled) {
     radio.checked = current.answers[p.slot] === radio.value;
     const body = element("span", undefined, label);
     body.className = "choice-body";
-    element("span", p.columns.length ? radio.value : radio.value + "　" + entry.text, body);
-    safeMarkup(entry.math, body);
+    element("span", p.columns.length ? radio.value : "(" + radio.value + ")", body).className = "choice-index";
+    if (!p.columns.length || entry.math) {
+      const text = element("span", p.columns.length ? "" : entry.text, body);
+      text.className = "choice-text";
+      safeMarkup(entry.math, text);
+      const formula = text.querySelector("figure");
+      if (formula) {
+        formula.tabIndex = 0;
+        const name = "選択肢 " + radio.value + " の式";
+        formula.setAttribute("aria-label", name);
+        // Never put a second action inside the answer's label.
+        button(choices, name + "を拡大", () => zoomMedia(formula, name)).className = "choice-zoom";
+      }
+    }
     element("span", "✓", label).setAttribute("aria-hidden", "true");
     label.lastElementChild.className = "choice-tick";
     radio.addEventListener("change", () => {
-      if (!canEdit()) {
+      if (!enabled || !canEdit()) {
         for (const input of choices.querySelectorAll("input")) input.checked = current.answers[p.slot] === input.value;
         return;
       }
       current.answers[p.slot] = radio.value;
+      clear.disabled = false;
       updateProgress();
       queueSave();
     });
   }
   if (enabled) {
-    const clear = button(target, "回答を消す", () => {
+    clear = button(target, "回答を消す", event => {
       if (!canEdit()) return;
       delete current.answers[p.slot];
       for (const radio of choices.querySelectorAll("input")) radio.checked = false;
+      clear.disabled = true;
+      if (!event.detail) choices.querySelector("input")?.focus();
       updateProgress();
       queueSave();
     });
     clear.className = "clear-answer";
+    clear.disabled = !current.answers[p.slot];
   }
 }
 
@@ -1149,11 +1218,12 @@ function reviewMath(markup, parent, index) {
     element("p", "式を表示できません。単体の解説でご確認ください。", parent).className = "review-formula-error";
     return;
   }
-  const box = element("figure", undefined, parent);
+  const box = element("figure");
   box.className = "review-formula";
   box.setAttribute("aria-label", "計算式 " + (index + 1));
   box.tabIndex = 0;
   box.append(math);
+  wrapMedia(box, parent, "計算式 " + (index + 1));
 }
 
 function renderReview(review, target, points) {
@@ -1163,11 +1233,13 @@ function renderReview(review, target, points) {
   const chosen = review.chosen;
   const correct = chosen === String(review.correct);
   element("summary", "解説", details);
-  const verdict = element("p", (correct ? "✓ 正解" : chosen ? "× 不正解" : "− 未回答") +
-    " · あなたの回答 " + (chosen || "なし") + " · 正答 " + review.correct +
-    " · " + (correct ? points : 0) + " / " + points + "点", details);
+  const verdict = element("p", undefined, details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
+  for (const text of [correct ? "正解" : chosen ? "不正解" : "未回答", "あなたの回答 " + (chosen || "なし"),
+    "正答 " + review.correct, (correct ? points : 0) + " / " + points + "点"]) {
+    element("span", text, verdict);
+  }
   const notes = review.teaching;
   const split = notes?.afterIdea ? 1 : 0;
   for (const line of review.lines.slice(0, split)) element("p", line, details);
@@ -1175,7 +1247,7 @@ function renderReview(review, target, points) {
   else if (notes) element("p", "式のデータを読み込めません。単体の解説でご確認ください。", details).className = "review-formula-error";
   for (const line of review.lines.slice(split)) element("p", line, details);
   if (!review.lines.length) element("p", "この問題の解説は未整備です。", details);
-  safeMarkup(review.formula, details);
+  safeMarkup(review.formula, details, "解説式");
   safeMarkup(review.figure, details, "解説図");
   if (review.rationales.some(Boolean)) {
     element("h3", "選択肢の理由", details);
@@ -1249,22 +1321,38 @@ function renderQuestion() {
   element("p", (q.optional ? "選択B" : q.parts.length === 2 ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
   if (!current.result) {
-    const flag = button(title, "見直し", () => {
+    const actions = element("div", undefined, title);
+    actions.className = "question-actions actions";
+    const flag = button(actions, "見直し", () => {
       if (!canEdit()) return;
       const marks = new Set(current.flags || []);
       if (marks.has(q.number)) marks.delete(q.number);
       else marks.add(q.number);
       current.flags = [...marks];
       flag.setAttribute("aria-pressed", marks.has(q.number));
-      flag.textContent = marks.has(q.number) ? "★ 見直し" : "☆ 見直し";
+      flag.textContent = marks.has(q.number) ? "見直し中" : "見直し";
       queueSave();
     });
     flag.className = "review-flag";
     flag.setAttribute("aria-label", "見直し");
     flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
-    flag.textContent = current.flags?.includes(q.number) ? "★ 見直し" : "☆ 見直し";
-  } else if (current.flags?.includes(q.number)) {
-    element("small", "★ 見直し", title).className = "flag";
+    flag.textContent = current.flags?.includes(q.number) ? "見直し中" : "見直し";
+    button(actions, "メニュー", showExamTools);
+  } else {
+    const tools = element("div", undefined, title);
+    tools.className = "review-actions actions";
+    if (current.flags?.includes(q.number)) element("small", "見直し", tools).className = "flag";
+    if (q.parts.some(p => current.review[p.slot])) {
+      button(tools, "解説へ", () => {
+        // Keep (a)/(b) together, but jump to the first incorrect subpart.
+        const details = article.querySelector('.review-summary[data-correct="false"]')?.closest("details")
+          || article.querySelector(".review-details");
+        if (details) {
+          details.open = true;
+          focusAt(details.querySelector("summary"));
+        }
+      });
+    }
   }
   if (q.optional) {
     const box = element("div", undefined, article);
@@ -1300,8 +1388,19 @@ function renderQuestion() {
     answerControls(p, target, !current.result && active(q));
     if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points);
   }
+  if (current.result) {
+    const nextWrong = current.view.questions.findIndex((candidate, i) =>
+      i > questionIndex && jumpFilter(candidate, "wrong"));
+    const actions = element("div", undefined, article);
+    actions.className = "review-actions actions";
+    button(actions, "問題文へ戻る", () => focusAt(heading));
+    if (nextWrong >= 0) button(actions, "次の誤答", () => moveTo(nextWrong), true);
+    else if (questionIndex + 1 < current.view.questions.length && jumpFilter(q, "wrong"))
+      button(actions, "結果に戻る", () => renderFrame("result"));
+  }
+  const last = questionIndex + 1 === current.view.questions.length;
   navigatorBar.prev.disabled = questionIndex === 0;
-  navigatorBar.next.disabled = questionIndex + 1 === current.view.questions.length;
+  navigatorBar.next.textContent = last ? current.result ? "結果へ" : "終了確認" : "次へ";
   scrollPane.scrollTop = 0;
   focusHeading(heading);
   updateProgress();
@@ -1394,12 +1493,21 @@ function renderResult() {
   if (result.unselected) element("p","締切までに選択Bが選ばれなかったため、選択枠 " + result.unselected + "欄は無得点です。",card);
   const resultStatus = element("p", "", card);
   resultStatus.id = "save-status";
-  const actions = element("div", undefined, card);
-  actions.className = "actions";
-  const retry = button(actions, "保存を再試行", () => queueSave());
+  resultStatus.setAttribute("role", "status");
+  const reviewActions = element("div", undefined, card);
+  reviewActions.className = "actions result-actions";
+  const retry = button(reviewActions, "保存を再試行", () => queueSave());
   retry.id = "retry-save";
   refreshSaveStatus();
-  button(actions, "問題別に復習", () => renderFrame("review"), true);
+  const firstWrong = view.questions.findIndex(q => jumpFilter(q, "wrong"));
+  if (firstWrong >= 0) button(reviewActions, "誤答から復習", () => {
+    questionIndex = firstWrong;
+    rememberPosition();
+    renderFrame("review");
+  }, true);
+  button(reviewActions, "問題別に復習", () => renderFrame("review"), firstWrong < 0);
+  const actions = element("div", undefined, card);
+  actions.className = "actions result-links";
   const index = courseList.findIndex(c => c.label === view.label);
   if (index >= 0) button(actions,"再受験へ",() => startConfirmation(index));
   const alternate = view.questions.find(q => q.optional && q.number !== current.selected);
@@ -1424,12 +1532,15 @@ function renderFrame(mode) {
   app.replaceChildren();
   const frame = element("div", undefined, app);
   frame.className = "cbt-frame";
+  frame.dataset.mode = mode;
   const header = element("header", undefined, frame);
   header.className = "cbt-head";
   const row = element("div", undefined, header);
   row.className = "cbt-head-row";
   const modeTitle=formalModes && (current.view.mode||current.mode) ? studyFormat({...current,...current.view}) : "";
-  const name = element("span", modeTitle || current.view.label, row);
+  const subject = (study && studySubjects.get(current.analysisSubject || current.view.subject)) ||
+    current.view.label.match(/^(理論|電力|法規)/)?.[1];
+  const name = element("span", modeTitle ? [subject, modeTitle].filter(Boolean).join(" · ") : current.view.label, row);
   name.className = "cbt-title";
   name.title = modeTitle ? modeTitle+" · "+current.view.label : current.view.label;
   if (mode === "exam") {
@@ -1443,6 +1554,9 @@ function renderFrame(mode) {
     const status = element("span", "", stats);
     status.id = "save-status";
     status.setAttribute("role", "status");
+    const meter = element("progress", undefined, header);
+    meter.className = "cbt-meter";
+    meter.setAttribute("aria-hidden", "true");
   } else if (mode === "review") {
     element("div", "", header).id = "review-position";
   }
@@ -1453,9 +1567,6 @@ function renderFrame(mode) {
   footer.setAttribute("aria-label", "受験操作");
   footer.className = "cbt-footer";
   if (mode === "exam") {
-    const tools = element("div", undefined, examContent);
-    tools.className = "actions exam-tools";
-    button(tools, "メニュー", showExamTools);
     const retry = button(row, "再試行", () => {
       if (expiryBlocked) {expiryBlocked = false; finish(true);}
       else queueSave();
@@ -1463,7 +1574,6 @@ function renderFrame(mode) {
     retry.id = "retry-save";
     row.insertBefore(retry, row.querySelector("#remaining"));
     refreshSaveStatus();
-    examContent = element("div", undefined, examContent);
   }
   if (mode === "result") {
     footer.hidden = true;
@@ -1471,8 +1581,12 @@ function renderFrame(mode) {
     return;
   }
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
-  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), true);
-  const next = button(footer, "次へ", () => moveTo(questionIndex+1));
+  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList());
+  const next = button(footer, "次へ", () => {
+    if (questionIndex + 1 < current.view.questions.length) moveTo(questionIndex + 1);
+    else if (mode === "exam") showFinish();
+    else renderFrame("result");
+  }, true);
   navigatorBar = {prev, list, next};
   if (mode === "review") {
     const tools = element("div", undefined, examContent);
@@ -1515,13 +1629,25 @@ if (unifiedEntry) {
   // Browser Back/Forward may restore the previous DOM without requesting HTML.
   // Keep it hidden until the lightweight, uncached scope check succeeds.
   window.addEventListener("pagehide", event => {
-    if (event.persisted && entryScope) app.hidden = true;
+    if (event.persisted && entryScope) {
+      app.hidden = true;
+      // Enlarged figures are temporarily in a native dialog outside #app.
+      if (modal) modal.hidden = true;
+    }
   });
   window.addEventListener("pageshow", event => {
     if (!event.persisted || !entryScope || entryScopeLost) return;
-    api("view-scope").then(() => {if (!entryScopeLost) app.hidden = false;})
+    api("view-scope").then(() => {
+      if (!entryScopeLost) {
+        app.hidden = false;
+        if (modal) modal.hidden = false;
+      }
+    })
       .catch(() => {
-        if (!entryScopeLost) showMessage("接続を確認できません。保存済みの回答を開くには画面を再読み込みしてください。");
+        if (!entryScopeLost) {
+          modal?.close();
+          showMessage("接続を確認できません。保存済みの回答を開くには画面を再読み込みしてください。");
+        }
       });
   });
 }
