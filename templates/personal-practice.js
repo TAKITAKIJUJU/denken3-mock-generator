@@ -1145,6 +1145,17 @@ function wrapMedia(content, parent, name, goToChoices) {
   zoom.setAttribute("aria-haspopup", "dialog");
 }
 
+// Explicitly group only inferred rows on a MathML root. Never reparent
+// the required operands of fractions, scripts or other structured elements.
+function groupMathRow(math) {
+  if (math?.namespaceURI === "http://www.w3.org/1998/Math/MathML" &&
+      math.localName === "math" && math.childElementCount > 1) {
+    const row = document.createElementNS(math.namespaceURI, "mrow");
+    row.append(...math.childNodes);
+    math.append(row);
+  }
+}
+
 function safeMarkup(text, parent, name = "", goToChoices) {
   if (!text) return;
   if (/^https:\/\/www\.shiken\.or\.jp\/chief\/upload\/\d{8}_ch_third_q0[124]\.pdf#page=[1-9]\d?$/.test(text)) {
@@ -1162,6 +1173,7 @@ function safeMarkup(text, parent, name = "", goToChoices) {
   } else {
     // Only the existing server-validated markup projection reaches this sink.
     wrapper.innerHTML = text;
+    groupMathRow(wrapper.firstElementChild);
   }
   if (name) wrapMedia(wrapper, parent, name, goToChoices);
   else parent.append(wrapper);
@@ -1284,6 +1296,7 @@ function reviewMath(markup, parent, index) {
   box.className = "review-formula";
   box.setAttribute("aria-label", "計算式 " + (index + 1));
   box.tabIndex = 0;
+  groupMathRow(math);
   box.append(math);
   wrapMedia(box, parent, "計算式 " + (index + 1));
 }

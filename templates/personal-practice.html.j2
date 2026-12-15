@@ -160,7 +160,14 @@ figure svg { display: block; margin: auto; max-width: 100%; height: auto }
 /* Preserve glyphs with ascent above their SVG viewBox. */
 .media-frame figure:has(> svg) { padding-block: .375rem }
 .media-frame figure > svg { overflow: visible }
-figure math { display: block; width: max-content; margin-inline: auto; padding: .2em .1em; font-size: 1.1rem; math-style: normal }
+/* MathML's inner display type lays out siblings. Scroll its container, never
+   turn the root into an ordinary CSS block, including when moved into zoom. */
+figure:has(> math) {
+  white-space: nowrap; overflow-wrap: normal; word-break: normal;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+figure > math { margin-inline: 0; padding: .2em .1em; font-size: 1.1rem; math-style: normal }
+math { white-space: nowrap; overflow-wrap: normal; word-break: normal }
 .media-frame img, .zoom-art img { display: block; width: 100%; height: auto }
 table { border-collapse: collapse; width: 100%; min-width: 12rem }
 th, td { border: 1px solid #afbece; padding: 5px 7px; text-align: left; overflow-wrap: anywhere }
@@ -379,7 +386,6 @@ legend { color:var(--ink) }
 .clear-answer:disabled { background:transparent; text-decoration:none; opacity:.85 }
 .cbt-footer :not(.primary):enabled,.question-actions button:not([aria-pressed=true]),.review-actions button:not(.primary) { border-color:var(--control) }
 .media-frame img { object-fit:contain }
-figure math { margin-inline:0; min-width:max-content }
 .table { overscroll-behavior-x:contain }
 .practice-question .table table { width:max-content; min-width:100% }
 .practice-question .table :is(th,td) {

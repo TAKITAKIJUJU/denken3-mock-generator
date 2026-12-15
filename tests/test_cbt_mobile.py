@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime, timezone
+import re
 import shutil
 
 from playwright.sync_api import expect, sync_playwright
@@ -271,3 +272,147 @@ def test_question_figure_shortcut_and_modal_returns_focus(open_ui):
     page.keyboard.press("Escape")
     expect(zoom).to_be_focused()
     expect(page.locator('fieldset input[value="2"]').first).to_be_checked()
+
+
+# Synthetic layout probes only: the browser must typeset the visible row, not
+# just render a nonempty math box. No question bank or scoring oracle needed.
+_MATH_PROBES = {
+    "long": "<mi>x</mi><mo>=</mo><mn>17</mn>" + "<mo>+</mo><mi>y</mi>" * 24,
+    "fraction": "<mfrac><mn>137</mn><mn>5</mn></mfrac>",
+    "radical": "<msqrt><mi>x</mi><mo>+</mo><mn>3</mn></msqrt>",
+    "complex": "<mn>8</mn><mo>−</mo><mi>j</mi><mn>3</mn><mo>+</mo><mn>9</mn><mo>∠</mo><mn>25</mn><mo>°</mo>",
+    "scripts": ("<msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup>"
+                "<mo>+</mo><msubsup><mi>c</mi><mn>1</mn><mn>2</mn></msubsup>"),
+    "units": "<mi>ψ</mi><mo>=</mo><mn>23</mn><mtext> μΩ</mtext>",
+    "matrix": ("<mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr>"
+               "<mtr><mtd><mn>3</mn></mtd><mtd><mn>4</mn></mtd></mtr></mtable>"),
+}
+
+_MATH_GEOMETRY = r"""scope => {
+  const rect = e => e.getBoundingClientRect(), errors = new Set();
+  const check = (pass, name) => { if (!pass) errors.add(name); };
+  function row(element, name) {
+    const children = [...element.children].filter(e => e.localName !== "mspace");
+    if (getComputedStyle(element).direction === "rtl") children.reverse();
+    for (let i = 1; i < children.length; i++) {
+      const a = rect(children[i - 1]), b = rect(children[i]);
+      const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      // Adjacent glyphs can overhang slightly. Compare line bands, not exact y.
+      check(b.left >= a.right - 2 && overlap > .12 * Math.min(a.height, b.height), name);
+    }
+  }
+  for (const m of scope.querySelectorAll("math")) {
+    const kind = m.closest("[data-probe]")?.dataset.probe || "root";
+    check(getComputedStyle(m).display.split(/\s+/).includes("math"), "display");
+    check(m.childElementCount > 0, "empty");
+    for (const n of [m, ...m.querySelectorAll("*")]) {
+      check(n.namespaceURI === "http://www.w3.org/1998/Math/MathML", "namespace");
+      const expected = {mfrac:2, msub:2, msup:2, msubsup:3}[n.localName];
+      if (expected) check(n.childElementCount === expected, "arity");
+      if (/^(mi|mn|mo|mtext)$/.test(n.localName)) {
+        const b = rect(n);
+        check(b.height > 0 && b.width > 0 && n.checkVisibility({checkVisibilityCSS:true,checkOpacity:true}), kind);
+        check(b.top >= rect(m).top - 2 && b.bottom <= rect(m).bottom + 2, "clip");
+      }
+      if (["math","mrow","msqrt"].includes(n.localName)) row(n, kind);
+    }
+    for (const f of m.querySelectorAll("mfrac")) {
+      const [a,b] = [...f.children].map(rect);
+      check(a.bottom <= b.top + 1 && Math.abs(a.left + a.width / 2 - b.left - b.width / 2) <= 2, "fraction");
+    }
+    for (const s of m.querySelectorAll("msqrt")) {
+      const b = rect(s);
+      check(s.childElementCount > 0 && [...s.children].every(c => rect(c).left >= b.left - 1 &&
+        rect(c).right <= b.right + 1 && rect(c).top >= b.top - 1 && rect(c).bottom <= b.bottom + 1), "radical");
+    }
+    for (const s of m.querySelectorAll("msub,msup,msubsup")) {
+      const [base,index,upper] = [...s.children].map(rect);
+      const mid = r => (r.top + r.bottom) / 2;
+      check(index.left >= base.right - 2 && (s.localName === "msup" ? mid(index) < mid(base) :
+        mid(index) > mid(base)) && (!upper || (upper.left >= base.right - 2 && mid(upper) < mid(base))), "scripts");
+    }
+    const cell = m.closest("td");
+    if (cell) {
+      const c = rect(cell), b = rect(m);
+      check(c.left <= b.left + 1 && c.right >= b.right - 1 && c.top <= b.top + 1 && c.bottom >= b.bottom - 1, "cell");
+      if (cell.nextElementSibling) check(c.right <= rect(cell.nextElementSibling).left + 1, "cell");
+    }
+    const matrix = m.querySelector("mtable");
+    if (matrix) {
+      const [a,b,c,d] = [...matrix.querySelectorAll("mtd")].map(rect);
+      check(a.right <= b.left + 1 && c.right <= d.left + 1 && a.bottom <= c.top + 1, "matrix");
+    }
+  }
+  return [...errors];
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 360, 390, 412])
+def test_mathml_row_layout_zoom_and_negative_control(open_ui, width):
+    page = open_ui(width=width)
+    start(page)
+    # Pass synthetic input to the real figure / choice and dialog renderers.
+    page.evaluate("""probes => {
+      const article = document.querySelector("article");
+      const wrap = content => '<math xmlns="http://www.w3.org/1998/Math/MathML">' + content + '</math>';
+      const grid = element("section", undefined, article);
+      grid.id = "math-probes";
+      for (const [key, content] of Object.entries(probes)) {
+        const place = element("div", undefined, grid);
+        place.dataset.probe = key;
+        safeMarkup(wrap(content), place, key);
+      }
+      const box = element("div");
+      box.className = "table";
+      box.tabIndex = 0;
+      const tr = element("tr", undefined, element("tbody", undefined, element("table", undefined, box)));
+      for (const key of ["complex", "units", "complex", "units"]) {
+        // DOM stress only: production table cells still accept plain text.
+        const cell = element("td", undefined, tr);
+        cell.innerHTML = wrap(probes[key]);
+        cell.dataset.probe = "cell";
+      }
+      wrapMedia(box, grid, "行内式の表");
+      reviewMath(wrap(probes.complex), grid, 0);
+      reviewMath(wrap('<mi onclick="return false">x</mi>'), grid, 1);
+    }""", _MATH_PROBES)
+    probes = page.locator("#math-probes")
+    article = page.locator("article")
+    expect(probes.locator(".review-formula-error")).to_have_count(1)
+    expect(probes.locator("math")).to_have_count(len(_MATH_PROBES) + 5)
+    assert article.evaluate(_MATH_GEOMETRY) == []
+    expect(probes.locator("figure > math > mrow")).to_have_count(5)
+    for name, markup in _MATH_PROBES.items():
+        # Text and operand order must survive row normalisation.
+        expect(probes.locator(f"div[data-probe={name}] math")).to_have_text(re.sub("<[^>]+>", "", markup))
+    expect(probes.locator("math[onclick],math [onclick]")).to_have_count(0)
+    assert probes.locator("td math").first.evaluate("e => !getComputedStyle(e).display.includes('block')")
+    for scale in ("100%", "150%"):
+        page.evaluate("s => document.documentElement.style.fontSize=s", scale)
+        assert article.evaluate(_MATH_GEOMETRY) == []
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for key, name in [("[data-probe=long] figure", "long"), (".table", "行内式の表")]:
+            scroll = probes.locator(key)
+            assert scroll.evaluate("n => n.scrollWidth > n.clientWidth")
+            scroll.evaluate("n => n.scrollLeft = n.scrollWidth")
+            assert scroll.evaluate("n => n.scrollLeft + n.clientWidth >= n.scrollWidth - 1")
+            control = b(page, name + "を拡大")
+            control.click()
+            d = page.get_by_role("dialog")
+            expect(d.locator("math").first).to_be_visible()
+            assert d.evaluate(_MATH_GEOMETRY) == []
+            b(page, "拡大").click()
+            assert d.locator(".zoom-pan").evaluate("n => n.scrollWidth > n.clientWidth")
+            page.keyboard.press("Escape")
+            expect(control).to_be_focused()
+            assert scroll.evaluate("n => n.scrollLeft + n.clientWidth >= n.scrollWidth - 1")
+    # Reproduce both ingredients of the observed regression: CSS block and
+    # ungrouped siblings. This should fail display *and* the actual line test.
+    probes.locator("[data-probe=complex] math").evaluate("""m => {
+      m.firstElementChild.replaceWith(...m.firstElementChild.childNodes);
+      m.style.display = 'block';
+    }""")
+    assert {"display", "complex"} <= set(probes.evaluate(_MATH_GEOMETRY))
+    b(page, "次へ").click()
+    expect(article.locator(".choice-text math").first).to_be_visible()
+    assert article.evaluate(_MATH_GEOMETRY) == []

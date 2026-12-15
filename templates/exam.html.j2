@@ -25,7 +25,8 @@ nav button[aria-current=true]{background:#d1e7de;border-color:#166453}
 article,#results{background:white;border-radius:.75rem;padding:.8rem;margin:.8rem 0}
 figure{margin:.6rem auto;text-align:center}
 svg{max-width:100%;height:auto}
-math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
+.math-scroll{min-width:0;max-width:100%;overflow:auto;white-space:nowrap}
+section>.math-scroll{margin:1rem auto}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -58,7 +59,7 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 <tbody>{% for c in p.choices %}<tr><td><label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ loop.index }}</label></td>
 {% for cell in c.cells %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
 {% else %}{% for c in p.choices %}
-<label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {{ c.math or c.text }}</label>
+<label><input type="radio" name="{{ q.id }}:{{ p.id }}" value="{{ c.id }}"> {% if c.math %}<span class="math-scroll">{{ c.math }}</span>{% else %}{{ c.text }}{% endif %}</label>
 {% endfor %}{% endif %}
 </fieldset>
 {% endfor %}
@@ -80,7 +81,7 @@ math{display:block;margin:1rem auto;max-width:100%;overflow:auto}
 {% for p in s.parts %}
 <section data-review-part="{{ p.id }}">
 <h3>{% if p.number %}{{ p.number }} {% endif %}解説</h3>
-{{ p.formula }}
+{% if p.formula %}<div class="math-scroll">{{ p.formula }}</div>{% endif %}
 {% for line in p.lines %}<p>{{ line }}</p>{% endfor %}
 <ol>{% for reason in p.rationales %}<li>{{ reason }}</li>{% endfor %}</ol>
 </section>
