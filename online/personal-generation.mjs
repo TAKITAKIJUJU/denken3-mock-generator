@@ -2,7 +2,7 @@
 import {makeInstant,instantTopics} from "./instant.mjs";
 import {generateVariant} from "./variant-recipes.mjs";
 import {buildEmpirical,buildPractice,practiceSet} from "./empirical-runtime.mjs";
-export {releaseFor,empiricalSummary} from "./empirical-runtime.mjs";
+export {releaseFor,originalMockReleases,empiricalSummary} from "./empirical-runtime.mjs";
 import {analysis,nativeTopic,weakSupply} from "./analysis.mjs";
 import {evidence} from "./completion-study.mjs";
 import {startableC,empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember,validCIndex,validCPacket} from "./contracts.mjs";
@@ -41,7 +41,7 @@ async function studyPractice({load,release,subject,rules,mode,topic,seed,label,s
   const candidates=practiceGrants(release,subject,mode,rules).filter(g=>
     g.topic===topic&&!blocked.has(g.digest)&&(count===1||g.setApproved===true));
   const seen=g=>started.some(x=>x.member===g.id);
-  const related=g=>started.some(x=>x.family===g.family||x.originRef===g.originRef);
+  const related=g=>started.some(x=>x.family===g.family||(g.originRef&&x.originRef===g.originRef));
   const fresh=candidates.filter(g=>!seen(g)),unrelated=fresh.filter(g=>!related(g));
   const supply=unrelated.length?unrelated:fresh.length?fresh:candidates;
   valid(supply.length>0);
@@ -50,16 +50,19 @@ async function studyPractice({load,release,subject,rules,mode,topic,seed,label,s
   const rows=await Promise.all(selected.map(async g=>{
     const item=await load(g.digest);
     valid(await fingerprint(item)===g.digest&&item.row.number===g.number&&
-      item.meta.id===g.id&&item.meta.origin.kind==="modified"&&
-      item.meta.origin.item===g.originRef&&item.meta.family===g.family);
+      item.meta.id===g.id&&item.meta.family===g.family&&
+      (g.originRef===null?
+        item.meta.origin.kind==="original"&&Object.keys(item.meta.origin).length===1&&/^O-[0-9a-f]{64}$/.test(g.family):
+        item.meta.origin.kind==="modified"&&item.meta.origin.item===g.originRef));
     return item;
   }));
   const maximum=rows.reduce((sum,x)=>sum+x.row.parts[0].points,0);
   return {kind:"bank-practice",seed,rows,generated:0,choices:[],maximum,
     seconds:Math.max(60,Math.ceil(rules.profile.minutes*60*maximum/rules.profile.maximum)),
     label:label+" "+mode+" 本人専用 · "+topic+"（難易度未校正）",
-    note:"改変問題の分野別練習。配点比例の練習時間です。"+
-      (selected.some(related)?" 直近の演習と同一原典を含みます。":"")+
+    note:(selected.every(g=>g.originRef===null)?"完全オリジナル問題の練習。":selected.some(g=>g.originRef===null)?
+      "改変・完全オリジナル問題の練習。":"改変問題の分野別練習。")+"配点比例の練習時間です。"+
+      (selected.some(g=>g.originRef&&started.some(x=>x.originRef===g.originRef))?" 直近の演習と同一原典を含みます。":"")+
       selected.map(g=>g.attribution).join(" / "),
     empirical:{manifest:release.manifest,admission:release.admission,
       usage:count===1?selected[0]:selected,items:selected.map(g=>g.digest),
@@ -137,6 +140,7 @@ export async function pickFreshC(db,owner,sitting,options){
 }
 export function offerings(catalog,auth){
   return subjects.map(subject=>({subject,label:names[subject],D:Boolean(findCourse(catalog,subject) && instantTopics(subject).length),
+    ...(auth?.originalMock?.[subject]&&findCourse(catalog,subject)?{originalMock:true}:{}),
     ...(!auth?.studyHead&&auth?.empirical?.[subject]&&findCourse(catalog,subject)?{empirical:true}:{}),
     ...bankOffers(catalog,auth,subject),
     C:cChoices(catalog,auth,subject).length>0,
@@ -152,12 +156,12 @@ function result(row){
     generated:p.generated.generated,kind:p.generated.kind,topic:p.generated.topic??null};
 }
 export async function readyPlans(db,owner,auth){
+  const original=auth?.formalModes?" OR json_extract(p.frozen,'$.generated.empirical.originalMock')=1":"";
+  const admitted=auth?.studyHead?" OR json_extract(p.frozen,'$.generated.study')='personal_study_approved'":"";
   const {results}=await db.prepare(`SELECT p.id,p.frozen FROM plans p JOIN material_life l
     ON l.owner=p.owner AND l.plan_id=p.id WHERE p.owner=? AND l.state IN ('active','pinned')
     AND l.unstarted_until>unixepoch() AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.owner=p.owner AND a.plan_id=p.id)
-    ${auth?.retireAuthored?(auth.studyHead?
-      "AND (json_extract(p.frozen,'$.edition.mode')='C' OR json_extract(p.frozen,'$.generated.study')='personal_study_approved')":
-      "AND json_extract(p.frozen,'$.edition.mode')='C'"):""}
+    ${auth?.retireAuthored?`AND (json_extract(p.frozen,'$.edition.mode')='C'${admitted}${original})`:""}
     AND (coalesce(json_extract(p.frozen,'$.generated.fresh'),0)=0 OR NOT EXISTS(
       SELECT 1 FROM attempts a WHERE a.owner=p.owner
         AND json_extract(a.plan,'$.edition.rules.sitting')=json_extract(p.frozen,'$.edition.rules.sitting')
@@ -256,7 +260,8 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
   valid(!freshC||mode==="C"&&!guest&&!selectC&&typeof doc.sitting==="string"&&
     /^(theory|power|law):\d{4}:(annual|first|second)$/.test(doc.sitting)&&doc.sitting.startsWith(subject+":"));
   valid(!selectC||mode==="C"&&typeof doc.edition==="string"&&doc.edition.length<=128);
-  const empirical=doc.variant==="empirical";
+  const originalMock=doc.variant==="original-mock-v1";
+  const empirical=originalMock||doc.variant==="empirical";
   const practice=doc.variant==="bank-practice",bank=practice||empirical;
   const topicRequest=practice&&mode==="E";
   const set=Object.hasOwn(doc,"count");
@@ -269,9 +274,9 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
     typeof request==="string" && /^[\w-]{16,100}$/.test(request) && Object.keys(doc).length===(topicRequest||set?5:bank||selectC||freshC?4:3));
   // Before nonce replay, budget accounting, cleanup, reads and any body writes.
   const study=Boolean(practice&&auth.studyHead);
-  if(auth.retireAuthored && mode!=="C"&&!study)
+  if(auth.retireAuthored && mode!=="C"&&!study&&!(auth.formalModes&&originalMock))
     return fail("supply_retired","新方式の教材は供給準備中です。開始済みの受験は履歴から開けます。");
-  const release=auth.empirical?.[subject];
+  const release=(originalMock?auth.originalMock:auth.empirical)?.[subject];
   const unavailable=()=>practice?fail("practice_hold","この演習の承認・利用条件を確認できません。"):fail("empirical_hold","再現型の構成・教材・利用条件を確認できません。別の模試への振替は行いません。");
   if(bank&&(!release||release.catalog!==pin))return unavailable();
   // Preserve the original nonce signature across expansion of the approved pool.
@@ -363,7 +368,7 @@ export async function createInstant(db,catalog,pin,owner,doc,auth,bucket,load,{g
       study?await studyPractice({load,release,subject,rules:course.rules,mode,topic:context.topic,seed,label:names[subject],
         started,blocked:auth.studyBlocked,count:doc.count}):practice?await buildPractice({bucket,release,subject,rules:course.rules,mode,topic:context.topic,seed,label:names[subject],started,count:doc.count}):
       empirical?await buildEmpirical({bucket,release,subject,rules:course.rules,seed,label:names[subject],
-      previousDigests:recent[0]??null,recentDigests:recent,started}):
+      previousDigests:recent[0]??null,recentDigests:recent,started,originalMock}):
       (mode==="C"?generateVariant:makeInstant)({subject,mode,topic:context.topic??undefined,seed,
       sourceRows,rules:course.rules,avoid:context.seen});
   }catch(e){

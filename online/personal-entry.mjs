@@ -48,8 +48,8 @@ export async function hasPrivateSession(req,env){
   return matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
 }
 
-export function personalHandler(page,csp,{retireSource=false,retireAuthored=true}={}){
-  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored});
+export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,formalModes=false}={}){
+  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,formalModes});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -100,7 +100,10 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           env.PERSONAL_UNTIL===undefined&&hash.test(env.PERSONAL_STUDY_PIN||"")?
           {OWNER_OVERLAY:env.PERSONAL_STUDY_PIN}:{}),
         // Old local addenda stay test-only.
-        ...(u.hostname==="denken3-final.test" ? {PERSONAL_C_PIN:env.PERSONAL_C_PIN,
+        ...(u.hostname==="denken3-final.test" ? {
+          ...(env.LOCAL_STUDY==="yes"&&browserCode(forwarded)===env.PERSONAL_HISTORY_KEY?
+            {ORIGINAL_MOCK_RELEASES:env.ORIGINAL_MOCK_RELEASES}:{}),
+          PERSONAL_C_PIN:env.PERSONAL_C_PIN,
           ...(env.LOCAL_STUDY==="yes"?{LOCAL_STUDY_OWNER:env.PERSONAL_HISTORY_KEY}:{})} : {})});
     }catch{return denied();}
   }};

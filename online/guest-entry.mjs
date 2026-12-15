@@ -35,15 +35,15 @@ export async function authorizeGuest(catalog) {
   return {mode:"owner-personal",ok:true,ownerMembers,enforceDisplay:true};
 }
 
-export function guestHandler(page,csp,{retireSource=true,retireAuthored=true}={}) {
-  const owner=personalHandler(page,csp,{retireSource,retireAuthored});
+export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,formalModes=false}={}) {
+  const owner=personalHandler(page,csp,{retireSource,retireAuthored,formalModes});
   const guestPage=page.replace('<html lang="ja">','<html lang="ja" data-cbt-channel="guest">');
   if(guestPage===page)throw Error("missing guest marker");
   // Allow F only: either public past-question assembly or the independent
   // recipe engine. The latter receives no owner course or source workbook.
   const instant={offerings:c=>offerings(c).map(x=>({...x,C:false,D:false})),readyPlans,
     createInstant:(db,c,p,o,doc,a,b,load)=>createInstant(db,c,p,o,doc,a,b,load,{guest:true})};
-  const guest=handler(guestPage,csp,{study,life,personal:authorizeGuest,instant,retireSource,retireAuthored});
+  const guest=handler(guestPage,csp,{study,life,personal:authorizeGuest,instant,retireSource,retireAuthored,formalModes});
   let guestScope;
   return {async fetch(req,env){
     const u=new URL(req.url);

@@ -1,6 +1,6 @@
 import {analysis} from "./analysis.mjs";
 import {describePools} from "./assembly.mjs";
-import {allowedMember,authorizeCatalog,permitted,validCPacket} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -251,6 +251,24 @@ async function api(request, env, path, extension, verifyRelease) {
   const {success} = await env.API_LIMIT.limit({key:ip});
   if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce","/api/instant"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
   const doc = write ? await body(request) : null;
+  const formal=extension?.formalModes===true;
+  const modern=formal&&request.headers.get(modeVersionHeader)==="2";
+  const params=new URL(request.url).searchParams;
+  if(modern){
+    const mode=params.get("mode");
+    if(mode!==null&&mode!=="all"){
+      const translated=internalMode(mode,{historical:true});
+      if(!translated||params.getAll("mode").length!==1)throw new RangeError();
+      params.set("mode",translated);
+    }
+    if(doc&&Object.hasOwn(doc,"mode")){
+      const translated=internalMode(doc.mode);
+      if(!translated)throw new RangeError();
+      doc.mode=translated;
+    }
+  }
+  if(formal&&doc&&["/api/instant","/api/plans","/api/jobs"].includes(path)&&isRetiredMode(doc.mode))
+    throw new RangeError("supply retired");
   const existing = browserCode(request);
   const code = existing || (read ? newCode() : null);
   const db = env.DB.withSession("first-primary");
@@ -278,7 +296,7 @@ async function api(request, env, path, extension, verifyRelease) {
     return reply(200,await life.change(db,env.BANK,owner,doc));
   if (path === "/api/analysis") {
     if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
-    const response = reply(200,await analysis(db,owner,new URL(request.url).searchParams,nowSeconds(),{activity:Boolean(study)}));
+    const response = reply(200,await analysis(db,owner,params,nowSeconds(),{activity:Boolean(study)}));
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
@@ -324,6 +342,7 @@ async function api(request, env, path, extension, verifyRelease) {
   // Static code policy, not a binding, cookie or request parameter. Only
   // pre-cutover Miniflare fixtures opt out. Preserve all trust pins for review.
   if(personal && auth?.ok && catalog.personal)auth.retireAuthored=extension.retireAuthored!==false;
+  if(formal&&auth?.ok)auth.formalModes=true;
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
@@ -351,6 +370,8 @@ async function api(request, env, path, extension, verifyRelease) {
     auth.cEditions=(await extension.instant.readCAddendum(catalog,catalogPin,()=>object(env,env.PERSONAL_C_PIN)))
       .filter(e=>!auth.studyBlocked?.has(e.object)&&!auth.studyBlocked?.has(e.key));
   }
+  if(formal&&personal&&auth?.ok&&catalog.personal?.purpose==="denken3-owner-only-v1")
+    auth.originalMock=await extension.instant.originalMockReleases?.(catalog,catalogPin,env.ORIGINAL_MOCK_RELEASES);
   // An isolated signed package must still be the current, unexpired
   // admission. A withdrawal stops new starts/review, not past scores.
   let checkAdmission, guard;
@@ -370,11 +391,12 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if (personal && path === "/api/instant") {
     if (!auth?.ok) throw new RangeError("HOLD");
+    if(formal&&doc.mode==="D"&&doc.variant!=="original-mock-v1")
+      return reply(200,{stage:"hold",reasonCode:"supply_retired",error:"完全オリジナル模試は教材の供給準備中です。"});
     return reply(200,await extension.instant.createInstant(db,catalog,catalogPin,owner,doc,auth,env.BANK,k=>object(env,k)));
   }
   const objectLoader=personal ? boundedLoader(env) : k=>object(env,k);
   if(personal && auth?.ok)auth.personalPin=catalogPin;
-  const params = new URL(request.url).searchParams;
   if (jobs && path === "/api/jobs") {
     if (!versioned) return reply(404,{error:"隔離の生成台帳は利用できません。"});
     if (write) return reply(200,await jobs.requestJob(db,catalog,catalogPin,owner,doc,auth));
@@ -416,14 +438,14 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
-        ...(versioned ? {mode,format:plan.assembly?.kind ?? (mode?"fixed":null),
+        ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
         available:(!plan.generated || Boolean(life?.readable(retention))) && permitted(catalog,plan,auth)};
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
+    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (formal&&isRetiredMode(c.mode)) || (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
@@ -431,13 +453,13 @@ async function api(request, env, path, extension, verifyRelease) {
       await extension.instant.readyPlans(db,owner,auth) : [];
     // Keep the full catalog and trust decisions intact for started attempts.
     // Suppress withdrawn offers, not their immutable records.
-    const supply=auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!withdrawn(catalog,p,auth))}:catalog;
+    const supply=formal||auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!(formal&&isRetiredMode(p.mode))&&!withdrawn(catalog,p,auth))}:catalog;
     let instant=personal&&auth?.ok?extension.instant.offerings(catalog,auth):[];
-    if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:false,F:false,
+    if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:formal&&Boolean(rest.originalMock),F:false,
       ...(auth.studyHead&&bankTopics?{bankTopics}:{}),...(auth.studyHead&&bankF?{bankF}:{}),
       ...(auth.studyHead&&bankSets?{bankSets}:{})}));
     const authoredSupply=auth?.retireAuthored?{authoredSupply:{status:"preparing",modes:auth.studyHead?["D"]:["D","E","F"]}}:{};
-    const response = reply(200,{...packet,...authoredSupply,courses,...(personal?{ready}:{}),
+    const response = reply(200,{...packet,...authoredSupply,courses,...(personal?{ready:formal?ready.filter(x=>!isRetiredMode(x.mode)):ready}:{}),
       ...(versioned ? {...describePools(supply,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
       assembly:versioned ? {} : Object.fromEntries(Object.entries(catalog.drills).map(([s,d]) => [s,{label:d.label,count:d.keys.length}]))});
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
@@ -457,7 +479,12 @@ async function api(request, env, path, extension, verifyRelease) {
     if (versioned && !auth.ok) throw new RangeError("HOLD");
     if (versioned) {
       ({row,prepared} = await startPlan(db,catalog,owner,doc,auth,load,checkAdmission,guard,extension?.retireSource,checkFixedPacket));
-    } else ({row,prepared} = await start(db,catalog,doc,owner,load));
+    } else {
+      // Historical schema-1 sessions continue via /api/session rather than
+      // permitting any fresh plan of unknown provenance in the new surface.
+      if(formal)throw new RangeError("supply retired");
+      ({row,prepared} = await start(db,catalog,doc,owner,load));
+    }
     if (!row) return reply(200,{state:"insufficient",shortage:doc.size});
   } else {
     if (typeof doc.id !== "string" || doc.id.length !== 36 || (path === "/api/session" && Object.keys(doc).length !== 1))
@@ -516,6 +543,10 @@ async function api(request, env, path, extension, verifyRelease) {
   if(compactSave)return reply(200,{id:row.id,write_version:row.version});
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
+  if(formal){
+    response.mode=plan.assembly?.kind==="weakness_drill"?"F":plan.edition?.mode??null;
+    if(response.mode==="D"&&plan.generated?.empirical?.originalMock!==true) response.historicalMode="legacy-mixed";
+  }
   if (study && row.plan_id) response.activityClock = now;
   if(result && plan.generated && life) {
     response.retention=(await life.states(db,owner,[plan])).get(row.plan_id);

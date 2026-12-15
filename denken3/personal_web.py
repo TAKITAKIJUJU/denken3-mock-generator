@@ -26,12 +26,24 @@ from .practice_state import PracticeJournal
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 
-def _page(offline=None, *, public_online=False, unified_entry=False):
+def _page(offline=None, *, public_online=False, unified_entry=False, formal_modes=False):
     if unified_entry and (offline is not None or not public_online):
         raise ValueError("unified entry is online only")
+    if formal_modes and not unified_entry:
+        raise ValueError("formal modes require the unified entry")
     script = (ASSET / "personal-practice.js").read_text()
     if public_online:
         script = (ASSET / "online-study.js").read_text() + "\n" + script
+    if formal_modes:
+        # Read the same immutable presentation registry as the Worker build.
+        contracts = (ASSET.parent / "online" / "contracts.mjs").read_text()
+        match = re.search(r"export const modeTable=Object\.freeze\(\[([\s\S]*?)\]\.map", contracts)
+        if not match:
+            raise ValueError("formal mode registry unavailable")
+        registry = json.loads("[" + match.group(1).strip().removesuffix(",") + "]")
+        if len(registry) != 4 or any(len(row) != 3 or not all(isinstance(v, str) for v in row) for row in registry):
+            raise ValueError("bad formal mode registry")
+        script = '"use strict";\nconst formalModeRegistry = ' + json.dumps(registry).replace("<", r"\u003c") + ";\n" + script
     inline_hash = b64encode(sha256(script.encode()).digest()).decode()
     # The JSON data block is inert. Only the application script is executable.
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
@@ -39,7 +51,7 @@ def _page(offline=None, *, public_online=False, unified_entry=False):
     if public_online:
         policy += "; manifest-src 'self'; img-src data:"
     body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script),
-        offline=offline, policy=policy, public_online=public_online, unified_entry=unified_entry)
+        offline=offline, policy=policy, public_online=public_online, unified_entry=unified_entry, formal_modes=formal_modes)
     return body.encode(), policy
 
 

@@ -26,13 +26,15 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   let trust = config.releaseTrust;
   let checkpoint = config.admissionCheckpoint;
   const completion = config.completion === true;
+  let formalModes=config.formalModes===true;
   const options = catalog => ({
     ...(config.profileHeap===true ? {inspectorPort:0,inspectorHost:"127.0.0.1"} : {}),
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
-      export default handler(${JSON.stringify(html)},${JSON.stringify(csp)});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-authority.mjs","completion-multi.mjs","completion-shards.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ${formalModes&&!completion?'import {unifiedHandler} from "./unified-entry.mjs";':''}
+      export default ${formalModes&&!completion?'unifiedHandler(':''}handler(${JSON.stringify(html)},${JSON.stringify(csp)}${formalModes&&!completion?', {formalModes:true}), async()=>false, {formalModes:true}':""});`},
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(formalModes&&!completion?["unified-entry.mjs"]:[]),...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-authority.mjs","completion-multi.mjs","completion-shards.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,
@@ -74,6 +76,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
       return {columns, integrity, foreignKeys};
     },
     async replace(data, nextConfig = {}) {
+      if (Object.hasOwn(nextConfig,"formalModes")) formalModes=nextConfig.formalModes===true;
       if (Object.hasOwn(nextConfig, "releaseTrust")) trust = nextConfig.releaseTrust;
       if (Object.hasOwn(nextConfig, "admissionCheckpoint")) checkpoint = nextConfig.admissionCheckpoint;
       if (Object.hasOwn(nextConfig, "isolated")) isolated = nextConfig.isolated;
@@ -91,8 +94,8 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
     paper:(revision,mode)=>paper(path,revision,mode),
     phase2:(options)=>poolFixture(path,options),
     completion:()=>completionFixture(path),
-    async request(path, payload, {cookie, hostname = host, origin = "https://"+host, ip} = {}) {
-      const headers = cookie ? {Cookie:cookie} : {};
+    async request(path, payload, {cookie, hostname = host, origin = "https://"+host, ip, extra={}} = {}) {
+      const headers = {...(cookie ? {Cookie:cookie} : {}),...extra};
       if (ip) headers["CF-Connecting-IP"] = ip;
     if (payload !== undefined) Object.assign(headers,{"Content-Type":"application/json",origin});
       return mf.dispatchFetch("https://"+hostname+path,{method:payload === undefined?"GET":"POST",

@@ -5,6 +5,7 @@ const dataBlock = document.querySelector("#offline");
 const offline = dataBlock ? JSON.parse(dataBlock.textContent) : null;
 dataBlock?.remove();
 const main = document.querySelector("main");
+const formalModes = main.hasAttribute("data-cbt-formal-modes");
 const unifiedEntry = main.hasAttribute("data-cbt-unified");
 const heldView = document.querySelector("#view-scope-changed");
 const entryAccess = document.querySelector("#study-access");
@@ -132,10 +133,12 @@ function focusHeading(heading) {
 
 async function api(route, payload) {
   if (entryScopeLost) throw new Error("view scope changed");
+  if (formalModes) ({route,payload}=formalRequest(route,payload));
   const settings = payload === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
   };
   if (unifiedEntry && entryScope) settings.headers = {...settings.headers, "X-CBT-View-Scope":entryScope};
+  if (formalModes) settings.headers = {...settings.headers,"X-CBT-Mode-Version":"2"};
   const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
   if (entryScopeLost) throw new Error("view scope changed");
   if (unifiedEntry) {
@@ -164,9 +167,13 @@ async function api(route, payload) {
     const rejection=await response.json().catch(()=>null);
     throw Object.assign(new Error("attempt operation rejected"), {status:response.status,reasonCode:rejection?.reasonCode});
   }
+  // An older worker (for example after code rollback) must never be
+  // interpreted as v2; old A and B refer to different exams.
+  if (formalModes && response.headers.get("X-CBT-Mode-Version") !== "2")
+    throw new Error("mode protocol mismatch");
   const result = await response.json();
   if (entryScopeLost) throw new Error("view scope changed");
-  return result;
+  return formalModes ? formalResponse(result) : result;
 }
 
 function localView(session) {
@@ -1357,7 +1364,7 @@ function renderResult() {
   const heading = element("h2", "採点結果", card);
   heading.id = "result";
   focusHeading(heading);
-  element("p", current.empirical ? view.label : courseMode(view.label, current.versioned), card).className = "course-facts";
+  element("p", formalModes && (current.mode||view.mode) ? studyFormat({...current,...view}) : current.empirical ? view.label : courseMode(view.label, current.versioned), card).className = "course-facts";
   element("p", result.score + " / " + result.maximum + "点", card).className = "result-score";
   if (current.empirical) {
     const {displayed,scored,unknown} = current.empirical;
@@ -1421,9 +1428,10 @@ function renderFrame(mode) {
   header.className = "cbt-head";
   const row = element("div", undefined, header);
   row.className = "cbt-head-row";
-  const name = element("span", current.view.label, row);
+  const modeTitle=formalModes && (current.view.mode||current.mode) ? studyFormat({...current,...current.view}) : "";
+  const name = element("span", modeTitle || current.view.label, row);
   name.className = "cbt-title";
-  name.title = current.view.label;
+  name.title = modeTitle ? modeTitle+" · "+current.view.label : current.view.label;
   if (mode === "exam") {
     const clock = element("span", "", row);
     clock.id = "remaining";

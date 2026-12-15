@@ -1,5 +1,5 @@
 import {assemblePoolPlan} from "./assembly.mjs";
-import {fingerprint,prepare,permitted,summary,startableC,empiricalPlanPin} from "./contracts.mjs";
+import {fingerprint,isRetiredMode,prepare,permitted,summary,startableC,empiricalPlanPin} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
@@ -90,6 +90,11 @@ export function withdrawn(catalog,item,auth) {
   if(!auth?.retireAuthored)return false;
   const mode=item?.edition?.mode ?? item?.mode;
   if(mode==="C" || mode==="A")return false;
+  const original=item.generated?.empirical;
+  const current=auth.originalMock?.[item.edition?.rules?.profile?.subject];
+  if(auth.formalModes&&mode==="D"&&original?.originalMock===true&&
+    current?.manifest===original.manifest&&current?.admission===original.admission&&
+    empiricalPlanPin(auth,item)&&original.items.every(k=>!auth.studyBlocked?.has(k)))return false;
   if(auth.studyHead&&["E","F"].includes(mode)&&item.generated?.kind==="bank-practice"&&
     item.generated.study==="personal_study_approved"&&empiricalPlanPin(auth,item)&&
     item.generated.empirical.items.every(k=>!auth.studyBlocked.has(k)))return false;
@@ -100,7 +105,7 @@ export function withdrawn(catalog,item,auth) {
   });
 }
 const requireCurrent=(catalog,item,auth)=>{
-  if(withdrawn(catalog,item,auth))throw new RangeError("supply retired");
+  if((auth?.formalModes&&isRetiredMode(item?.edition?.mode??item?.mode))||withdrawn(catalog,item,auth))throw new RangeError("supply retired");
 };
 
 const currentPin = (plan,hash,auth) => !auth?.admission ||
@@ -223,7 +228,8 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!row) throw new RangeError();
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
-  const fixedC=plan.generated?.kind==="fixed-c",retired=withdrawn(catalog,plan,auth);
+  const fixedC=plan.generated?.kind==="fixed-c",
+    retired=auth?.formalModes&&isRetiredMode(studyMode(plan))||withdrawn(catalog,plan,auth);
   if(fixedC||retired){
     const fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();

@@ -20,6 +20,29 @@ export function releaseFor(catalog,pin){
   }
   return live;
 }
+const originalPurpose="denken3-original-mock-owner-v1";
+// Separate operator binding, never read from request/candidate/catalog content.
+export function originalMockReleases(catalog,pin,value){
+  if(catalog.personal?.purpose!=="denken3-owner-only-v1"||!hash(pin)||typeof value!=="string"||value.length>4096)return {};
+  try{
+    const doc=JSON.parse(value);
+    if(doc?.schema!==originalPurpose||doc.catalog!==pin)return {};
+    const releases={};
+    for(const subject of ["theory","power","law"]){
+      const x=doc.releases?.[subject];
+      if(hash(x?.manifest)&&hash(x.admission)&&x.manifest!==x.admission&&
+        Number.isSafeInteger(x.until)&&x.until*1000>Date.now())
+        releases[subject]={manifest:x.manifest,admission:x.admission,until:x.until,catalog:pin};
+    }
+    return releases;
+  }catch{return {};}
+}
+// Reuse observed structure, not observed reuse rates: a fully original paper
+// is a distinct product, so its composition intentionally requires only N.
+const originalProfiles=profiles=>profiles.map(p=>({...p,state:"verified",slots:p.slots.map(s=>{
+  const {allowed,holdReason,originRef,originDay,...slot}=s;
+  return {...slot,category:"N",subtype:null,confirmed:true};
+})}));
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fetchBytes=async(bucket,key,max)=>{
   insist(hash(key));
@@ -68,24 +91,30 @@ export function comparablePapers(profiles,rules) {
 }
 // Exact content-addressed packet {row,meta}. A historic classification gap
 // never bypasses approval for the actual question selected at this position.
-async function readPool({bucket,release,subject,rules}){
+async function readPool({bucket,release,subject,rules,originalMock=false}){
   insist(release&&Number.isSafeInteger(release.until)&&release.until*1000>Date.now());
   const [m,a]=await Promise.all([artifact(bucket,release.manifest),artifact(bucket,release.admission)]);
   const rulesHash=await fingerprint(rules);
-  insist([m,a].every(x=>x.purpose===purpose&&x.subject===subject&&x.catalog===release.catalog&&x.rules===rulesHash)&&
+  insist([m,a].every(x=>x.purpose===(originalMock?originalPurpose:purpose)&&x.subject===subject&&x.catalog===release.catalog&&x.rules===rulesHash)&&
     a.manifest===release.manifest&&a.until===release.until&&a.scope==="owner-only"&&
     a.independent===true&&hash(a.profileEvidence)&&hash(a.assemblyEvidence)&&
     (a.compositionCount===undefined||Number.isSafeInteger(a.compositionCount)&&a.compositionCount>=1)&&
     comparablePapers(m.profiles,rules)&&
     Array.isArray(m.candidates)&&m.candidates.length<=2000&&Array.isArray(a.proofs)&&a.proofs.length<=2000);
+  if(originalMock)insist(a.use==="original-mock"&&hash(a.difficultyEvidence)&&
+    a.difficulty==="independently-calibrated"&&m.candidates.every(c=>c.category==="N"&&
+      c.origin==="original"&&c.originRef===undefined&&c.originDay===undefined&&
+      c.originSitting===undefined&&c.ancestor===undefined));
+  const profiles=originalMock?originalProfiles(m.profiles):m.profiles;
   const admitted=new Map();
   for(const proof of a.proofs){
-    insist(reviewed(proof,subject)&&!admitted.has(proof.digest));
+    insist(reviewed(proof,subject)&&!admitted.has(proof.digest)&&
+      (!originalMock||proof.use==="original-mock"&&hash(proof.difficultyEvidence)));
     admitted.set(proof.digest,proof);
   }
   // A second profile cannot silently make previously reviewed candidates
   // portable. Match each approved scope to its exact slot and family evidence.
-  const byId=new Map(m.profiles.map(p=>[p.id,p]));
+  const byId=new Map(profiles.map(p=>[p.id,p]));
   insist(admitted.size===m.candidates.length&&
     new Set(m.candidates.map(c=>c.digest)).size===admitted.size&&
     new Set(m.candidates.map(c=>c.id)).size===admitted.size);
@@ -106,7 +135,7 @@ async function readPool({bucket,release,subject,rules}){
   if(m.profiles.length>1){
     insist(new Set(a.proofs.map(x=>x.versions.body)).size===a.proofs.length);
   }
-  return {m,a,admitted};
+  return {m,a,admitted,profiles};
 }
 async function resolveRows(bucket,selected,admitted,rules){
   let remaining=3*1024*1024;
@@ -197,21 +226,21 @@ export async function buildPractice({bucket,release,subject,rules,mode,topic,see
       ancestors:selected.map(c=>c.ancestor??null)}};
 }
 
-export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null,recentDigests=[],started=[]}){
-  const {m,a,admitted}=await readPool({bucket,release,subject,rules});
-  const selected=composeEmpiricalD({profiles:m.profiles,rules,candidates:m.candidates,admitted,seed,previousDigests,recentDigests,started});
+export async function buildEmpirical({bucket,release,subject,rules,seed,label,previousDigests=null,recentDigests=[],started=[],originalMock=false}){
+  const {m,a,admitted,profiles}=await readPool({bucket,release,subject,rules,originalMock});
+  const selected=composeEmpiricalD({profiles,rules,candidates:m.candidates,admitted,seed,previousDigests,recentDigests,started});
   insist(selected.stage==="ready");
   const rows=await resolveRows(bucket,selected,admitted,rules);
   const {measurement,realized}=selected;
   return {kind:"empirical",seed,rows,generated:0,choices:rules.slots.flatMap((s,i)=>s.group?[i]:[]),
     maximum:rules.profile.maximum,seconds:rules.profile.minutes*60,
-    label:label+" D 筆記試験再現型",
-    note:"公開された筆記試験の構成を参考に、承認済み設問を組み合わせます。CBTの問題別統計ではなく、CBT本番と同じ難度・構成を保証しません。"+
+    label:label+(originalMock?" B 完全オリジナル模試":" D 筆記試験再現型"),
+    note:(originalMock?"公開筆記の構成を参照し、承認済みの完全オリジナル問題だけで編成します。":"公開された筆記試験の構成を参考に、承認済み設問を組み合わせます。CBTの問題別統計ではなく、CBT本番と同じ難度・構成を保証しません。")+
       (a.compositionCount===1?" 現在は1構成のみで、再生成しても同じ構成です。":
        ["fixed-vector","budget"].includes(selected.repeat)?" 直前と同じ構成です。出題条件は変更していません。":
        selected.recency.overlap>0?` 出題条件を維持した結果、直近と設問または類題が${selected.recency.overlap}大問重なります。`:
        " 公開筆記の出題条件を維持して編成しました。"),
-    empirical:{manifest:release.manifest,admission:release.admission,profile:selected.profileId,
+    empirical:{manifest:release.manifest,admission:release.admission,profile:selected.profileId,...(originalMock?{originalMock:true}:{}),
       first:selected.sampledProfileId,alternative:selected.alternative,skipped:selected.skipped,
       repeat:selected.repeat,unknown:measurement.unknown,
       ancestors:selected.rows.map(x=>admitted.get(x.digest).ancestor??null),

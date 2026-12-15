@@ -64,6 +64,26 @@ function drillRules(subject){
 // A trusted independent validation run supplies a separate input and pin.
 // The candidate cannot opt into a verifier, grant itself uses, or replace
 // a licensed source by adding fields to its own payload.
+const originalSchema="original-practice-v1";
+function isOriginal(d){return d?.schema===originalSchema;}
+function visibleDraft(d){
+  return {subject:d.subject,day:d.day,stem:d.row.stem,figure:d.row.figure??"",
+    parts:d.row.parts.map(({number,prompt,columns,choices,points})=>({number,prompt,columns,choices,points}))};
+}
+async function originalDecision(d,a){
+  const keys=["schema","id","subject","day","skill","topic","revision","row","producer"];
+  assert(Object.keys(d).length===keys.length&&keys.every(k=>Object.hasOwn(d,k))&&
+    ["theory","power","law"].includes(d.subject)&&d.producer&&
+    Object.keys(d.producer).length===4&&
+    ["recipe","blueprint","direct_ai","knowledge_graph"].includes(d.producer.route)&&
+    [d.producer.implementationSha,d.producer.assetsSha,d.producer.familySha].every(hash)&&
+    a?.policy===study&&a.version===3&&a.scope==="owner-isolated"&&a.state==="active"&&
+    a.rights==="private-original"&&a.subject===d.subject&&a.difficulty==="uncalibrated"&&
+    !["sitting","paperSha","answersSha","source","law"].some(k=>Object.hasOwn(a,k))&&
+    date(a.reviewed)&&text(a.attribution)&&hash(a.evidenceSha)&&a.packageSha!==a.evidenceSha&&
+    a.packageSha===await fingerprint(d),"study: unsupported original or decision");
+  return fingerprint(a);
+}
 async function verifiedPractice(d,a,evidence){
   const list=evidence.filter(e=>e.packageSha===a.packageSha);
   assert(list.length===1,"study: verifier record missing or ambiguous");
@@ -77,9 +97,12 @@ async function verifiedPractice(d,a,evidence){
     e.options?.length===5&&e.options.every((o,i)=>o.id===p?.choices?.[i]?.id&&
       o.matchesKey===(i===p.correct-1)&&text(o.reason))&&
     await fingerprint(e)===a.evidenceSha,"study: independent evidence mismatch");
+  if(isOriginal(d))assert(e.producerSha===d.producer.implementationSha&&
+    e.provenanceSha===await fingerprint(d.producer)&&e.visibleSha===await fingerprint(visibleDraft(d))&&
+    text(e.assetRights),"study: missing independent provenance");
   if(d.subject==="law"){
     const l=e.law;
-    assert(date(d.day)&&date(l?.sourceDay)&&l.targetDay===d.day&&d.day<=a.reviewed&&
+    assert(date(d.day)&&(isOriginal(d)?!Object.hasOwn(l??{},"sourceDay"):date(l?.sourceDay))&&l?.targetDay===d.day&&d.day<=a.reviewed&&
       Array.isArray(l.primary)&&l.primary.length>0&&
       l.primary.every(x=>hash(x.sha)&&text(x.article)&&date(x.effective)&&x.effective<=d.day)&&
       [l.applicability,l.transitions,l.exceptions].every(text)&&
@@ -99,9 +122,10 @@ function practiceRules(d){
 async function practicePacket(d,a,rules){
   const {id,subject,sitting,day,skill,topic,source_paper,occurrence,revision}=d;
   const row={...d.row,number:String(d.row.number)};
-  assert(hash(source_paper)&&hash(occurrence)&&text(skill)&&text(id)&&day===rules.profile.legal_reference_day&&
+  const original=isOriginal(d);
+  assert((original||(hash(source_paper)&&hash(occurrence)))&&text(skill)&&text(id)&&day===rules.profile.legal_reference_day&&
     Number.isSafeInteger(revision)&&revision>0&&isCanonicalTopic(subject,topic)&&
-    ["numeric","condition","inverse","structure",...(subject==="law"?["law","knowledge"]:[])].includes(d.change)&&
+    (original||["numeric","condition","inverse","structure",...(subject==="law"?["law","knowledge"]:[])].includes(d.change))&&
     a.practiceApproved===true&&Array.isArray(a.uses)&&a.uses.length&&a.uses.every(m=>m==="E"||m==="F")&&
     new Set(a.uses).size===a.uses.length&&rules.slots.some(s=>s.number===row.number)&&
     row.parts.length===1&&asset(row.figure)&&asset(row.solution_figure),"study: unsupported drill");
@@ -111,9 +135,9 @@ async function practicePacket(d,a,rules){
     Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5&&p.lines.length&&p.lines.every(text)&&
     p.rationales.length===5&&p.rationales.every(text)&&asset(p.formula)&&
     (!p.teaching||p.teaching.mathml.every(asset)),"study: drill content");
-  requireDisplay(row,"modified",{enforceDisplay:true});
-  const meta={id,revision,topic,secondary:[skill],family:"C-"+occurrence,day,legal:subject==="law",
-    origin:{item:occurrence,sourceVersion:source_paper,recipeVersion:a.packageSha,
+  requireDisplay(row,original?"original":"modified",{enforceDisplay:true});
+  const meta={id,revision,topic,secondary:[skill],family:original?"O-"+d.producer.familySha:"C-"+occurrence,day,legal:subject==="law",
+    origin:original?{kind:"original"}:{item:occurrence,sourceVersion:source_paper,recipeVersion:a.packageSha,
       kind:"modified",sitting,status:"official-written",position:"A"+row.number}};
   return {row,meta};
 }
@@ -132,8 +156,8 @@ export async function registerStudy({sets,bank,setsPin,bankPin,evidence=[],evide
   for(const [i,value] of bank.entries()){
     try{
       const {draft:d,approval:a}=value;
-      const external=a?.version===2;
-      const admission=await decision(a,d,d.subject,d.sitting,external);
+      const original=isOriginal(d),external=original||a?.version===2;
+      const admission=original?await originalDecision(d,a):await decision(a,d,d.subject,d.sitting,external);
       if(external)await verifiedPractice(d,a,evidence);
       const {subject}=d,rules=practiceRules(d);
       assert(subject!=="law"||external&&(!releases.law||
@@ -147,7 +171,7 @@ export async function registerStudy({sets,bank,setsPin,bankPin,evidence=[],evide
       assert(!ids.has(d.id)&&!digests.has(digest)&&(!external||!drills.has(printed)),"study: duplicate");
       const grants=a.uses.map(mode=>({mode,subject,digest,id:meta.id,topic:meta.topic,number:row.number,
         legalAsOf:meta.day,revision:meta.revision,scope:"owner-only",usageEvidence:admission,attribution:a.attribution,
-        family:meta.family,originRef:meta.origin.item,until,independent:true,approved:true,standalone:true,
+        family:meta.family,originRef:original?null:meta.origin.item,until,independent:true,approved:true,standalone:true,
         setApproved:mode==="F"&&a.practiceApproved===true}));
       const version=await versions(row,rules);
       await store(packet);ids.add(d.id);digests.add(digest);drills.add(printed);

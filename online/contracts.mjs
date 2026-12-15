@@ -421,7 +421,7 @@ function matchesPractice(pin,plan,saved,subject) {
 }
 export function empiricalPlanPin(auth,plan) {
   const subject=plan.edition?.rules?.profile?.subject;
-  const saved=plan.generated?.empirical, live=auth?.empirical?.[subject];
+  const saved=plan.generated?.empirical, live=(saved?.originalMock===true?auth?.originalMock:auth?.empirical)?.[subject];
   const practice=plan.generated?.kind==="bank-practice";
   if(!auth?.ok||auth.mode!=="owner-personal"||plan.authorization!==auth.mode||
     !saved||(practice?!["E","F"].includes(plan.edition?.mode):
@@ -655,4 +655,34 @@ export async function prepare(catalog,course,hash,load,auth) {
   assert(!catalog.enemies.some(pair=>pair.every(k=>course.keys.includes(k))),"enemy");
   return {authorization:resolved.mode,edition:course,catalog:hash,entries,objects:entries.map(e=>e.binding.object),
     keys:course.keys,choices:course.choices,label:course.label,note:course.note,...facts};
+}
+// Storage IDs are immutable. Header version 2 opts in to presentation IDs.
+// Headerless traffic never reinterprets old A and B as another assessment.
+export const modeVersionHeader="X-CBT-Mode-Version";
+export const modeTable=Object.freeze([
+  ["A","C","年度別過去問改変模試"],
+  ["B","D","完全オリジナル模試"],
+  ["C","E","分野別演習"],
+  ["D","F","弱点補強演習"],
+].map(x=>Object.freeze(x)));
+const retired=[["legacy-original","A"],["legacy-random","B"]];
+export const isRetiredMode=x=>x==="A"||x==="B";
+export function internalMode(value,{historical=false}={}){
+  const c=modeTable.find(x=>x[0]===value)??(historical?retired.find(x=>x[0]===value):null);
+  return c?.[1];
+}
+const viewMode=value=>(modeTable.find(x=>x[1]===value)??retired.find(x=>x[1]===value))?.[0]??value;
+
+export function presentModes(data){
+  if(Array.isArray(data))return data.map(presentModes);
+  if(!data||typeof data!=="object")return data;
+  return Object.fromEntries(Object.entries(data).map(([key,value])=>{
+    if(key==="mode"&&typeof value==="string") return [key,viewMode(value)];
+    if(key==="modes"&&Array.isArray(value)&&value.every(v=>typeof v==="string"))return [key,value.map(viewMode)];
+    if(key==="instant"&&Array.isArray(value))return [key,value.map(x=>{
+      const {A:_a,B:_b,C,D,E,F,...rest}=x;
+      return {...presentModes(rest),A:Boolean(C),B:Boolean(D),C:Boolean(E||rest.bankTopics?.length),D:Boolean(F||rest.bankF)};
+    })];
+    return [key,presentModes(value)];
+  }));
 }
