@@ -269,6 +269,13 @@ async function rehearse(){
         return body;
       }),RangeError);
     assert(raceReached&&!await d.prepare("SELECT id FROM attempts WHERE plan_id=?").bind(waiting.planId).first());
+    // The same stale request view is still valid for an unchanged source
+    // pool: the private head is not its admission authority.
+    const unchanged=await startPlan(d,priv.base,person,start(sourceE),snap,
+      async plan=>{assert(plan.entries.length===1&&!plan.generated);return [];},
+      undefined,undefined,true);
+    assert(unchanged.row?.plan_id===sourceE.planId);
+    assert((await api("session",{id:unchanged.row.id})).view.questions.length===1);
     assert.equal(await change(result.pin,1,result.pin),0);
     await assert.rejects(d.prepare("UPDATE private_study_head SET generation=generation+1,withdrawals='[]' WHERE id=1").run(),/study update refused/);
     await assert.rejects(d.prepare("DELETE FROM private_study_head WHERE id=1").run(),/stop new study/);
@@ -290,7 +297,7 @@ async function rehearse(){
     await api("start",start(waiting),409);
     info.cutover={concurrentStart:"one winner",withdrawalDuringStart:true,stagedInactive:true,mismatchClosed:true,
       missingPacketClosed:true,staleUpdateClosed:true,withdrawnRetained:true,unsafeUndoRejected:true,stopResume:true,
-      submittedReviewIntact:true,oldAttemptIntact:true};
+      submittedReviewIntact:true,oldAttemptIntact:true,legacyStartSurvivesGenerationChange:true};
     if(result.index.editions.some(e=>e.subject==="law")){
       phase="law";
       const lawStart=await api("start",start(await api("instant",choose("law"))));

@@ -256,14 +256,16 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
     AND json_extract(a.plan,'$.generated.kind')='fixed-c'
     AND json_extract(a.plan,'$.edition.rules.sitting')=?
     AND json_extract(a.plan,'$.generated.set_id')=?)`:"";
-  const studyGuard=auth?.studyHead?` AND EXISTS(SELECT 1 FROM private_study_head
+  // A study cutover must not interrupt a legacy course or an original pool.
+  const studyHead=(fixedC||plan.generated?.study==="personal_study_approved")?auth?.studyHead:null;
+  const studyGuard=studyHead?` AND EXISTS(SELECT 1 FROM private_study_head
     WHERE id=1 AND catalog=? AND cpin=? AND generation=?)`:"";
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
       FROM plans WHERE owner=? AND id=? AND (SELECT count(*) FROM attempts WHERE owner=? AND started>?)<24${fixedC ? " AND unixepoch() < ?" : ""}${freshGuard}${studyGuard}${guard ? " AND json_extract(frozen,'$.catalog')=? AND json_extract(frozen,'$.admission')=? AND "+guard.sql : ""}`)
       .bind(id,request,JSON.stringify({planId}),now,now,owner,planId,owner,now-3600,...(fixedC?[fixedCUntil]:[]),...(fresh?[plan.edition.rules.sitting,plan.generated.set_id]:[]),
-        ...(auth?.studyHead?[auth.studyHead.catalog,auth.studyHead.cpin,auth.studyHead.generation]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
+        ...(studyHead?[studyHead.catalog,studyHead.cpin,studyHead.generation]:[]),...(guard ? [guard.args[1],guard.args[0],...guard.args] : [])),
     db.prepare(`WITH entries AS (
       SELECT a.owner,a.id,a.started,j.key+1 pos,j.value->>'$.id' mid,
         j.value->>'$.family' fam,j.value->>'$.source' src

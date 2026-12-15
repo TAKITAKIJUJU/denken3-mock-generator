@@ -54,6 +54,19 @@ steps based solely on this document.
    material. No merge into, replacement of, or upload to the guest catalog.
    Reject owner manifest changes, duplicate/existing identifiers, a stale
    base digest, any object digest mismatch, or a missing required object.
+   Use the offline packer (it does not contact Cloudflare):
+
+   ```sh
+   umask 077
+   cd online
+   CATALOG="$OWNER_BASE_PIN" SETS_PIN="$CHECKED_SETS_PIN" BANK_PIN="$CHECKED_BANK_PIN" \
+     node personal-rollout-pack.mjs "$EXACT_OWNER_BASE_JSON" "$CHECKED_SETS_JSON" \
+       "$CHECKED_BANK_JSON" "$NEW_PRIVATE_OUTPUT_DIR"
+   ```
+
+   Inspect the printed counts, `overlay.sha256`, and immutable `objects/`
+   output. The legacy manifest is not in the upload set. Store the verified
+   old version and overlay descriptor separately.
 2. Copy only the new immutable objects to the existing private owner bank.
    If a digest already exists, verify its bytes rather than overwriting it.
    Read back and validate every new digest and binding type. Abort if any
@@ -69,6 +82,19 @@ steps based solely on this document.
    expected prior head and generation; a failed condition is a stop, not a
    reason to overwrite the head. Never accept a pointer supplied by URL,
    HTTP JSON, cookies, a learner, or guest bindings.
+   The audited configuration is `PERSONAL_STUDY_MODE=owner-v1` plus
+   `PERSONAL_STUDY_PIN=<overlay digest>` on the existing owner-handler
+   deployment, not the testing flags. After applying owner-only migration
+   `0009_private_study.sql`, initialize a missing head under an inactive
+   all-zero digest with generation 1 and an empty withdrawal list; check
+   that the insert affected exactly one row. If a row already exists, don't
+   reinitialize it. Set the staged active digest with an exact
+   `WHERE id=1 AND catalog=? AND cpin=? AND generation=?` guard and
+   increment generation exactly once. Check one affected row; read back
+   to confirm the digest and unchanged withdrawal list. This migration
+   doesn't support a cross-base rebase: if the existing owner base pin
+   changes, stop and rehearse the new configuration rather than resetting
+   the study head.
 5. Smoke only with an agreed test session, not the owner's real history:
    owner catalog list, new C and E/F selection, one save/reload, test
    submission, and old reviews. Confirm no guest/unauthenticated item or
@@ -84,6 +110,9 @@ steps based solely on this document.
   item/edition rights or validity issue, withdraw its applicable approval
   and archive the old version for already-started/completed access only as
   allowed. Never reactivate a withdrawn or retired version from a backup.
+  For a full stop set the digest to 64 zeroes and advance generation with
+  the same exact guard; do not delete the row or unbind the descriptor that
+  already-started owner practice uses to resolve historical versions.
 - Verify legacy and started private sessions still resume/review; compare
   submitted history and analysis without retaining actual learning data in
   logs. A pre-feature Worker rollback may not understand new frozen versions;

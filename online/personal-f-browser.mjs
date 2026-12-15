@@ -101,10 +101,11 @@ export async function exerciseWeakness({p,log,subject,api,go,tap,button,panel,se
       await dlg.waitFor();await tap("拡大",dlg);await tap("原寸",dlg);await tap("全体",dlg);await tap("閉じる",dlg);
       await dlg.waitFor({state:"hidden"});log.zoomed=true;
     }
-    const timer=await p.locator("#remaining").innerText();
+    stage("F_save_"+count);
+    const timer=await p.locator("#remaining").textContent();
     await p.locator("label.choice").first().tap();await tap("見直し");
     await p.waitForFunction(t=>document.querySelector("#save-status")?.textContent==="保存済"&&
-      document.querySelector("#remaining")?.textContent!==t,timer);
+      document.querySelector("#remaining")?.textContent!==t,timer,{polling:100,timeout:12000});
     await p.reload();await head.waitFor();
     check(last.session.body.id===id&&!last.session.body.review&&await p.locator("input:checked").count()===1&&
       await button("見直し").getAttribute("aria-pressed")==="true","F_reload");
@@ -117,6 +118,15 @@ export async function exerciseWeakness({p,log,subject,api,go,tap,button,panel,se
     for(let i=1;i<count;i++){
       await tap("次へ");await p.locator("label.choice").nth(i%5).tap();
       check((await capture("F_next_"+i)).choices===5,"F_next");
+    }
+    // Give the real foreground sampler two clock ticks after resume, so a
+    // one-question run is long enough to exercise activity persistence.
+    stage("F_active_"+count);
+    const timerText=p.locator("#remaining");
+    for(let tick=0;tick<2;tick++){
+      const value=await timerText.textContent();
+      await p.waitForFunction(t=>document.querySelector("#remaining")?.textContent!==t,value,
+        {polling:100,timeout:12000});
     }
     await end();await grade();
     const {body:{result,review},input:{answers}}=last.submit;
@@ -160,6 +170,7 @@ export async function exerciseWeakness({p,log,subject,api,go,tap,button,panel,se
       a.elapsedSeconds>0&&a.trend.every(t=>t.mode==="F"&&!t.benchmarkEligible),"F_analysis");
     elapsed.push(a.elapsedSeconds);
     log.activitySeconds=a.activitySeconds;
+    check(a.activitySeconds>0&&a.activityAttempts===ids.size,"F_activity");
     await capture("F_analysis_"+count);
   }
   log.analysis={weaknessRetained:true,elapsedSeconds:elapsed.at(-1),gradedFields:fieldTotal(),skills:true,topics:true};
