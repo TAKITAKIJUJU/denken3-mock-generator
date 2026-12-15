@@ -8,9 +8,10 @@ import {privateRuntime} from "./personal-test-runtime.mjs";
 import {canonicalBytes} from "./contracts.mjs";
 
 const cfg = process.env, synthetic = process.argv.includes("--synthetic");
+const reinforce=process.argv.includes("--reinforce");
 const sha = text=>createHash("sha256").update(text).digest("hex");
 const check = (ok,id)=>{ if(!ok)throw Error(id); };
-const help = "node personal-study-browser.mjs [--synthetic] | real: SETS_FILE, SETS_PIN, BANK_FILE, BANK_PIN. Optional: PYTHON, PLAYWRIGHT_MODULE, CHROMIUM, REPORT, WIDTHS, SUBJECTS.";
+const help = "node personal-study-browser.mjs [--synthetic | --reinforce] | real: SETS_FILE, SETS_PIN, BANK_FILE, BANK_PIN. Optional: PYTHON, PLAYWRIGHT_MODULE, CHROMIUM, REPORT, WIDTHS, SUBJECTS.";
 const shell = ()=>JSON.parse(execFileSync(cfg.PYTHON||"python3",["-c",
   "from denken3.personal_web import _page; import json; page,policy=_page(public_online=True); print(json.dumps(dict(page=page.decode(),policy=policy)))"],
   {cwd:fileURLToPath(new URL("../",import.meta.url)),encoding:"utf8",stdio:["ignore","pipe","pipe"]}));
@@ -137,12 +138,31 @@ async function probe(browser,setup,width,subject,log){
     await p.getByText("次の学習",{exact:true}).waitFor();
     check((await ctx.cookies()).some(c=>c.name==="__Host-cbt_private"&&c.secure&&c.httpOnly&&c.sameSite==="Strict"),"owner_cookie");
     await capture("authenticated");
+    if(reinforce){
+      check(!synthetic&&setup.counts?.F>0,"real_material_required");
+      const {exerciseWeakness}=await import("./personal-f-browser.mjs");
+      await exerciseWeakness({p,log,subject,api,go,tap,button,panel,select,dlg,head,heading,
+        capture,last,stage,check,db:app.db});
+      check(!states.some(s=>s.outside)&&!errors.length,"browser_errors");
+      stage("done");log.status="PASS";return;
+    }
     await select();await capture("selection");await tap("改変模試を準備する",panel);
     await dlg.waitFor();await capture("confirmation");
     const plan=last.instant;
+    if(subject==="law"){
+      check(plan.body.subject==="law"&&plan.body.seconds===65*60&&
+        (await dlg.innerText()).includes("法令基準日：原典 2023-04-01 / 改変 2026-04-01"),"law_cutoffs");
+      log.law={dualDates:true,seconds:plan.body.seconds,references:0};
+    }
     check((await (await api("instant",plan.input)).json()).planId===plan.body.planId,"plan_nonce");
     await tap("開始する",dlg);await head.waitFor();
     const started=last.start.body,{id,view:{questions}}=started;
+    if(subject==="law"){
+      check(questions.length===13&&questions.every(q=>!q.optional)&&
+        JSON.stringify(questions.map(q=>q.parts.map(x=>x.points)))===
+        JSON.stringify([...Array(10).fill([6]),[6,7],[6,7],[7,7]]),"law_frame");
+      log.law.mandatory=questions.length;
+    }
     const second={cookie:"__Host-cbt_private="+app.key+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
     check((await (await api("start",last.start.input)).json()).id===id,"start_nonce");
     await api("session",{id},404,second);await api("session",{id},404,{cookie:""});
@@ -210,12 +230,20 @@ async function probe(browser,setup,width,subject,log){
       if(i)await tap("次へ");
       const m=await capture("review_"+i);
       if(!q.optional||q.number===selected)check(m.reviews===q.parts.length,"explanation");
+      if(subject==="law"){
+        const days=await p.locator(".review-details[open] .review-reference-day").allTextContents();
+        const bases=await p.locator(".review-details[open] .review-law-basis").allTextContents();
+        check(days.length===q.parts.length&&days.every(d=>d==="この教材の基準日：2026-04-01")&&
+          bases.length===days.length&&bases.every(b=>b.trim().length>0),"law_reference");
+        log.law.references+=days.length;
+      }
       if(m.reviews&&m.scroll){
         const target=p.locator(".review-details[open]").last();
         await target.evaluate(e=>e.scrollIntoView({block:"end"}));
         check(await target.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight+1),"scroll");
       }
     }
+    if(subject==="law")check(graded===16&&log.law.references===16,"law_coverage");
     stage("history");await tap("受験一覧・履歴へ");await head.waitFor({state:"detached"});
     await go("/history");await button("結果を表示").waitFor();
     await p.getByLabel("誤答の科目",{exact:true}).selectOption(subject);
@@ -269,6 +297,12 @@ async function probe(browser,setup,width,subject,log){
         log.drills++;
       }
     }
+    if(subject==="law"){
+      check(!log.drills,"unexpected_law_drill");
+      await go("/practice?subject=law");
+      await p.getByText("指定の科目で弱点補強に利用できる承認済みバンクの大問はありません。",{exact:true}).waitFor();
+      await capture("law_bank_absent");
+    }
     check(!states.some(s=>s.outside),"diagram_bounds");
     check(!errors.length,"browser_errors");
     stage("done");log.status="PASS";
@@ -278,7 +312,7 @@ async function probe(browser,setup,width,subject,log){
 async function run(){
   const {chromium}=await import(cfg.PLAYWRIGHT_MODULE||"playwright");
   const setup={...await registration(),...shell()};
-  const report={browser:null,registration:setup.counts,setsPin:cfg.SETS_PIN,bankPin:cfg.BANK_PIN,synthetic,androidDevice:false,production:false,shellSha256:sha(setup.page),runs:[]};
+  const report={browser:null,registration:setup.counts,setsPin:cfg.SETS_PIN,bankPin:cfg.BANK_PIN,synthetic,reinforce,androidDevice:false,production:false,shellSha256:sha(setup.page),runs:[]};
   const browser=await chromium.launch({executablePath:cfg.CHROMIUM||undefined,args:["--disable-dev-shm-usage","--disable-gpu","--disable-background-networking"]});
   report.browser=browser.version();
   const output=async()=>{if(cfg.REPORT)await writeFile(cfg.REPORT,JSON.stringify(report,null,2)+"\n",{mode:0o600});};
@@ -292,7 +326,7 @@ async function run(){
         catch(e){
           // Never dump Playwright diagnostics (may contain actual material, URLs and cookies).
           log.reason=e.name==="TimeoutError"?"timeout":/^[a-z_]+\d*$/.test(e.message)?e.message:"exception";
-          log.line=e.stack.match(/personal-study-browser\.mjs:(\d+)/)?.[1];process.exitCode=1;
+          log.line=e.stack.match(/personal-(?:study|f)-browser\.mjs:(\d+)/)?.[1];process.exitCode=1;
         }
         log.milliseconds=Math.round(performance.now()-since);
         console.log(JSON.stringify({synthetic,width,subject,status:log.status,stage:log.phase,reason:log.reason,line:log.line,errors:log.errors}));

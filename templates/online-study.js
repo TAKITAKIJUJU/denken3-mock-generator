@@ -122,7 +122,11 @@ function renderStudy(data) {
     if (target) studyPool(target, topic);
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
     if (!data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
-    if (data.completionStudy) studyReinforce(data);
+    if (data.completionStudy) {
+      // An approved personal bank and the original-source pool are separate.
+      // Do not contradict the available bank with an empty legacy panel.
+      if (data.topicDrills.length || !bank.some(x=>x.bankF)) studyReinforce(data);
+    }
     else studyNote(app, "分野を自分で選ぶ演習です。弱点からの自動編成（F）は利用できません。");
   }
   if (path === "/history" || path === "/") {
@@ -406,8 +410,12 @@ async function studyAnalysis(catalog) {
   weak.id = "weakness";
   studyNote(weak, "選んだ科目の直近90日間を、他の絞り込み条件にかかわらず集計。主分野ごとに採点10欄以上かつ2受験以上で判定します。");
   studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。");
-  if (catalog.completionStudy && data.weaknessComplete && weaknesses.some(row => row.state === "weak"))
-    studyLink(weak,"F 弱点補強を自動編成","/practice?subject="+encodeURIComponent(data.subject)+"#reinforce");
+  if (catalog.completionStudy && data.weaknessComplete && weaknesses.some(row => row.state === "weak")) {
+    const bankF = catalog.instant?.some(x=>x.subject===data.subject && x.bankF);
+    if (bankF || catalog.topicDrills.some(p=>p.subject===data.subject))
+      studyLink(weak,"F 弱点補強を自動編成","/practice?subject="+encodeURIComponent(data.subject)+(bankF?"#bank-reinforce":"#reinforce"));
+    else studyNote(weak,"この科目の弱点補強用の教材は未登録です。");
+  }
   if (!data.weaknessComplete) element("p","件数上限を超えたため判定を保留しています。",weak);
   else if (!weaknesses.length) element("p","判定に必要なデータが不足しています。",weak);
   for (const row of weaknesses) {
@@ -548,21 +556,38 @@ function studyBank(bank,mode,subject,topic) {
   const section=studyPanel(mode==="E"?"E 分野別 · 承認済みバンク":"F 弱点補強 · 承認済みバンク");
   studyNote(section,(mode==="E"?"選んだ分野から大問を1問選びます。":
     "直近90日・2受験・10欄以上で確認できた弱点を1分野選びます。")+
-    "新規作問ではありません。既に見た問題を含むことがあり、再現型Dの初見候補も減ります。");
+    "新規作問ではありません。既に見た問題や、同じ原典からの改変を含むことがあります。");
   const selector=studySelect(section,mode==="E"?"科目と分野":"弱点を調べる科目",
     options.map((o,i)=>[String(i),o.label]),"0");
-  const size=mode==="F"&&options.some(o=>o.sets.length)?studySelect(section,"バンクの希望大問数",[],null):null;
+  const status=element("p","",section);
+  status.setAttribute("role","status");
+  selector.addEventListener("change",()=>{status.textContent="";});
+  const size=mode==="F"?studySelect(section,"バンクの希望大問数",[],null):null;
   if(size){
+    section.id="bank-reinforce";
+    const availability=element("p","",section);
+    availability.className="secondary";
+    availability.setAttribute("aria-live","polite");
     const update=()=>{
       size.replaceChildren();
-      for(const n of [1,...options[selector.selectedIndex].sets])element("option",n+"大問",size).value=String(n);
+      const {sets}=options[selector.selectedIndex];
+      const missing=[];
+      for(const n of [1,3,4,5]){
+        const unavailable=n>1&&!sets.includes(n);
+        const choice=element("option",n+"大問"+(unavailable?"（在庫不足）":""),size);
+        choice.value=String(n);
+        choice.disabled=unavailable;
+        if(unavailable)missing.push(n);
+      }
+      availability.textContent=!sets.length ? "この科目のバンクは1大問のみ選べます。3〜5大問のセットは在庫不足です。" :
+        (missing.length ? missing.join("・")+"大問のセットは在庫不足です。" : "")+"実際に選べる分野は、弱点と在庫で決まります。";
     };
+    size.addEventListener("change",()=>{status.textContent="";});
     update();
     selector.addEventListener("change",update);
     studyNote(section,"同じ弱点で希望数を組めない場合は、別分野や少ない問題数に自動で切り替えません。");
   }
-  const status=element("p","",section);
-  status.setAttribute("role","status");
+  section.append(status);
   let retry;
   button(section,"承認済みの大問を選ぶ",async()=>{
     if(busy||modal)return;
@@ -587,6 +612,7 @@ function studyBank(bank,mode,subject,topic) {
     }catch{status.textContent="確認できませんでした。同じ条件で再試行できます。";}
     finally{busy=false;selector.disabled=false;if(size)size.disabled=false;}
   });
+  if(size && location.hash==="#bank-reinforce")section.scrollIntoView();
 }
 
 function studyInstant(data,mode,empirical=false) {
@@ -654,7 +680,7 @@ function studyInstant(data,mode,empirical=false) {
 }
 
 function studyReinforce(catalog) {
-  const box = studyPanel("F 弱点補強");
+  const box = studyPanel(catalog.instant?.some(x=>x.bankF) ? "F 弱点補強 · 分野別プール" : "F 弱点補強");
   box.id = "reinforce";
   studyNote(box,"現在も有効な教材の確定採点履歴から弱点を選び、利用可能な分野別問題で部分演習を編成します。データが足りなければ開始しません。");
   const pools = catalog.topicDrills;
@@ -662,6 +688,8 @@ function studyReinforce(catalog) {
   const fields = element("div",undefined,box);
   fields.className = "study-fields";
   const requested = new URLSearchParams(location.search).get("subject");
+  if (requested && !pools.some(p=>p.subject===requested))
+    return studyNote(box,"指定の科目で原典を使う弱点補強は未登録です。別の科目には振り替えません。");
   const preferred = pools.find(p => p.subject === requested) || pools[0];
   const pool = studySelect(fields,"弱点を調べる科目",pools.map(p=>[p.poolId,p.label]),preferred.poolId);
   const count = studySelect(fields,"弱点補強の希望大問数",[],null);

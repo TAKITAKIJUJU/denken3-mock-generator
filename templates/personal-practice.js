@@ -1362,7 +1362,11 @@ function renderResult() {
     button(actions, current.selected ? "別の選択Bで再受験へ" : "選択Bを選んで再受験へ",
       () => startConfirmation(index, {question:alternate.number}));
   }
-  if (study) button(actions,"成績分析へ",() => leave(false, "/analysis"));
+  if (study) {
+    const target = studySubjects.has(current.analysisSubject)
+      ? "/analysis?subject="+encodeURIComponent(current.analysisSubject) : "/analysis";
+    button(actions,"成績分析へ",() => leave(false, target));
+  }
   button(actions,"受験一覧・履歴へ",() => leave());
   if(study && current.retention)retentionControls(card,current);
 }
