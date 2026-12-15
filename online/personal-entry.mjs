@@ -85,6 +85,7 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       // A newly authenticated browser defaults to the stable owner identity.
       let forwarded=req;
       if(!browserCode(req)){
+        if((req.headers.get("Cookie")||"").split(";").some(c=>c.trim().startsWith("__Host-cbt_session=")))return denied();
         const h=new Headers(req.headers);
         const other=(h.get("Cookie")||"").split(";").filter(c=>!c.trim().startsWith("__Host-cbt_session="));
         h.set("Cookie",[...other,"__Host-cbt_session="+env.PERSONAL_HISTORY_KEY].join(";"));
@@ -92,7 +93,13 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       }
       return app.fetch(forwarded,{HOST:env.HOST,ISOLATED:"yes",DB:env.DB,BANK:env.BANK,
         API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG,
-        // C addenda are test-host only. No production, preview or guest pin.
+        // Only this authenticated owner and its stable history can use the
+        // separate overlay. Never forward test flags or login keys as pins.
+        ...(u.hostname==="cbt.tshr-admin.com"&&env.PERSONAL_STUDY_MODE==="owner-v1"&&
+          browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
+          env.PERSONAL_UNTIL===undefined&&hash.test(env.PERSONAL_STUDY_PIN||"")?
+          {OWNER_OVERLAY:env.PERSONAL_STUDY_PIN}:{}),
+        // Old local addenda stay test-only.
         ...(u.hostname==="denken3-final.test" ? {PERSONAL_C_PIN:env.PERSONAL_C_PIN,
           ...(env.LOCAL_STUDY==="yes"?{LOCAL_STUDY_OWNER:env.PERSONAL_HISTORY_KEY}:{})} : {})});
     }catch{return denied();}

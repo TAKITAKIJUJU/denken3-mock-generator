@@ -24,7 +24,8 @@ async function databaseSeal(db) {
     WHERE tbl_name NOT GLOB 'sqlite_*' AND tbl_name NOT GLOB '_cf_*'
       AND tbl_name <> 'd1_migrations' ORDER BY type,name`);
   const present=structure.filter(r=>r.type==="table");
-  const required=[...tables,...["material_life","instant_members"].filter(key=>present.some(r=>r.name===key))];
+  const required=[...tables,...["material_life","instant_members","private_study_head"]
+    .filter(key=>present.some(r=>r.name===key))];
   check(present.length===required.length && present.every(r=>required.includes(r.name)));
   const hash=createHash("sha256");
   record(hash,structure);

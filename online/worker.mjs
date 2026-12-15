@@ -202,6 +202,40 @@ async function start(db, catalog, input, owner, load) {
 const reads = ["/api/courses","/api/history","/api/analysis"];
 const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
+// Read an immutable sidecar, not a replacement owner catalog. The D1 head
+// grants NEW starts. Frozen attempts still reference their immutable practice
+// version after stop/withdrawal. Old empirical pins stay valid for resume only.
+async function mountOwnerStudy(db,env,auth,catalogPin,instant) {
+  const pin=env.OWNER_OVERLAY;
+  if(env.HOST!=="cbt.tshr-admin.com"||!hash.test(pin||"")||!auth.retireAuthored)return;
+  try{
+    const link=await object(env,pin);
+    if(link.schema!=="personal-overlay-v1"||link.catalog!==catalogPin||
+        !hash.test(link.practice)||!hash.test(link.editions))return;
+    const archive=await object(env,link.practice,4*1024*1024);
+    const study=archive.personal?.study;
+    if(archive.personal?.purpose!=="denken3-owner-only-v1"||study?.version!==1||
+        study.policy!=="personal_study_approved")return;
+    const releases=instant.studyReleases(study,catalogPin);
+    const combined={...auth.empirical};
+    for(const [subject,release] of Object.entries(releases)){
+      const prior=combined[subject];
+      combined[subject]=prior?{...release,resumeOnly:[prior,...(prior.resumeOnly??[])]}:release;
+    }
+    auth.empirical=combined;
+    const head=await db.prepare("SELECT * FROM private_study_head WHERE id=1").first();
+    if(!head||head.catalog!==catalogPin||head.cpin!==pin||
+        !Number.isSafeInteger(head.generation)||head.generation<1)return;
+    const blocked=JSON.parse(head.withdrawals);
+    if(!Array.isArray(blocked)||!blocked.every(k=>typeof k==="string"&&hash.test(k)))return;
+    const editions=await instant.readCAddendum(archive,link.practice,()=>object(env,link.editions));
+    if(!editions.length)return;
+    auth.studyBlocked=new Set(blocked);
+    auth.studyHead=head;
+    auth.cEditions=editions.filter(e=>!auth.studyBlocked.has(e.object)&&!auth.studyBlocked.has(e.key));
+  }catch{/* Missing or malformed optional sidecar must never remove the base catalog. */}
+}
+
 async function api(request, env, path, extension, verifyRelease) {
   const jobs = env.ISOLATED === "yes" ? extension?.jobs : null;
   const study = env.ISOLATED === "yes" ? extension?.study : null;
@@ -294,6 +328,8 @@ async function api(request, env, path, extension, verifyRelease) {
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
   const studyIndex=catalog.personal?.study;
+  if(personal&&auth?.ok&&!studyIndex&&catalog.personal?.purpose==="denken3-owner-only-v1"&&env.OWNER_OVERLAY)
+    await mountOwnerStudy(db,env,auth,catalogPin,extension.instant);
   if(personal && auth?.ok && studyIndex){
     const ownerStudy=env.HOST==="denken3-final.test" && env.LOCAL_STUDY_OWNER===code &&
       catalog.personal.purpose==="denken3-owner-only-v1" && studyIndex.version===1 &&
@@ -487,6 +523,8 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if(result&&plan.generated?.kind==="empirical")
     response.empirical=extension.instant.empiricalSummary(plan.generated.empirical,selected);
+  if(result&&["theory","power","law"].includes(plan.edition?.rules?.profile?.subject))
+    response.analysisSubject=plan.edition.rules.profile.subject;
   if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
     [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));
   return reply(200,response);

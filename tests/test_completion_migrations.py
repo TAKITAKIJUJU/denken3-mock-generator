@@ -12,7 +12,7 @@ def apply(db, path):
 
 def test_backward_compatible_schema_and_backup_restore(tmp_path):
     paths = sorted(MIGRATIONS.glob("*.sql"))
-    assert [p.name[:4] for p in paths] == ["0001","0002","0003","0004","0005","0006","0007","0008"]
+    assert [p.name[:4] for p in paths] == ["0001","0002","0003","0004","0005","0006","0007","0008","0009"]
     with sqlite3.connect(tmp_path / "empty") as empty, sqlite3.connect(tmp_path / "old") as db:
         empty.execute("PRAGMA foreign_keys=ON")
         db.execute("PRAGMA foreign_keys=ON")
@@ -40,6 +40,7 @@ def test_backward_compatible_schema_and_backup_restore(tmp_path):
         assert db.execute("SELECT count(*) FROM admission_head").fetchone()==(0,)
         assert db.execute("SELECT count(*) FROM material_life").fetchone()==(0,)
         assert db.execute("SELECT count(*) FROM instant_members").fetchone()==(0,)
+        assert db.execute("SELECT count(*) FROM private_study_head").fetchone()==(0,)
         schema="SELECT type,name,sql FROM sqlite_master ORDER BY type,name"
         assert db.execute(schema).fetchall()==empty.execute(schema).fetchall()
         with sqlite3.connect(tmp_path / "restored") as restored:
@@ -47,4 +48,5 @@ def test_backward_compatible_schema_and_backup_restore(tmp_path):
             assert restored.execute("SELECT * FROM attempts").fetchall()==expected
             assert restored.execute("PRAGMA quick_check").fetchall()==[("ok",)]
             assert restored.execute("SELECT 1 FROM sqlite_master WHERE name='generation_work'").fetchone() is None
+            assert restored.execute("SELECT 1 FROM sqlite_master WHERE name='private_study_head'").fetchone() is None
         backup.close()

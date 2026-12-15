@@ -11,10 +11,10 @@ import {sealIsolatedPair,verifyIsolatedRestore} from "./completion-recovery.mjs"
 // the migration files, not SQL extracted from a backup.
 async function copySynthetic(from,to) {
   for (const name of ["plans","attempts","exposures","generation_jobs","generation_work",
-    "generation_leases","question_exposures","study_intervals","admission_head"]) {
+    "generation_leases","question_exposures","study_intervals","admission_head","private_study_head"]) {
     const rows=(await from.db.prepare("SELECT rowid AS rowid,* FROM "+name+" ORDER BY rowid").all()).results;
     if (!rows.length) continue;
-    const cols=Object.keys(rows[0]).filter(k=>name!=="admission_head" || k!=="rowid");
+    const cols=Object.keys(rows[0]).filter(k=>!["admission_head","private_study_head"].includes(name) || k!=="rowid");
     assert(cols.every(k=>/^[a-z_][a-z0-9_]*$/.test(k)));
     const sql="INSERT INTO "+name+"("+cols.join(",")+") VALUES("+cols.map(()=>"?").join(",")+")";
     await to.db.batch(rows.map(row=>to.db.prepare(sql).bind(...cols.map(k=>row[k]))));
@@ -64,10 +64,13 @@ test("quiesced D1 + R2 isolated restore checks the external checkpoint, content 
   const {db}=source;
   await db.prepare("INSERT INTO study_intervals SELECT owner,?,id,started,started+1,started+1 FROM attempts WHERE id=?")
     .bind(nonce(),a.id).run();
+  await db.prepare("INSERT INTO private_study_head VALUES(1,?,?,1,?)")
+    .bind(s.catalog,"0".repeat(64),JSON.stringify(["a".repeat(64)])).run();
   const seal=await sealIsolatedPair(source);
   assert.equal(seal.delivery,"HOLD");
   assert.equal(seal.rows.attempts,2);
   assert.equal(seal.rows.study_intervals,1);
+  assert.equal(seal.rows.private_study_head,1);
   assert(seal.rows.question_exposures>32); // cross the keyset page boundary
   assert.deepEqual(Object.keys(seal).sort(),["bytes","delivery","digest","generation","objects","rows","schema"]);
   const restored=await start();
@@ -103,6 +106,10 @@ test("quiesced D1 + R2 isolated restore checks the external checkpoint, content 
   const history=(await call(restored,"history")).history;
   assert.equal(history.length,2);
   assert.equal(history.find(row=>row.id===a.id).result.score,graded.result.score);
+  const changed = await options(restored);
+  await changed.db.prepare("UPDATE private_study_head SET generation=generation+1,withdrawals=json_insert(withdrawals,'$[#]',?) WHERE id=1")
+    .bind("b".repeat(64)).run();
+  await assert.rejects(verifyIsolatedRestore(changed,seal),hold);
   // A later withdrawal is an external rollback fence, even for an intact pair.
   const withdrawn=await fixture.issuer.seal({...s,state:"revoked",withdrawn:[s.edition,s.registry],
     generation:2,previous:checkpoint.digest});
