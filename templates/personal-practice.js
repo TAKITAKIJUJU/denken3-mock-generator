@@ -5,6 +5,11 @@ const dataBlock = document.querySelector("#offline");
 const offline = dataBlock ? JSON.parse(dataBlock.textContent) : null;
 dataBlock?.remove();
 const main = document.querySelector("main");
+const unifiedEntry = main.hasAttribute("data-cbt-unified");
+const heldView = document.querySelector("#view-scope-changed");
+const entryAccess = document.querySelector("#study-access");
+let entryScope = null;
+let entryScopeLost = false;
 const storageKey = offline && "denken3.personal." + offline.key;
 let sessions = {};
 let savedSessions = {};
@@ -116,6 +121,8 @@ function showScreen(isExam) {
   if (studyNav) studyNav.hidden = isExam || !study;
   main.classList.toggle("is-cbt", isExam);
   app.classList.toggle("home-layout", !isExam);
+  if (entryAccess) entryAccess.hidden = entryScopeLost || isExam ||
+    entryScope !== "public" || location.pathname !== "/history";
 }
 
 function focusHeading(heading) {
@@ -124,15 +131,42 @@ function focusHeading(heading) {
 }
 
 async function api(route, payload) {
+  if (entryScopeLost) throw new Error("view scope changed");
   const settings = payload === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
   };
+  if (unifiedEntry && entryScope) settings.headers = {...settings.headers, "X-CBT-View-Scope":entryScope};
   const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
+  if (entryScopeLost) throw new Error("view scope changed");
+  if (unifiedEntry) {
+    const nextScope = response.headers.get("X-CBT-View-Scope");
+    // An unmarked proxy/network error is retryable, not proof that the
+    // session changed. An unmarked success is unsafe on a bound tab.
+    if (entryScope && nextScope !== entryScope && (nextScope !== null || response.ok)) {
+      entryScopeLost = true;
+      clearInterval(timer);
+      timer = null;
+      current = null;
+      modal?.close();
+      app.replaceChildren();
+      main.classList.remove("is-cbt");
+      if (entryAccess) entryAccess.hidden = true;
+      if (studyNav) studyNav.hidden = true;
+      if (heldView) {
+        heldView.hidden = false;
+        focusHeading(heldView);
+      }
+      throw new Error("view scope changed");
+    }
+    if (response.ok && (nextScope === "public" || nextScope === "entitled")) entryScope = nextScope;
+  }
   if (!response.ok) {
     const rejection=await response.json().catch(()=>null);
     throw Object.assign(new Error("attempt operation rejected"), {status:response.status,reasonCode:rejection?.reasonCode});
   }
-  return response.json();
+  const result = await response.json();
+  if (entryScopeLost) throw new Error("view scope changed");
+  return result;
 }
 
 function localView(session) {
@@ -231,6 +265,8 @@ function courseMeta(course) {
 
 function courseMode(label, versioned = false) {
   if (versioned && / [EF] 承認済みバンク · /.test(label)) return "承認済みバンク · 部分演習";
+  if (versioned && main.hasAttribute("data-cbt-unified"))
+    return /公式|公表過去問/.test(label) ? "公式過去問参照" : "学習教材";
   if (versioned) return "隔離検証用教材";
   if (label.includes("基礎練習")) return "基礎練習";
   if (label.includes("固定模試")) return "固定模試";
@@ -290,7 +326,9 @@ function startConfirmation(value, {question = null} = {}) {
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
     element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
-    element("p", fixed?.versioned ? (personalMode
+    element("p", fixed?.versioned && main.hasAttribute("data-cbt-unified") ?
+      (document.documentElement.dataset.cbtChannel==="guest" ? "問題は公式PDFで確認します。" : "法規は教材に表示された基準日を確認してください。") :
+      fixed?.versioned ? (personalMode
       ? "本人専用の学習教材です。法規は表示された基準日を確認してください。"
       : "動作検証専用です。学習用の承認はありません。") : document.querySelector('link[rel="manifest"]')
       ? "AI生成の学習用問題です。" : "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
@@ -1465,6 +1503,20 @@ window.addEventListener("popstate", event => {
   else if (study) home({syncRoute:false});
 });
 document.addEventListener("visibilitychange", () => {if (!document.hidden) updateCountdown();});
+if (unifiedEntry) {
+  // Browser Back/Forward may restore the previous DOM without requesting HTML.
+  // Keep it hidden until the lightweight, uncached scope check succeeds.
+  window.addEventListener("pagehide", event => {
+    if (event.persisted && entryScope) app.hidden = true;
+  });
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted || !entryScope || entryScopeLost) return;
+    api("view-scope").then(() => {if (!entryScopeLost) app.hidden = false;})
+      .catch(() => {
+        if (!entryScopeLost) showMessage("接続を確認できません。保存済みの回答を開くには画面を再読み込みしてください。");
+      });
+  });
+}
 if (offline) loadLocal();
 const resumeRoute = window.history.state?.practice;
 if (resumeRoute) {

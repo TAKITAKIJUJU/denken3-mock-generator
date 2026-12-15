@@ -56,8 +56,8 @@ function renderStudy(data) {
     } else anchor.removeAttribute("aria-current");
   }
   const guest=document.documentElement.dataset.cbtChannel==="guest";
-  document.querySelector(".site-head .notice").textContent = guest ? "キー不要 · 履歴はこのブラウザー専用です。公式問題は別タブで開きます。" :
-    data.personal ? "本人専用 · 学習履歴はこのサイトに保存されます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
+  document.querySelector(".site-head .notice").textContent = guest ? "登録・キー入力なしで学習できます。履歴はこのブラウザーにひも付きます。" :
+    data.personal ? "利用できる教材を表示しています。学習履歴は現在のセッションにひも付きます。" : "隔離検証用です。合成データを含み、本番用の教材ではありません。";
 
   if (data.hold) showMessage("教材の承認を確認できません（HOLD）。新規受験は停止中です。");
   if (path === "/analysis") return studyAnalysis(data);
@@ -75,7 +75,7 @@ function renderStudy(data) {
   if (path === "/mock" || path === "/") {
     if (path === "/") {
       const next = studyPanel("次の学習");
-      if (!data.hold && !courseList.length && !data.variableMocks.length && !data.topicDrills.length && !data.instant?.some(p=>p.C||p.D||p.empirical))
+      if (!data.hold && !courseList.length && !data.variableMocks.length && !data.topicDrills.length && !data.instant?.some(p=>p.C||p.D||p.empirical||p.bankTopics?.length||p.bankF))
         element("p", "現在、受験できる教材は登録されていません。", next);
       else studyNote(next, "まとまった時間があれば模試、短時間なら分野を絞って演習できます。");
       const links = element("div", undefined, next);
@@ -85,14 +85,22 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, guest ? "Bは公式過去問の再編成です。問題は公式PDFで開き、採点と振り返りはここで行えます。" : data.authoredSupply ? "Cは年度別の改変模試、Bは公式過去問の組み合わせです。" : data.personal ? "固定は同じ問題、Bは公式過去問の組み合わせです。Dのオンデマンド版は生成した欄と既存欄を区別して表示します。" : "固定は同じ問題をもう一度解く形式です。可変は登録済みの問題から組み合わせを選びます。新規作問は行いません。");
-      if(data.authoredSupply && !guest)studyNote(guide,"Dの新しい教材は供給準備中です。開始済みの受験は履歴から開けます。");
+      studyNote(guide, guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
+        "年度別の改変模試や、公式過去問を組み合わせた模試から選べます。");
+      if (data.authoredSupply && !guest && !data.instant?.some(p=>p.D||p.empirical))
+        studyNote(guide,"Dの新方式による教材は準備中です。開始済みの受験は履歴から開けます。");
       if (!data.hold && !guest && data.instant?.some(p=>p.empirical)) studyInstant(data,"D",true);
       if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
-      const absent = [...studyModes].filter(([key]) => !["A","E","F"].includes(key) &&
-        !courseList.some(c => c.mode === key) && !data.variableMocks.some(c => c.mode === key) && !data.instant?.some(p=>p[key]||(key==="D"&&p.empirical)));
-      if (absent.length) studyNote(guide, "提供なし：" + absent.map(([code,label]) => code + " " + label).join("、"));
+      const available = key => !data.hold && (courseList.some(c => c.mode === key) ||
+        data.variableMocks.some(c => c.mode === key) || data.instant?.some(p=>p[key]||(key==="D"&&p.empirical)));
+      const modes = element("ul",undefined,guide);
+      for (const [code,label] of studyModes) {
+        if (["E","F"].includes(code)) continue;
+        const status = available(code) ? "利用可" : data.hold ? "承認確認中" : guest && code==="C" ?
+          "キーなしで利用できる教材は未登録" : code==="D" ? "新方式の教材は準備中" : "この入口では提供していません";
+        element("li", `${code} ${label}：${status}`, modes);
+      }
     }
     if (!data.hold && (!guest || courseList.length)) fixedCourses();
     if (data.jobs && path === "/mock") studyJobs(true);
@@ -105,7 +113,7 @@ function renderStudy(data) {
   if (path === "/practice") {
     if(data.authoredSupply)studyNote(app,data.authoredSupply.modes?.includes("E")?
       "E・Fの新しい作問教材は供給準備中です。開始済みの受験は履歴に残ります。":
-      "本人専用・難易度未校正。出典が共通の改変問題を含む分野別練習です。");
+      "難易度未校正。出典が共通の改変問題を含む分野別練習です。");
     const query = new URLSearchParams(location.search);
     const topic = query.get("topic"), subject = query.get("subject");
     const target = data.topicDrills.find(p => (!subject || p.subject === subject) && p.topics.some(t => t.id === topic));
@@ -131,10 +139,10 @@ function renderStudy(data) {
   }
   if (path === "/history" || path === "/") {
     historyPanel(data.history, data.before);
-    if (guest && path === "/history") {
-      const access = studyPanel("非公開教材と旧履歴");
-      studyNote(access,"公開教材の利用にキーは不要です。非公開のC・Dと本人の保存済み履歴を別端末で開くには、初回のみ確認が必要です。");
-      studyLink(access,"非公開教材・旧履歴を開く","/private-login");
+    if (guest && path === "/history" && !document.getElementById("study-access")) {
+      const access = studyPanel("保存済みの学習を引き継ぐ");
+      studyNote(access,"通常の学習にキーは不要です。以前に許可された教材や別端末の保存済み履歴を開く場合に限り、確認が必要です。");
+      studyLink(access,"保存済み履歴・利用権限を確認する","/private-login");
     }
     if (path === "/history" && data.jobs) studyJobs(false);
     if (path === "/history" && data.completionStudy) studyMistakes(data);
@@ -223,7 +231,7 @@ function studyPool(pool, initialTopic = "all") {
         if (drill) element("p", "部分演習です。模試の基準点との比較には使いません。", inner);
         const {unseen,unknown,seen} = plan.novelty;
         studyNote(inner, "初見 " + unseen + " · 既見 " + seen + " · 不明 " + unknown + " 大問");
-        studyNote(inner, "編成番号 " + plan.seed + " · 隔離検証用");
+        studyNote(inner, "編成番号 " + plan.seed);
         element("p", "「開始する」を押すと計時を始めます。", inner);
         button(inner, "開始する", () => {
           if (!dialog.open) return;

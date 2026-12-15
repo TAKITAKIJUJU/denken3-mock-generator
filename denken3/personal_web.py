@@ -26,7 +26,9 @@ from .practice_state import PracticeJournal
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 
-def _page(offline=None, *, public_online=False):
+def _page(offline=None, *, public_online=False, unified_entry=False):
+    if unified_entry and (offline is not None or not public_online):
+        raise ValueError("unified entry is online only")
     script = (ASSET / "personal-practice.js").read_text()
     if public_online:
         script = (ASSET / "online-study.js").read_text() + "\n" + script
@@ -36,7 +38,8 @@ def _page(offline=None, *, public_online=False):
               "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
     if public_online:
         policy += "; manifest-src 'self'; img-src data:"
-    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), offline=offline, policy=policy, public_online=public_online)
+    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script),
+        offline=offline, policy=policy, public_online=public_online, unified_entry=unified_entry)
     return body.encode(), policy
 
 
