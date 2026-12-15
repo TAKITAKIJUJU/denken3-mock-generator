@@ -101,6 +101,10 @@ def prepare(root, request):
              and (bool(day) if name.startswith("law:") else day is None))
     transcript = pinned(root / (name.replace(":", "-") + ".transcript.json"), "transcript")
     compare_transcript(packet, transcript, r["transcript"])
+    # Optional editorial routing only. A non-single scalar/vector choice is not
+    # machine-cleared or made eligible for proof reuse/admission by this flag.
+    review_paired = r.get("reviewPairedNumeric", False)
+    _require(type(review_paired) is bool)
     old, cache = {}, {}
     for proof in r["proofs"]:
         rec, _ = read_witness(root, proof, cache)
@@ -152,8 +156,10 @@ def prepare(root, request):
             templates.append(_template(ledger, slot, day))
         elif state == "inspect":
             issues = _preflight(q, ledger, packet)
-            state = "revise" if issues else "blind"
-            if not issues:
+            paired_review = (review_paired and issues == ["W_NONSINGLE_REVIEW"]
+                             and all(p["columns"] for p in q["row"]["parts"]))
+            state = "revise" if issues and not paired_review else "blind"
+            if state == "blind":
                 changed.append(q)
         records.append(dict(number=n, units=len(slot["points"]), state=state, issues=issues,
                             source=slot["status"], pages=slot["paper_pages"], refs=refs,
