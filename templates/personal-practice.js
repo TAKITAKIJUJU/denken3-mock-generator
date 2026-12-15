@@ -848,7 +848,7 @@ async function finish(expired) {
       current = {...state, deadline: since + state.remaining * 1000};
     }
     if (current.result) renderFrame("result");
-    else showMessage("サーバーの締切前です。残り時間を同期しました。");
+    else { refreshSaveStatus(); showMessage("サーバーの締切前です。残り時間を同期しました。"); }
   } catch {
     expiryBlocked = expired;
     refreshSaveStatus();
