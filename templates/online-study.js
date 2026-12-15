@@ -526,11 +526,12 @@ async function studyAnalysis(catalog) {
   filters.classList.add("cbt-analysis-filters");
   const disclosure = element("details",undefined,filters);
   disclosure.open = !trend.length || !trend.some(r => Number.isFinite(r.score));
-  const filterTitle = element("summary", "条件を変更", disclosure);
+  element("summary", "条件を変更", disclosure);
   const shortcuts = [];
   const applied = studyFilters(disclosure,options,query,topicName);
-  filterTitle.after(element("p",applied));
-  filterTitle.nextElementSibling.className = "secondary filter-applied";
+  const viewScope = element("p",applied);
+  viewScope.className = "secondary filter-applied";
+  disclosure.before(viewScope);
   if (Number.isInteger(data.activityAllSeconds)) {
     element("p","全科目の学習活動時間 " + formatDuration(data.activityAllSeconds) + "（測定区間の推定・重複除外）",filters);
     if (data.activityAllTruncated || data.activityAllMissing)

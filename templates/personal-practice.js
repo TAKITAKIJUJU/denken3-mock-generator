@@ -1000,7 +1000,12 @@ function showQuestionList(initial = "all", invoker) {
           mark.className = "jump-mark";
           mark.setAttribute("aria-hidden","true");
         }
-        element("small", label + (marked ? " · 見直し" : ""), tile);
+        const status = element("small", undefined, tile);
+        const lines = [...label.split(" · "), ...(marked ? ["見直し"] : [])];
+        for (const [i, text] of lines.entries()) {
+          if (i) status.append(" ");
+          element("span", text, status);
+        }
       }
       count.textContent = controls.get(selected).textContent + "、" + list.childElementCount + "問";
       if (!list.childElementCount) element("p", "該当する問題はありません。", list);

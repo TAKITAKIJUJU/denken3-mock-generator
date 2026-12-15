@@ -702,6 +702,8 @@ dialog::backdrop { background:#18263185 }
 .jump-grid button:hover:not([aria-current="true"]) { box-shadow:inset 0 0 0 1px var(--control) }
 .jump-grid strong { font-size:.94rem }
 .jump-grid small { font-size:.76rem }
+.jump-grid small span { display:inline-block; white-space:nowrap }
+.jump-grid small span + span::before { content:"·"; margin-inline-end:.24em; }
 .jump-mark { position:absolute; inset-inline-end:.33rem; inset-block-start:.21rem; color:var(--warning); font-size:.73rem }
 .zoom .dialog-inner { grid-template-rows:minmax(38px,1fr) auto; gap:0 }
 .zoom-pan { border:0; border-radius:0; border-block-start:1px solid var(--line) }
