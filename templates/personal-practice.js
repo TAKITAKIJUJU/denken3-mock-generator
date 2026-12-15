@@ -303,6 +303,19 @@ function createDialog(title, style, fill, onClose) {
   bar.className = "dialog-bar";
   element("h2", title, bar).id = "dialog-title";
   dialog.setAttribute("aria-labelledby", "dialog-title");
+  // Native showModal makes the rest of the document inert. Keep keyboard
+  // traversal within the sheet at either end, without altering radio arrows.
+  dialog.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || event.defaultPrevented) return;
+    const controls = [...dialog.querySelectorAll("button, a[href], input, select, textarea, summary, [tabindex]")].
+      filter(node => !node.matches(":disabled") && node.tabIndex >= 0 && node.getClientRects().length);
+    if (!controls.length) return;
+    const first = controls[0], last = controls.at(-1), focused = document.activeElement;
+    if ((event.shiftKey && focused === first) || (!event.shiftKey && focused === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  });
   const close = button(bar, "閉じる", () => dialog.close());
   const inner = element("div", undefined, dialog);
   inner.className = "dialog-inner";
@@ -436,7 +449,7 @@ function resumeRows(history) {
 
 function fixedCourses() {
   const listing = element("section", undefined, app);
-  listing.className = "home-section panel";
+  listing.className = "home-section panel site-course";
   element("h2", study ? "固定模試" : "受験コース", listing);
   if (!courseList.length) {
     element("p", study ? "現在、開始できる固定模試はありません。" : "現在、受験できる教材は登録されていません。", listing);
@@ -1540,7 +1553,7 @@ function renderFrame(mode) {
   const modeTitle=formalModes && (current.view.mode||current.mode) ? studyFormat({...current,...current.view}) : "";
   const subject = (study && studySubjects.get(current.analysisSubject || current.view.subject)) ||
     current.view.label.match(/^(理論|電力|法規)/)?.[1];
-  const name = element("span", modeTitle ? [subject, modeTitle].filter(Boolean).join(" · ") : current.view.label, row);
+  const name = element("h1", modeTitle ? [subject, modeTitle].filter(Boolean).join(" · ") : current.view.label, row);
   name.className = "cbt-title";
   name.title = modeTitle ? modeTitle+" · "+current.view.label : current.view.label;
   if (mode === "exam") {

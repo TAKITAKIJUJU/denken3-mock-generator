@@ -164,6 +164,9 @@ function renderStudy(data) {
       data.instant?.some(p=>p[key] || (key==="D" && p.empirical)));
   if (path === "/analysis") return studyAnalysis(data);
   if (path === "/" || path === "/history") resumeRows(data.history);
+  // Keep a resumable attempt first, then the available fixed paper, before
+  // the broader catalogue. This only changes reading order, not eligibility.
+  if (path === "/" && !data.hold && courseList.length) fixedCourses();
   if (formalModes && path === "/") studyModeMenu(data,guest,mockAvailable);
   if (!data.hold && (path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
     const box=studyPanel("生成済み・未受験");
@@ -215,7 +218,8 @@ function renderStudy(data) {
         element("li", `${studyModeName(code)}：${status}`, modes);
       }
     }
-    if (!data.hold && (courseList.length || (!formalModes && !guest))) fixedCourses();
+    if (!data.hold && (path !== "/" || !courseList.length) &&
+        (courseList.length || (!formalModes && !guest))) fixedCourses();
     if (data.jobs && path === "/mock" && !data.hold) studyJobs(true);
     if (path === "/mock" && !data.hold) {
       for (const pool of data.variableMocks) studyPool(pool);

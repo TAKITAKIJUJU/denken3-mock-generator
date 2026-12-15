@@ -307,6 +307,149 @@ main.study:not(.is-cbt) { padding-bottom: var(--nav-space) }
   main:has(input:not([type="radio"]):focus) + #study-nav { display: none }
 }
 {% endif %}
+/* Round 2: a paper-like reading surface with a quiet, thumb-reachable answer rail. */
+:root {
+  --ink:#182632; --muted:#4a5965; --blue:#195579; --active:#eaf3f8;
+  --line:#dbe3e8; --control:#768793; --tint:#f4f7f8;
+  --warm:#fff4df; --warning:#764006; --success:#245d48;
+  --gutter:clamp(14px,4.25vw,28px);
+  --nav-space:calc(5.25rem + env(safe-area-inset-bottom));
+}
+main { max-width:48rem }
+@supports (line-break: strict) { main { line-break:strict; word-break:normal } }
+h1,h2,h3 { letter-spacing:.012em }
+p { line-height:1.7 }
+h1 { font-size:clamp(1.25rem,5vw,1.65rem); line-height:1.25 }
+h2 { font-size:1.16rem; line-height:1.4 }
+a { text-decoration-thickness:1px }
+button,select,input:not([type=radio]),.study-link { border-radius:8px }
+button,.study-link,summary { color:var(--blue) }
+button.primary { background:var(--blue); border-color:var(--blue); color:white }
+:focus-visible { outline-color:var(--blue) }
+:is(button,a,summary,select):focus-visible { outline-color:var(--blue) }
+button.primary:focus-visible { outline-color:white }
+.site-head { border-bottom:0; padding-block:calc(19px + env(safe-area-inset-top)) .8rem }
+.site-head::before {
+  display:block; content:"学習室 / CBT"; color:var(--blue); font-size:.75rem;
+  font-weight:700; letter-spacing:.09em; margin-bottom:.4rem;
+}
+.site-head .notice { line-height:1.5; font-size:.8125rem; max-width:37rem }
+.home-layout .panel { padding-block:1rem }
+.course-row { gap:.55rem 1rem }
+.course-row h3 { font-size:1.06rem }
+.course-row .secondary { line-height:1.6 }
+.home-section .filter-row:has(button:only-child) { padding-block:.2rem }
+.site-course:has(.course-row:only-child) .course-row {
+  background:var(--tint); border:1px solid var(--line); border-inline-start:3px solid var(--blue);
+  border-radius:8px; display:grid; grid-template-columns:minmax(0,1fr);
+  padding:.85rem; gap:.65rem;
+}
+.site-course:has(.course-row:only-child) .course-row > button { justify-self:stretch }
+.site-course:has(.course-row:only-child) .filter-row:has(button:only-child) button {
+  min-height:44px; background:white; box-shadow:none; font-weight:650;
+}
+.cbt-frame { grid-template-rows:auto minmax(0,1fr) auto }
+.cbt-head { background:#fff; padding-top:max(5px,env(safe-area-inset-top)); padding-bottom:4px }
+.cbt-head-row { gap:4px }
+.cbt-title { color:var(--ink); font-size:.875rem; font-weight:650; margin:0 }
+#remaining { color:var(--ink); font-size:1.12rem; line-height:1.3; font-weight:720; padding:0 .125em }
+.cbt-progress,#review-position,#save-status { font-size:.75rem; line-height:1.4 }
+.cbt-meter { height:2px; margin-top:4px; background:var(--line) }
+.cbt-meter::-webkit-progress-bar { background:var(--line) }
+.cbt-head #save-status { color:var(--muted) }
+.cbt-head #save-status[data-error="true"] { color:var(--warning) }
+.cbt-footer { background:#fff; gap:6px; padding-block:5px max(5px,env(safe-area-inset-bottom)); grid-template-columns:1fr 1.25fr 1.2fr }
+.cbt-footer :not(.primary):enabled { border-color:var(--line); background:var(--tint); color:var(--ink) }
+.cbt-footer :not(.primary):enabled:focus-visible { border-color:var(--control) }
+.workspace-scroll { scrollbar-gutter:auto; scroll-padding-block:6px }
+.practice-question { margin-block:.7rem 1.1rem; line-height:1.74 }
+.question-head { margin-bottom:.55rem }
+.question-head h2 { color:var(--ink); font-size:clamp(1.38rem,5.45vw,1.65rem); line-height:1.2; font-variant-numeric:tabular-nums }
+.question-head .question-meta { color:var(--muted); font-size:.8rem; margin-top:2px }
+.question-actions,.review-actions { gap:6px }
+.question-actions button,.review-actions button { min-height:44px }
+.question-actions button:not([aria-pressed=true]), .review-actions button:not(.primary) { background:var(--tint); border-color:var(--line); color:var(--ink) }
+.route-panel,.review-context { border-left-width:2px; line-height:1.6; border-radius:0 6px 6px 0 }
+legend { color:var(--ink) }
+.choice-list { gap:6px; margin-top:.5rem }
+.choice { border-color:var(--control); border-radius:7px; min-height:52px }
+.choice:has(input:focus-visible) { outline:3px solid var(--blue); outline-offset:2px }
+.choice input:focus-visible { outline:none }
+.choice:has(input:checked) { box-shadow:inset 0 0 0 1px var(--blue) }
+.clear-answer:disabled { background:transparent; text-decoration:none; opacity:.85 }
+.cbt-footer :not(.primary):enabled,.question-actions button:not([aria-pressed=true]),.review-actions button:not(.primary) { border-color:var(--control) }
+.media-frame img { object-fit:contain }
+figure math { margin-inline:0; min-width:max-content }
+.table { overscroll-behavior-x:contain }
+.practice-question .table table { width:max-content; min-width:100% }
+.practice-question .table :is(th,td) {
+  max-inline-size:16rem; white-space:normal; overflow-wrap:anywhere; word-break:normal;
+}
+.result-card { padding-block:1.25rem }
+.result-score { color:var(--blue); font-size:clamp(2.1rem,11vw,3.4rem); letter-spacing:-.045em; line-height:1.13; margin:.7rem 0 }
+.result-actions { display:grid; grid-template-columns:minmax(0,1fr) }
+.result-actions button { min-height:48px }
+.result-links button { min-height:44px }
+.result-stats { gap:.45rem }
+.dialog-bar h2 { font-size:1.1rem }
+dialog { box-shadow:0 12px 36px #18263229; border-radius:12px }
+dialog::backdrop { background:#14263374 }
+.dialog-inner { scrollbar-gutter:stable }
+.sheet .dialog-inner > button { margin-top:.5rem }
+.sheet .jump-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+.jump-grid button { min-height:54px; padding:5px; min-width:0; overflow-wrap:anywhere }
+.jump-grid strong { font-size:.875rem }
+.jump-grid small { font-size:.75rem; line-height:1.35 }
+.jump-grid button[aria-current="true"] { color:var(--blue) }
+.filter-row button[aria-pressed="true"] { color:var(--blue) }
+.review-summary { border-left-width:2px }
+.study-panel .summary-line,.cbt-metric-rates { color:var(--ink) }
+.cbt-analysis-filters { border-bottom:1px solid var(--line) }
+.cbt-modes { margin-top:.35rem }
+.cbt-modes .cbt-mode { grid-template-columns:1.55rem minmax(0,1fr) auto; padding-inline:2px; min-height:54px }
+.cbt-mode-id { font-size:1rem; font-variant-numeric:tabular-nums }
+.cbt-mode::after { border-color:var(--muted) }
+.cbt-state { font-size:.8rem }
+#study-nav { max-width:48rem; padding-top:0 }
+#study-nav a { min-height:56px; gap:2px; border-top-width:2px }
+#study-nav a[aria-current="page"] { background:var(--tint) }
+#study-nav svg { width:19px; height:19px }
+html { scroll-padding-bottom:var(--nav-space) }
+.study .trend { color:var(--blue) }
+
+/* Preview-only, separate from full in-line questions and production bundles. */
+.source-reference { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; padding:.55rem 0 .6rem; border-bottom:1px solid var(--line) }
+.source-reference a { font-weight:650; min-height:48px; justify-content:flex-start; gap:.45em; width:100% }
+.source-reference small { font-size:.75rem; line-height:1.55 }
+.source-reference cite { font-style:normal }
+.official-preview .site-head::before { content:none }
+.official-preview .site-course .filter-row:has(button:only-child) { display:none }
+.official-preview .site-course .course-row h3 { font-size:1.12rem }
+.official-preview .site-head .notice { margin-bottom:0 }
+.official-preview #app:has(> .site-course):not(.home-layout) > .site-course { margin-bottom:1rem }
+.official-reference-question fieldset { margin-block:.75rem }
+@media (min-width:300px) {
+  .official-reference-question .choice-list { grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px }
+  .official-reference-question .choice {
+    min-width:0; grid-template-columns:1fr; justify-items:center; gap:1px; padding:4px 0;
+    grid-template-rows:auto auto; line-height:1.1;
+  }
+  .official-reference-question .choice-index { font-size:.9rem }
+  .official-reference-question :is(.choice-text,.choice-tick) { display:none }
+}
+@media (max-width:540px) {
+  .sheet { border-radius:12px 12px 0 0; max-height:min(89dvh,42rem) }
+}
+@media (max-width:350px) {
+  .result-stats { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .result-stats div { text-align:left }
+}
+@media (max-height:460px) {
+  .cbt-head { padding-block:max(2px,env(safe-area-inset-top)) 2px }
+  .cbt-footer { padding-block:3px max(3px,env(safe-area-inset-bottom)) }
+  .sheet { max-height:calc(100dvh - 12px) }
+}
+
 @media (forced-colors: active) {
   button, .choice, .jump-grid button { border-color: ButtonText }
   .choice:has(input:checked), [aria-current], button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px }
