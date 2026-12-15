@@ -908,7 +908,7 @@ function askLeave() {
   if (current.result) { leave(); return; }
   createDialog("保存して中断", "sheet", (inner, dialog) => {
     element("p", "一覧に戻っても制限時間は進みます。再開すると最後に開いた問題に戻ります。", inner);
-    button(inner, "保存して一覧へ", () => {dialog.close(); leave();}, true);
+    button(inner, "保存して一覧へ", () => {dialog.close(); leave(false, "/history");}, true);
   });
 }
 
