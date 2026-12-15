@@ -105,7 +105,7 @@ async function checkedPacket(pkg,receipt,pin,now,readEvidence){
 // Formatting and frame validation only. Does not create an admission.
 // Strict callers still pass checkedPacket; the isolated personal compiler
 // independently checks its pinned decision before invoking this function.
-export async function formatFixedPacket(pkg,pin,paper,answers){
+export async function formatFixedPacket(pkg,pin,paper,answers,ownerLaw){
   const {rules,revision,frameSha,items,sourceDay}=pkg;
   const {profile,slots,sitting}=rules,subject=profile.subject;
   const packageSha=await fingerprint(pkg),v2=pkg.schema==="c-sitting-v2";
@@ -115,6 +115,10 @@ export async function formatFixedPacket(pkg,pin,paper,answers){
   assert(items.length===slots.length&&items.length<=20&&profile.maximum===100&&
     (subject==="law"?day(sourceDay)&&sourceDay<=profile.session&&day(profile.legal_reference_day):
      sourceDay===null&&profile.legal_reference_day===null),"C: incomplete or unsupported");
+  // Only the offline owner compiler can present the separate cutoff review.
+  // checkedPacket (including public/other receipts) never supplies it.
+  if(ownerLaw!==undefined)assert(subject==="law"&&v2&&ownerLaw.sourceDay===sourceDay&&
+    ownerLaw.targetDay===profile.legal_reference_day&&hash(ownerLaw.assessmentSha),"C: law review");
   // No user-provided slug in the UI: only an opaque, stable short token.
   const tag=v2?"セット "+(await fingerprint([sitting,pkg.set_id])).slice(0,10):"";
   const label=subjects[subject]+" C · "+rules.year+"年度"+terms[rules.term]+" 改変"+tag+" v"+revision;
@@ -140,6 +144,7 @@ export async function formatFixedPacket(pkg,pin,paper,answers){
       origin:{kind:"modified",sitting,position:slot.section+slot.number,status:"official-written",
         item:x.occurrence,sourceVersion:x.source_paper,recipeVersion:packageSha},
       topic:x.topic,secondary:[x.skill],day:x.day,legal:subject==="law"};
+    if(ownerLaw)meta.lawReview={sourceDay,assessment:ownerLaw.assessmentSha,approval:pin};
     const object=await fingerprint(row);
     objects.set(object,row);
     const binding={object,meta,rules:frameSha,slot:slot.number},key=await fingerprint(binding);
@@ -153,7 +158,8 @@ export async function formatFixedPacket(pkg,pin,paper,answers){
   // as a fixed schema-2 course, without adding another index/start path.
   const temp={schema:2,members,courses:[course],enemies:[]};
   await prepare(temp,course,packageSha,k=>objects.get(k),{ok:true,mode:"owner-personal",
-    ownerMembers:new Map(Object.entries(members)),enforceDisplay:true});
+    ownerMembers:new Map(Object.entries(members)),enforceDisplay:true,
+    ...(ownerLaw?{cEditions:[{key:packageSha,sitting,sourceDay,subject,approval:pin}]}:{})});
   const traces=v2?{set_id:pkg.set_id,sourceDay,
     sourceSha:await fingerprint([paper,answers,pkg.keyTranscriptSha256,items.map(i=>i.occurrence)]),
     units:await Promise.all(items.map(unitOf))}:{};

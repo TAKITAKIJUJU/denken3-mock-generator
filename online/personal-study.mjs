@@ -18,11 +18,26 @@ async function decision(a,body,subject,sitting){
   assert(a?.policy===study&&a.version===1&&a.scope==="owner-isolated"&&a.state==="active"&&
     a.rights==="official-written-educational"&&text(a.attribution)&&a.attribution.includes("電気技術者試験センター")&&
     a.attribution.includes("改変")&&a.difficulty==="uncalibrated"&&
-    a.subject===subject&&a.sitting===sitting&&["theory","power"].includes(subject)&&
+    a.subject===subject&&a.sitting===sitting&&["theory","power","law"].includes(subject)&&
     new RegExp("^"+subject+":[12]\\d{3}:(first|second|annual)$").test(sitting)&&
     /^\d{4}-\d\d-\d\d$/.test(a.reviewed)&&new Date(a.reviewed).toISOString().startsWith(a.reviewed)&&
     hash(a.evidenceSha)&&a.evidenceSha!==a.packageSha&&a.packageSha===await fingerprint(body),
     "study: untrusted decision, unsupported scope or changed version");
+  if(subject==="law"){
+    // Only the pinned fixed-set path, never a practice grant or old paper.
+    const law=a.law,p=body.rules?.profile;
+    assert(sitting==="law:2023:second"&&a.uses?.length===1&&a.uses[0]==="C"&&
+      law?.sourceDay==="2023-04-01"&&law.sourceDay===body.sourceDay&&law.targetDay==="2026-04-01"&&
+      law.targetDay===p?.legal_reference_day&&a.reviewed>=law.targetDay&&p.session==="2024-03-24"&&
+      p.minutes===65&&p.maximum===100&&p.a.length===10&&p.a.every(n=>n===6)&&
+      !p.optional_b.length&&JSON.stringify(p.required_b)==="[[6,7],[6,7],[7,7]]"&&
+      law.policySha==="657ad7912b745eeb6336e4f04d9309f9e8bfcc22e64efb5f6babb2f858a63d10"&&
+      law.guideSha==="5529eec1439f85748f3dda07877884f8e927d5eac6bb231dd7259c7b43d6b39c"&&
+      a.paperSha==="b17d7684a88675689b3d8afdf37ee084570884720f79834e47020f3b594458cd"&&
+      a.answersSha==="1c0910d14a8b07730fe9d22053f0f463da1a03fa03ac77acdc1d7a9dd65aeb48"&&
+      hash(law.assessmentSha)&&hash(law.priorPackageSha)&&law.priorPackageSha!==a.packageSha&&
+      body.revision>1,"study: law cutoff");
+  }else assert(!Object.hasOwn(a,"law"),"study: unexpected law policy");
   return fingerprint(a);
 }
 
@@ -99,7 +114,7 @@ export async function registerStudy({sets,bank,setsPin,bankPin}){
       const approval=await decision(a,pkg,subject,sitting);
       assert(pkg.schema==="c-sitting-v2"&&a.set_id===pkg.set_id&&a.revision===pkg.revision&&
         a.paperSha===pkg.items[0].source_paper&&a.uses.length===1&&a.uses[0]==="C","study: wrong use");
-      const packet=await formatFixedPacket(pkg,approval,pkg.items[0].source_paper,a.answersSha);
+      const packet=await formatFixedPacket(pkg,approval,pkg.items[0].source_paper,a.answersSha,a.law);
       packet.note+=" 本人専用練習。"+a.attribution+"。";
       const {set_id,revision,label,frameSha,sourceDay,sourceSha,units}=packet;
       const e={sitting,subject,label,revision,set_id,units,frameSha,sourceDay,sourceSha,
@@ -116,4 +131,35 @@ export async function registerStudy({sets,bank,setsPin,bankPin}){
 
 function safeReason(e){
   return /^(study: |C: )[\w ,.-]+$/.test(e.message)?e.message:"study: validation failed";
+}
+
+// Compile a private overlay, never a replacement catalog. CATALOG and its
+// signed/retained contents remain byte-for-byte immutable, including existing
+// empirical release pins. An overlay alone confers NO production approval.
+export async function prepareOverlay({legacy,catalog,sets,setsPin,bank,bankPin}){
+  const {authorizePersonal}=await import("./personal-entry.mjs");
+  assert(hash(catalog)&&await fingerprint(legacy)===catalog&&(await authorizePersonal(legacy)).ok&&
+    legacy.personal.study===undefined&&legacy.courses.length>0&&Object.keys(legacy.members).length>0,
+    "study: non-empty owner base required");
+  const reg=await registerStudy({sets,setsPin,bank,bankPin});
+  assert(reg.holds.length===0&&reg.counts.bank===bank.length&&reg.counts.sets===sets.length&&
+    reg.counts.E===bank.length&&reg.counts.F===bank.length&&sets.length&&bank.length,
+    "study: incomplete private migration");
+  const identities=new Set(Object.values(legacy.members).map(m=>m.binding.meta.id));
+  const courses=legacy.courses.filter(c=>c.mode==="C");
+  // Legacy numerical recipes are addressed by sitting, never by C-v2 key.
+  // Do not assume compatibility if a pre-existing course occupies this slot.
+  assert(new Set(courses.map(c=>c.rules.sitting)).size===courses.length&&
+    !reg.index.editions.some(e=>courses.some(c=>
+      c.rules.sitting===e.sitting||c.label===e.label||c.set_id===e.set_id)),
+    "study: legacy C collision");
+  for(const item of [...bank.map(b=>b.draft),...sets.flatMap(s=>s.pkg.items)]){
+    assert(text(item.id)&&!identities.has(item.id),"study: identity collision");
+    identities.add(item.id);
+  }
+  const link={schema:"personal-overlay-v1",catalog,practice:reg.pin,editions:reg.cPin};
+  const pin=await fingerprint(link);
+  reg.objects.set(pin,canonicalBytes(link));
+  assert(!reg.objects.has(catalog),"study: cannot overwrite base");
+  return {catalog,pin,link,objects:reg.objects,counts:reg.counts,index:reg.index};
 }

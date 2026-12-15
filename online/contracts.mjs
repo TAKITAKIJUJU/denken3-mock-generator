@@ -240,9 +240,20 @@ export function provenance(meta,rules,slot,mode,auth) {
       new Set(demand.skills).size === demand.skills.length,"demand");
   }
   const subject = rules.profile.subject;
-  if (legal || subject === "law")
-    assert(date(day) && day === rules.profile.legal_reference_day && day <= rules.profile.session,"legal");
-  else assert(day === null,"unexpected legal date");
+  if (legal || subject === "law") {
+    assert(date(day) && day === rules.profile.legal_reference_day,"legal");
+    // R5 historical paper, R8 personal study overlay. Never authorize a
+    // later date merely because it appears on the row or in an upload.
+    if (day > rules.profile.session || Object.hasOwn(meta,"lawReview")) {
+      const r=meta.lawReview;
+      assert(legal && subject==="law" && mode==="C" && auth?.ok && auth.mode==="owner-personal" &&
+        rules.sitting==="law:2023:second" && rules.profile.session==="2024-03-24" &&
+        r?.sourceDay==="2023-04-01" && day==="2026-04-01" && cHash(r.assessment) &&
+        cHash(r.approval) && cHash(origin?.recipeVersion) && auth.cEditions?.some(e=>
+          e.key===origin.recipeVersion && e.approval===r.approval && e.subject===subject &&
+          e.sourceDay===r.sourceDay && e.sitting===rules.sitting),"legal study scope");
+    } else assert(day <= rules.profile.session,"legal");
+  } else assert(day === null,"unexpected legal date");
   assert(typeof mode==="string" && origin && typeof origin==="object" && !Array.isArray(origin),"origin");
   const joined = auth?.mode === "signed"
     ? auth.ok && auth.multi===true && origin.status === "registry-linked"

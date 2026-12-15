@@ -5,20 +5,26 @@ supplies an out-of-band digest of a NEW use review, not a claim in the candidate
 An old HOLD is neither overwritten nor interpreted as a release authorization.
 """
 import argparse
+from copy import deepcopy
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .c_producer import _json, _raw, _save, _sha, assemble
+from .c_producer import _json, _raw, _save, _sha, _text, assemble
 from .display_choices import position_review
 from .models import canonical, digest
 
-# This release has no rule for law at a new cutoff, or other exam profiles.
-SUBJECTS = {"theory": ("理論", 18, 22, 2), "power": ("電力", 17, 20, 0)}
+# R5 lower only; the law profile has a separate target-date equivalence gate.
+SUBJECTS = {"theory": ("理論", 18, 22, 2), "power": ("電力", 17, 20, 0),
+            "law": ("法規", 13, 16, 0)}
+LAW_DAYS = ("2023-04-01", "2026-04-01")
+LAW_POLICY = "657ad7912b745eeb6336e4f04d9309f9e8bfcc22e64efb5f6babb2f858a63d10"
+LAW_GUIDE = "5529eec1439f85748f3dda07877884f8e927d5eac6bb231dd7259c7b43d6b39c"
 TERMS = ["https://www.shiken.or.jp/chief/third/qa/",
          "https://www.shiken.or.jp/shiken/faq/faq08/000082.html"]
 # Authoritative R5 written originals; no answer values or private content here.
 ORIGINALS = {
+    "law": "b17d7684a88675689b3d8afdf37ee084570884720f79834e47020f3b594458cd",
     "theory": "91d2dd33d9771c1bc77d731f31a41ae8cb02d36597bbd6ad21302e142e28fbba",
     "power": "a9e4dd73d576c04b63b86973bd57b851b17808f28761bb762594ab2ff0b8ee1e",
 }
@@ -89,6 +95,72 @@ def _replay(bundle, pkg, revoked):
         return _json(transcript)["answer_sha256"]
 
 
+def _assess_law(source, pkg, decision, revoked):
+    """Recognize only an equivalent, signed-off R5 lower -> R8 study overlay.
+
+    The operator pins the independent findings outside the submission. This
+    checks the review's bindings, not legal semantics. A changed legal result
+    requires the normal revised content and blind review, never this shortcut.
+    """
+    day, target = LAW_DAYS
+    rules = pkg["rules"]
+    p = rules["profile"]
+    require(pkg["sourceDay"] == p["legal_reference_day"] == day and
+            p["id"] == "law-r5-lower" and p["minutes"] == 65 and
+            p["a"] == [6]*10 and p["required_b"] == [[6, 7], [6, 7], [7, 7]] and
+            p["optional_b"] == [] and decision["reviewed"] >= target, "LAW_FRAME")
+    pin = decision["assessmentSha"]
+    require(pin not in revoked, "REVOKED")
+    report = _json(_read(source / "cutoff.json", pin))
+    require(report["schema"] == "owner-c-law-equivalence-v1" and
+            report["packageSha"] == digest(pkg) and report["sourceDay"] == day and
+            report["targetDay"] == target and report["policySha"] == LAW_POLICY and
+            report["guideSha"] == LAW_GUIDE and report["sourceSha"] == ORIGINALS["law"] and
+            report["reviewer"] == "independent" and report["use"] == "owner-isolated-C" and
+            report["reviewed"] == decision["reviewed"], "LAW_CUTOFF")
+    findings = report["findings"]
+    require(set(findings) == {str(k) for k in range(1, 14)}, "LAW_COVERAGE")
+    refs = {LAW_POLICY, LAW_GUIDE}
+    for i, item in enumerate(pkg["items"], 1):
+        record = findings[str(i)]
+        require(item["row"]["number"] == i and item["day"] == day and
+                record["itemSha"] == digest(item) and record["asOf"] == list(LAW_DAYS) and
+                record["status"] == "equivalent" and
+                all(_text(record.get(k)) for k in ("basis", "transition", "applicability")) and
+                isinstance(record["refs"], list) and record["refs"] and
+                all(_sha(h) for h in record["refs"]), "LAW_FINDING")
+        refs.update(record["refs"])
+        parts = item["row"]["parts"]
+        require(len(record["options"]) == len(record["verdicts"]) == len(parts), "LAW_FIELDS")
+        for part, reasons, verdict in zip(parts, record["options"], record["verdicts"], strict=True):
+            require(part["teaching"]["referenceDay"] == day and _text(part["teaching"]["basis"]) and
+                    isinstance(reasons, list) and len(reasons) == 5 and all(map(_text, reasons)) and
+                    canonical(verdict) == canonical([j == part["correct"] for j in range(1, 6)]),
+                    "LAW_OPTIONS")
+    evidence = source / "law-evidence"
+    require(not evidence.is_symlink(), "EVIDENCE_REQUIRED")
+    for h in refs:
+        require(h not in revoked, "REVOKED")
+        _read(evidence / h, h)
+    # Preserve the historical package verbatim, including its proof pointers.
+    # Only study-date annotations change; keys, diagrams and scoring do not.
+    out = deepcopy(pkg)
+    out["revision"] += 1
+    out["rules"]["profile"]["legal_reference_day"] = target
+    out["frameSha"] = digest(out["rules"])
+    for item in out["items"]:
+        item["day"] = target
+        for part in item["row"]["parts"]:
+            teaching = part["teaching"]
+            teaching["referenceDay"] = target
+            if teaching["basis"].endswith("2023年4月1日。"):
+                teaching["basis"] = teaching["basis"].removesuffix("2023年4月1日。") + (
+                    "（原典時点：2023年4月1日。改変教材の適用時点：2026年4月1日。）")
+    require(digest(out) not in revoked, "REVOKED")
+    return out, dict(sourceDay=day, targetDay=target, priorPackageSha=digest(pkg),
+                     assessmentSha=pin, policySha=LAW_POLICY, guideSha=LAW_GUIDE)
+
+
 def admit(subject, source, decision, revoked=()):
     """source is a trusted local path, not data in a manifest or API parameter."""
     _scope(decision, subject)
@@ -104,13 +176,13 @@ def admit(subject, source, decision, revoked=()):
             and pkg["set_id"] == decision["set_id"] and pkg["revision"] == decision["revision"]
             and rules["sitting"] == name and rules["profile"]["subject"] == subject, "SET_BINDING")
     official = "https://www.shiken.or.jp/chief/upload/20240324_ch_third_"
-    qfile = "q01.pdf" if subject == "theory" else "q02.pdf"
+    qfile = {"theory": "q01.pdf", "power": "q02.pdf", "law": "q04.pdf"}[subject]
     require(rules["profile"]["paper_url"] == official + qfile
             and rules["profile"]["answers_url"] == official + "a01.pdf"
             and rules["profile"]["session"] == "2024-03-24", "SOURCE_PROFILE")
     require(len(pkg["items"]) == len(rules["slots"]) == count
             and sum(s["group"] is not None for s in rules["slots"]) == optional
-            and rules["profile"]["maximum"] == 100 and rules["profile"]["minutes"] == 90,
+            and rules["profile"]["maximum"] == 100 and rules["profile"]["minutes"] == (65 if subject == "law" else 90),
             "INCOMPLETE_FRAME")
     parts = [p for i in pkg["items"] for p in i["row"]["parts"]]
     require(len(parts) == fields and all(i["source_paper"] == decision["paperSha"]
@@ -130,6 +202,10 @@ def admit(subject, source, decision, revoked=()):
                     set_id=pkg["set_id"], revision=pkg["revision"], answersSha=decision["answersSha"],
                     paperSha=decision["paperSha"], diagnostics=diagnostics,
                     attribution=f"出典：電気技術者試験センター 令和5年度下期 第三種電気主任技術者試験（筆記）{title}を改変")
+    if subject == "law":
+        pkg, law = _assess_law(source, pkg, decision, revoked)
+        approval.update(law=law, packageSha=digest(pkg), revision=pkg["revision"])
+        require(digest(approval) not in revoked, "REVOKED")
     return dict(pkg=pkg, approval=approval)
 
 
@@ -157,14 +233,19 @@ def verifier_sha():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    for flag in ("theory", "power", "review", "out"):
+    for subject in SUBJECTS:
+        ap.add_argument("--" + subject, type=Path)
+    for flag in ("review", "out"):
         ap.add_argument("--" + flag, required=True, type=Path)
     ap.add_argument("--trusted-review-sha", required=True)
     args = ap.parse_args()
     index = _json(_read(args.review, args.trusted_review_sha))
     require(index["verifierSha"] == verifier_sha(), "VERIFIER_CHANGED")
     require(isinstance(index["revoked"], list) and all(_sha(v) for v in index["revoked"]), "REVOCATIONS")
-    records, status = select({s: getattr(args, s) for s in SUBJECTS}, index["decisions"], index["revoked"])
+    # A delta may be issued independently of the earlier unchanged admissions.
+    sources = {s: getattr(args, s) for s in SUBJECTS if getattr(args, s)}
+    require(sources, "NO_SUBJECT")
+    records, status = select(sources, index["decisions"], index["revoked"])
     # Use a fresh output directory for each change; promote only the current
     # out-of-band trust pin, never an older export selected by a learner.
     _save(args.out / "status.json", canonical(status))
