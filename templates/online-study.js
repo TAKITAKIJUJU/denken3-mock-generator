@@ -167,7 +167,9 @@ function renderStudy(data) {
   if (path === "/" || path === "/history") resumeRows(data.history);
   // Keep a resumable attempt first, then the available fixed paper, before
   // the broader catalogue. This only changes reading order, not eligibility.
-  if (path === "/" && !data.hold && courseList.length) fixedCourses();
+  if (path === "/" && !data.hold && courseList.length) {
+    fixedCourses(!data.history.some(s => !s.result && s.available !== false));
+  }
   if (formalModes && path === "/") studyModeMenu(data,guest,mockAvailable);
   if (!data.hold && (path === "/" || path === "/mock" || path === "/practice") && data.ready?.length) {
     const box=studyPanel("生成済み・未受験");
@@ -413,9 +415,9 @@ function studyTrend(parent, title, records) {
   if (!records.length) return;
   const details = element("details", undefined, parent);
   details.open = true;
+  details.className = "study-trend-detail";
   element("summary", title + "（" + records.length + "回）", details);
-  const last = records[0];
-  element("p", "直近 " + score(last) + " · " + percent(last.pointRatePermille), details).className = "summary-line";
+
   // Separate scales for full and partial sessions. Accessible values are in
   // the adjacent table; do not connect a single observation to an invented zero.
   const recent = records.slice(0,12).reverse();
@@ -437,8 +439,9 @@ function studyTrend(parent, title, records) {
     studyNote(details,"得点率 0〜100% · 左から古い順（直近" + recent.length + "回）。");
   }
   // Keep the plot visible without pushing the next section hundreds of rows down.
-  const ledger = records.length > 5 ? element("details", undefined, details) : details;
-  if (ledger !== details) element("summary", "全" + records.length + "回の明細", ledger);
+  const ledger = element("details", undefined, details);
+  ledger.className = "study-trend-ledger";
+  element("summary", "全" + records.length + "回の明細", ledger);
   const table = element("table", undefined, ledger);
   element("caption",title + " · 新しい順",table);
   const header = element("tr", undefined, element("thead",undefined,table));
@@ -521,8 +524,13 @@ async function studyAnalysis(catalog) {
   };
   const filters = studyPanel("集計条件",holder);
   filters.classList.add("cbt-analysis-filters");
+  const disclosure = element("details",undefined,filters);
+  disclosure.open = !trend.length || !trend.some(r => Number.isFinite(r.score));
+  const filterTitle = element("summary", "条件を変更", disclosure);
   const shortcuts = [];
-  const applied = studyFilters(filters,options,query,topicName);
+  const applied = studyFilters(disclosure,options,query,topicName);
+  filterTitle.after(element("p",applied));
+  filterTitle.nextElementSibling.className = "secondary filter-applied";
   if (Number.isInteger(data.activityAllSeconds)) {
     element("p","全科目の学習活動時間 " + formatDuration(data.activityAllSeconds) + "（測定区間の推定・重複除外）",filters);
     if (data.activityAllTruncated || data.activityAllMissing)
@@ -532,20 +540,32 @@ async function studyAnalysis(catalog) {
     element("p", "件数上限のため、この科目と旧履歴はそれぞれ直近" + data.limit + "件までの部分集計です。", holder).className = "message";
   if (trend.length) {
     const summary = studyPanel("得点推移",holder);
-    element("p",applied,summary).className = "summary-line";
+    summary.classList.add("analysis-overview");
+    const latest = trend[0];
+    const lead = element("div",undefined,summary);
+    lead.className = "analysis-lead";
+    element("p", "直近の得点", lead).className = "app-kicker";
+    const value = element("p",undefined,lead);
+    value.className = "analysis-value";
+    element("strong",String(latest.score),value);
+    element("span"," / " + latest.maximum + "点",value);
+    element("p", studyFormat(latest) + " · " + percent(latest.pointRatePermille), lead).className = "secondary";
     shortcuts.push(["集計条件へ",filters]);
-    studyNote(summary, "採点済みの受験のみ。分野指定時も、該当する受験全体の得点と経過時間を示します。");
+    const context = element("details",undefined,summary);
+    context.className = "analysis-context";
+    element("summary","比較条件と計測範囲",context);
+    studyNote(context, "採点済みの受験のみ。分野指定時も、該当する受験全体の得点と経過時間を示します。");
     const reference = benchmark.eligible
       ? "60%の目安に到達 " + benchmark.reached + " / " + benchmark.eligible + "回（" + (100 * benchmark.reached / benchmark.eligible).toFixed(1) + "%）"
       : "目安との比較対象なし";
-    element("p", reference, summary);
-    studyNote(summary, "試験回と規則版のあるフル模試だけを比較します。公式の合否判定ではありません。");
+    element("p", reference, context);
+    studyNote(context, "試験回と規則版のあるフル模試だけを比較します。公式の合否判定ではありません。");
     const activity = Number.isInteger(data.activitySeconds) ? formatDuration(data.activitySeconds) + "（測定できた区間の推定）" : "未計測";
-    element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 " + activity,summary);
-    if (data.activityCoverageIncomplete) studyNote(summary,"未計測・部分集計の履歴があります。表示値は全学習時間ではありません。");
+    element("p", "試験経過時間 " + formatDuration(data.elapsedSeconds) + " · 学習活動時間 " + activity,context);
+    if (data.activityCoverageIncomplete) studyNote(context,"未計測・部分集計の履歴があります。表示値は全学習時間ではありません。");
     studyTrend(summary,"フル模試",trend.filter(r => !["E","F"].includes(r.mode)));
     studyTrend(summary,"分野別・弱点補強演習",trend.filter(r => ["E","F"].includes(r.mode)));
-    holder.append(filters);
+    filters.before(summary);
     const metrics = studyPanel("採点欄の集計",holder);
     studyNote(metrics, "正答率は採点欄数、得点率は対象配点が分母です。未回答は失点、除外・選択未確定の候補は集計外。選択未確定でも模試全体の満点は変わりません。");
     studyMetric(metrics,"対象欄の合計（模試と演習を含む）",totals);
@@ -574,7 +594,10 @@ async function studyAnalysis(catalog) {
   }
   const weak = studyPanel("弱点候補",holder);
   weak.id = "weakness";
-  if (trend.length) studyJumps(holder,"分析内の移動",[["弱点候補へ",weak],...shortcuts]);
+  if (trend.length) {
+    studyJumps(holder,"分析内の移動",[["弱点候補へ",weak],...shortcuts]);
+    filters.before(holder.querySelector(".cbt-jumps"));
+  }
   studyNote(weak, "選んだ科目の直近90日間を、他の絞り込み条件にかかわらず集計。主分野ごとに採点10欄以上かつ2受験以上で判定します。");
   studyNote(weak, "得点率60%未満、または75%未満かつ15点以上の失点が候補です。");
   if (catalog.completionStudy && data.weaknessComplete && weaknesses.some(row => row.state === "weak")) {

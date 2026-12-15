@@ -450,10 +450,11 @@ function resumeRows(history) {
   if (interrupted.length) historyRows(app, interrupted, "受験を再開");
 }
 
-function fixedCourses() {
+function fixedCourses(primaryOnHome = false) {
   const listing = element("section", undefined, app);
   listing.className = "home-section panel site-course";
-  element("h2", study ? "固定模試" : "受験コース", listing);
+  if (primaryOnHome) listing.classList.add("next-paper");
+  element("h2", primaryOnHome ? "次の学習" : study ? "固定模試" : "受験コース", listing);
   if (!courseList.length) {
     element("p", study ? "現在、開始できる固定模試はありません。" : "現在、受験できる教材は登録されていません。", listing);
   }
@@ -961,15 +962,15 @@ function showQuestionList(initial = "all", invoker) {
     const summary = element("div", undefined, inner);
     summary.className = "jump-summary";
     const stats = element("p", undefined, summary);
+    stats.className = "jump-stats";
     const counts = [answerCount(s), "未回答 " + s.unanswered + "欄", "見直し " + s.flags + "問"];
     if (s.unselected) counts.push("選択B未選択 " + s.unselected + "欄");
     for (const text of counts) {
-      if (stats.childElementCount) stats.append("　");
       element("span", text, stats).className = "cbt-badge";
     }
     if (!current.result) button(summary, "終了確認へ", () => {end = true; dialog.close();});
     const filters = element("div", undefined, inner);
-    filters.className = "actions filter-row";
+    filters.className = "actions filter-row app-segment";
     filters.setAttribute("role", "group");
     filters.setAttribute("aria-label", "問題フィルタ");
     const choices = [["all","全問"],["unanswered","未回答"],["flag","見直し"]];
@@ -988,11 +989,17 @@ function showQuestionList(initial = "all", invoker) {
         if (!jumpFilter(q, selected)) continue;
         const tile = button(list, "", () => {targeted = index; dialog.close();});
         if (index === questionIndex) tile.setAttribute("aria-current", "true");
-        element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
+        const title = element("strong", questionName(q), tile);
+        if (index === questionIndex) element("span", "・現在", title).className = "app-sr-only";
         const marked = current.flags?.includes(q.number) || false;
         const {state, label} = questionState(q);
         tile.dataset.state = state;
         tile.dataset.marked = String(marked);
+        if (marked) {
+          const mark = element("span", "◆", tile);
+          mark.className = "jump-mark";
+          mark.setAttribute("aria-hidden","true");
+        }
         element("small", label + (marked ? " · 見直し" : ""), tile);
       }
       count.textContent = controls.get(selected).textContent + "、" + list.childElementCount + "問";
@@ -1060,7 +1067,7 @@ function zoomMedia(node, name, invoker) {
     const intrinsic = Math.max(1, nativeImage || svg?.viewBox?.baseVal?.width || node.scrollWidth || size.width);
     const displayRatio = nativeImage || svg?.viewBox?.baseVal?.width > 0 ? intrinsic / Math.max(1, size.width) : 1;
     const tools = element("div", undefined, inner);
-    tools.className = "actions";
+    tools.className = "actions zoom-tools";
     tools.setAttribute("role", "group");
     tools.setAttribute("aria-label", "表示倍率");
     const pan = element("div", undefined, inner);
@@ -1068,6 +1075,7 @@ function zoomMedia(node, name, invoker) {
     pan.tabIndex = 0;
     pan.setAttribute("role", "region");
     pan.setAttribute("aria-label", name + "。拡大後はスクロールで範囲を移動できます");
+    inner.append(tools);
     const canvas = element("div", undefined, pan);
     canvas.className = "zoom-space";
     const art = element("div", undefined, canvas);
