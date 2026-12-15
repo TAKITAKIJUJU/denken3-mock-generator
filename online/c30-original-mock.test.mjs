@@ -84,7 +84,10 @@ test("formal B local API starts and scores an original-only mock without exposin
   };
   const p=await api("instant",{mode:"B",variant:"original-mock-v1",subject:"theory",request:randomUUID()});
   assert(p.planId,JSON.stringify(p));
-  assert((await api("courses")).ready.some(x=>x.planId===p.planId));
+  const offers=await api("courses");
+  assert(offers.ready.some(x=>x.planId===p.planId));
+  assert.deepEqual(offers.instant.filter(x=>x.B&&x.originalMock===true).map(x=>x.subject),["theory"]);
+  assert(offers.instant.filter(x=>x.subject!=="theory").every(x=>x.B===false&&!x.originalMock));
   const start=await api("start",{planId:p.planId,request:randomUUID()});
   assert(start.id);
   assert(!/"(?:correct|rationales)":/.test(JSON.stringify(start)));

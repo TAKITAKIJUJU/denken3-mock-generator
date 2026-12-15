@@ -14,6 +14,10 @@ test("C30 versioned mode contract keeps archival meanings and leaves old legacy 
     instant:[{subject:"law",C:true,D:false,F:true,bankTopics:["law:法令系"]}]};
   assert.deepEqual(presentModes(input).history.map(x=>x.mode),["legacy-original","legacy-random","A","B","C","D",null]);
   assert.deepEqual(presentModes(input).instant[0],{subject:"law",A:true,B:false,C:true,D:true,bankTopics:["law:法令系"]});
+  const bankOnly=presentModes({instant:[{subject:"law",F:false,bankF:true}]}).instant[0];
+  assert.equal(bankOnly.D,true);
+  assert.equal(bankOnly.bankF,true);
+  assert.equal(Object.hasOwn(bankOnly,"F"),false);
   assert.equal(input.history[0].mode,"A");
 });
 

@@ -137,17 +137,30 @@ function renderStudy(data) {
       const guide = studyPanel("模試の選び方");
       studyNote(guide, formalModes ? "年度別過去問改変模試と完全オリジナル模試のうち、承認済みの教材を選べます。" : guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
         "年度別の改変模試や、公式過去問を組み合わせた模試から選べます。");
-      if (data.authoredSupply && !guest && !data.instant?.some(p=>p.D||p.empirical))
-        studyNote(guide,formalModes?"完全オリジナル模試の教材は準備中です。開始済みの受験は履歴から開けます。":"Dの新方式による教材は準備中です。開始済みの受験は履歴から開けます。");
+      // Formal B is offered only through the owner-only original mock grant.
+      // An older mixed mock or empirical flag cannot announce formal supply.
+      const originalMocks = formalModes && !guest && !data.hold
+        ? (data.instant??[]).filter(p=>p.D&&p.originalMock===true) : [];
+      if (formalModes && !guest && !data.hold) {
+        const statusBySubject = element("ul",undefined,guide);
+        statusBySubject.setAttribute("aria-label","完全オリジナル模試の科目別提供状況");
+        const offered = new Set(originalMocks.map(p=>p.subject));
+        for (const [subject,label] of studySubjects)
+          element("li",label+"："+(offered.has(subject)?"利用可":"教材は準備中"),statusBySubject);
+      } else if (!formalModes && data.authoredSupply && !guest && !data.instant?.some(p=>p.D||p.empirical)) {
+        studyNote(guide,"Dの新方式による教材は準備中です。開始済みの受験は履歴から開けます。");
+      }
+      if (originalMocks.length) studyInstant({...data,instant:originalMocks},"D");
       if (!formalModes && !data.hold && !guest && data.instant?.some(p=>p.empirical)) studyInstant(data,"D",true);
-      if (!data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
+      if (!formalModes && !data.hold && data.instant?.some(p=>p.D)) studyInstant(data,"D");
       if (!data.hold && data.instant?.some(p=>p.C)) studyInstant(data,"C");
-      const available = key => !data.hold && (courseList.some(c => c.mode === key) ||
+      const available = key => formalModes && key==="D" ? originalMocks.length>0 :
+        !data.hold && (courseList.some(c => c.mode === key) ||
         data.variableMocks.some(c => c.mode === key) || data.instant?.some(p=>p[key]||(key==="D"&&p.empirical)));
       const modes = element("ul",undefined,guide);
       for (const [code,label] of studyModes) {
         if (["E","F"].includes(code) || (formalModes&&["A","B"].includes(code))) continue;
-        const status = available(code) ? "利用可" : data.hold ? "承認確認中" : guest && code==="C" ?
+        const status = available(code) ? "利用可" : data.hold ? "承認確認中" : guest && (code==="C"||formalModes&&code==="D") ?
           "キーなしで利用できる教材は未登録" : code==="D" ? "新方式の教材は準備中" : "この入口では提供していません";
         element("li", `${studyModeName(code)}：${status}`, modes);
       }
@@ -156,7 +169,7 @@ function renderStudy(data) {
     if (data.jobs && path === "/mock") studyJobs(true);
     if (path === "/mock") {
       for (const pool of data.variableMocks) studyPool(pool);
-      if (!data.variableMocks.length && !data.hold)
+      if (!formalModes && !data.variableMocks.length && !data.hold)
         element("p", "可変編成できる模試は未登録です。", app);
     }
   }
@@ -179,7 +192,9 @@ function renderStudy(data) {
     }
     if (target) studyPool(target, topic);
     for (const pool of data.topicDrills) if (pool !== target) studyPool(pool);
-    if (!data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
+    // Formal D may be available via the approved bank or a topic pool,
+    // but neither authorizes the retired instant/F generation button.
+    if (!formalModes && !data.hold && data.instant?.some(p=>p.F)) studyInstant(data,"F");
     if (data.completionStudy) {
       // An approved personal bank and the original-source pool are separate.
       // Do not contradict the available bank with an empty legacy panel.
