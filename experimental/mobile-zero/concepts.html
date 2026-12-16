@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>電験三種｜3つの学習体験を比較</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:-apple-system,BlinkMacSystemFont,"Noto Sans JP","Noto Sans CJK JP",sans-serif;color:#242322;background:#efefed;font-synthesis:none;line-height:1.5;font-variant-numeric:tabular-nums}
+body,h1,h2,h3,p,figure{margin:0}
+button{appearance:none;border:0;background:none;font:inherit;color:inherit;cursor:pointer;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active{opacity:.7}
+:focus-visible{outline:3px solid #ac540a;outline-offset:-3px}
+button:disabled{opacity:.4;cursor:auto}
+body{margin:auto;background:white;width:min(100%,520px);height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);padding-top:env(safe-area-inset-top)}
+svg{display:block;max-width:100%;height:auto;flex-shrink:0}
+svg.i{width:22px;height:22px}
+[hidden]{display:none!important}
+b, strong{font-weight:700}
+h1,h2{line-height:1.35;text-wrap:balance}
+h1{font-size:1.65rem;letter-spacing:-.04em}
+h2{font-size:1.15rem}
+.small,small{font-size:.8125rem;color:var(--mute)}
+.serif{font-family:Georgia,"Noto Serif CJK JP","YuMincho",serif;letter-spacing:.02em}
+.num{font-family:"Helvetica Neue",Arial,"Noto Sans CJK JP",sans-serif;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.flex,.row{display:flex;align-items:center;gap:10px}
+.row{justify-content:space-between}
+.flex>*:not(svg,button),.row>*:not(svg,button){min-width:0}
+.start{display:grid;text-align:start;gap:4px}
+.end{text-align:end}
+.grid{display:grid;gap:12px}
+.accent{color:var(--key)}
+.faint{color:var(--mute)}
+.flag-on{color:var(--key);background:var(--tint);border-radius:50%}
+.flag-on svg{fill:currentColor}
+.tight{line-height:1}
+#designs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px 6px;box-shadow:0 1px 0 #e3e3e4;background:#f3f3f4;color:#4b4e58;z-index:1}
+#designs button{font-size:.8rem;line-height:1.35;font-weight:700;padding:2px 0;border-radius:9px;gap:.35em;flex-wrap:wrap}
+#designs button[aria-pressed=true]{background:#262832;color:white}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;color:var(--ink);--pad:clamp(16px,5.4vw,26px)}
+.a{--hair:#e6e3e0;--ink:#242322;--mute:#635f5a;--key:#ae381c;--tint:#fff1e8;--r:8px;--hero:#f9f6f2}
+.b{--ink:#111b3f;--mute:#535f7b;--key:#294bd2;--tint:#eaf0ff;--r:32px;--hero:#eff4ff;--hair:#dce4f6}
+.c{--ink:#281c37;--mute:#6c607a;--key:#713d88;--tint:#f3eafa;--r:13px;--hero:#f9f4fb;--hair:#eae4f0}
+main{overflow:auto;overscroll-behavior-y:contain;min-height:0;padding:0 var(--pad) 20px;scroll-padding-block:5px;overflow-wrap:anywhere;scrollbar-width:thin}
+main:focus{outline:none}
+header{grid-row:1}main{grid-row:2}footer{grid-row:3}
+header:empty,footer:empty{display:none}
+footer{background:white;border-top:1px solid var(--hair);padding:6px var(--pad) max(6px,env(safe-area-inset-bottom))}
+nav span{font-size:.75rem;font-weight:700}
+nav button[aria-current]{color:var(--key)}
+nav button:not([aria-current]){color:var(--mute)}
+.bottom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.bottom button{display:flex;flex-direction:column;gap:1px;min-height:50px;padding:3px}
+.bottom button[aria-current] .i{stroke-width:2.1}
+.primary,.soft{font-weight:700;border-radius:var(--r);min-height:54px;padding:9px 17px}
+.primary{background:var(--key);color:white}
+.soft{background:var(--tint);color:var(--key)}
+.wide{width:100%}
+.a .primary{background:var(--ink)}
+.a .primary .i{color:#ff9974}
+.aHead{display:flex;justify-content:space-between;align-items:center;padding:15px var(--pad) 11px}
+.aHead strong{font-size:1.06rem}
+.aHead .i{width:26px;height:26px;color:var(--key)}
+.inkSmall{font-size:.79rem;font-weight:700;letter-spacing:.09em;color:var(--key)}
+.etch{display:grid;position:relative;isolation:isolate;padding:24px 0 20px;margin:0 auto 4px;border-top:1px solid var(--ink)}
+.etch .coil{position:absolute;right:-5%;width:64%;max-height:96%;height:auto;top:0;z-index:-1}
+.etch h1{font-size:clamp(34px,9.8vw,52px);line-height:1.27;letter-spacing:.04em;max-width:48%;margin:8px 0}
+.etch .small{font-size:.81rem;letter-spacing:.11em}
+.picks{margin-top:14px}
+.pick{display:flex;width:100%;padding:16px 0;min-height:68px;text-align:left;border-bottom:1px solid var(--hair);gap:13px}
+.pick .start{flex:1}
+.pick>.i:last-child{color:var(--mute);width:18px}
+.pick .small{font-size:.78rem}
+.pick>span:not(.start){color:var(--key)}
+.book{font:italic 1.04rem Georgia,serif;color:var(--key)}
+.disclaimer{font-size:.74rem;color:var(--mute);margin:20px 0 8px;text-align:center;line-height:1.7}
+.topTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:9px var(--pad) 10px;background:#f2f4fa;border-radius:28px;padding:3px}
+.topTabs button{font-weight:700;min-height:44px;font-size:.875rem;border-radius:25px;gap:4px}
+.topTabs button[aria-current]{background:white;box-shadow:0 1px 4px #20285922}
+.topTabs svg.i{width:17px;height:17px}
+.paceTop{margin:12px 0 15px}
+.paceTop h1{margin-top:3px;letter-spacing:-.04em;font-size:1.8rem}
+.paceArt{background:var(--hero);border-radius:25px;padding:16px;position:relative;overflow:hidden}
+.paceArt h2{font-size:1rem;color:var(--key)}
+.paceArt strong.num{font-size:2.55rem;display:inline-block;line-height:1.13;margin:10px 7px 0 0}
+.paceArt>.row{position:relative;z-index:1}
+.paceArt .grid{gap:0}
+.paceArt .i{width:18px}
+.paceArt .chart{display:block;width:100%;margin:6px auto -3px}
+.b .pick{gap:12px;padding:13px 0;border-bottom:0}
+.b .pick>span:first-child{background:var(--tint);padding:12px;border-radius:50%}
+.b .pick .i{width:20px;height:20px}
+.marg{margin:21px 0 8px}
+.paceCtl{position:relative;display:flex;align-items:center;gap:10px}
+.paceCtl button{flex:1}
+.paceCtl .icon{flex:0 0 50px}
+.plum{border-radius:100px;background:var(--tint);color:var(--key)}
+.ribbon{color:var(--key);display:flex;gap:6px;align-items:center;font-size:.86rem;letter-spacing:.05em;font-weight:700}
+.ribbon>svg{height:24px}
+.markTop{margin:16px 0 14px}
+.c .bottom{grid-template-columns:1fr 1fr 1fr 1fr}
+.c .bottom button[aria-current]{position:relative}
+.c .bottom button[aria-current]::before{content:'';display:block;height:3px;position:absolute;width:27px;background:var(--key);border-radius:10px;top:-7px}
+.noteHero{padding:15px 0 21px;position:relative;isolation:isolate}
+.noteHero svg.art{width:41%;position:absolute;right:0;top:9px;z-index:-1}
+.noteHero h1{max-width:58%;font-size:min(8vw,2.15rem);letter-spacing:-.04em}
+.noteHero p{max-width:54%;line-height:1.7;margin-top:6px}
+.noteHero .soft{margin-top:13px;min-height:45px;font-size:.875rem;border-radius:99px}
+.subjects{display:flex;gap:8px}
+.subjects button{flex:1;font-weight:700}
+.c .subjects button{display:grid;text-align:left;justify-items:start;justify-content:start;padding:12px;background:var(--hero);gap:10px;position:relative;border-radius:13px}
+.c .subjects .i{color:var(--key)}
+.c .subjects button::after{content:'';height:6px;width:22px;position:absolute;top:0;left:13px;background:var(--key);border-radius:0 0 4px 4px}
+.pageTop{min-height:58px;display:flex;align-items:center;gap:8px;padding:0 0 0 max(0px,calc(var(--pad) - 11px));padding-right:var(--pad)}
+.pageTop div{flex:1}
+.tabs{display:flex;gap:5px;margin:5px 0 18px}
+.tabs button{min-height:46px;flex:1;font-size:.96rem;font-weight:700;color:var(--mute)}
+.tabs button[aria-pressed=true]{background:var(--key);color:white}
+.a .tabs{gap:0;border-bottom:1px solid var(--hair)}
+.a .tabs button[aria-pressed=true]{color:var(--key);background:white;box-shadow:inset 0 -3px}
+.b .tabs button{border-radius:32px}
+.c .tabs button{border-radius:12px 12px 0 0;background:var(--hero)}
+.c .tabs button[aria-pressed=true]{background:var(--key)}
+.shelf{margin-top:22px}
+.shelf .edition{display:flex;gap:15px;width:100%;border-top:1px solid var(--hair);padding:14px 0;text-align:left}
+.shelf .edition b{flex:1}
+.shelf .edition>.num{font-size:1.12rem;color:var(--key)}
+.volume{border-radius:25px;background:var(--hero);padding:24px;display:grid;gap:16px}
+.volume h2{font-size:1.45rem}
+.volume b{font-size:2.8rem;line-height:1.1}
+.pip{display:flex;justify-content:center;gap:8px}
+.pip i{width:7px;height:7px;border-radius:50%;background:#c0c8df}
+.pip i.on{width:23px;border-radius:8px;background:var(--key)}
+.focusRow{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.focusRow button{border-radius:50%;background:white}
+.vols{display:grid;gap:10px}
+.vols>button{display:grid;grid-template-columns:40px minmax(0,1fr) 22px;width:100%;text-align:left;gap:11px;align-items:center;padding:14px 15px;background:var(--hero);border-radius:15px}
+.vols .num{font-size:1.65rem;color:var(--key)}
+.current{display:flex;align-items:center;gap:12px;justify-content:space-between;background:var(--tint);color:var(--key);padding:12px 14px;margin:4px 0 18px;border-radius:var(--r);text-align:left}
+.current span{font-size:.85rem}
+.current .i{width:19px}
+.examHead{padding:5px max(4px,calc(var(--pad) - 10px));display:flex;align-items:center;gap:3px}
+.examHead .brand{font-size:.875rem;font-weight:700}
+.examHead .clock{font-size:1.08rem;display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-weight:700}
+.examHead small{font-size:.8rem}
+.examHead .clock .i{width:16px}
+.inset{margin-inline:var(--pad)}
+.meter{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.meter i{background:var(--hair);height:3px}
+.meter i.done{background:var(--key)}
+.meter i.at{outline:1px solid var(--key)}
+.bSteps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bSteps button{min-height:44px;color:var(--mute);background:var(--tint);border-radius:50%}
+.bSteps button[aria-current]{background:var(--key);color:white}
+.bSteps .i{width:16px}
+.b .examHead{border:0}
+.c .examHead{border-bottom:1px solid var(--hair)}
+.headline{margin:12px 0 8px}
+.headline h1{font-size:1.53rem}
+.headline .num{font-size:1.22em;letter-spacing:0}
+.sub{font-size:.78rem;color:var(--mute);font-weight:400;letter-spacing:0;margin-left:8px}
+.q{font-size:1.075rem;line-height:1.86;letter-spacing:.012em}
+.mathWrap{overflow:auto;max-width:100%;padding:5px;line-height:normal;display:inline-block;vertical-align:middle}
+math{font-size:1.1em}
+.chart{width:100%;color:var(--ink);overflow:visible}
+.plot{margin:4px 0 14px}
+.plot figcaption button{font-size:.84rem;min-height:44px;color:var(--key);font-weight:700}
+.plot figcaption button .i{width:17px;height:17px}
+.plot .diagram{padding:5px;background:var(--hero);border-radius:var(--r);width:100%;min-height:110px}
+.a .plot .diagram{background:white;padding:0}
+.a .plot{border-bottom:1px solid var(--hair);padding-bottom:12px}
+.sheet{display:grid;gap:6px}
+.sheet button{justify-content:flex-start;text-align:left;gap:13px;font-size:1rem;padding:10px 12px;min-height:54px;border-bottom:1px solid var(--hair)}
+.circle{display:inline-grid;align-items:center;justify-content:center;border-radius:50%;width:28px;height:28px;border:1px solid #86837e;color:var(--mute);font-size:.95rem;font-weight:700;flex:none}
+.sheet button[aria-pressed=true],.marks button[aria-pressed=true]{background:var(--tint);color:var(--key);font-weight:700}
+.sheet button[aria-pressed=true] .circle,.marks button[aria-pressed=true] .circle{color:white;background:var(--key);border-color:transparent}
+.b .sheet{margin-top:15px;gap:8px}
+.b .sheet button{background:var(--hero);border-radius:30px;border:0}
+.b .sheet button[aria-pressed=true]{background:var(--tint);color:var(--key);box-shadow:inset 0 0 0 2px}
+.check{margin-left:auto}
+.marks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.marks button{min-height:58px;flex-direction:column;font-size:.8rem;gap:4px;padding:4px 0;border-radius:11px;background:var(--hero)}
+.marks .circle{width:24px;height:24px;font-size:.84rem}
+.examDock{display:flex;align-items:center;gap:7px}
+.examDock button{flex:1;min-height:50px;font-weight:700;font-size:.93rem}
+.examDock button.primary{flex:1.4}
+.examDock .i{width:18px}
+.c .examDock{margin-top:7px}
+.c .examDock button{min-height:44px}
+.b .ledger{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.b .ledger .line{background:var(--hero);border:0;flex-direction:column;justify-content:flex-start;text-align:center;border-radius:20px;padding:15px 4px}
+.b .ledger .line .num{text-align:center}
+.b .ledger .line .start{font-size:.84rem;text-align:center}
+.b .ledger .line .start small{font-size:.76rem}
+.b .ledger .line svg:last-child{display:none}
+.b .ledger .line .accent svg:last-child{display:block}
+.b .q{font-weight:700;font-size:1.05rem;line-height:1.75}
+.c .q{font-size:1.03rem;line-height:1.73}
+.b .headline{margin-top:7px}
+.ledger{display:grid;gap:2px;margin-block:15px}
+.ledger .line{display:flex;gap:10px;padding:13px 0;align-items:center;border-bottom:1px solid var(--hair);width:100%;text-align:left}
+.line .num{min-width:32px;font-size:1.5rem;color:var(--key)}
+.line .start{flex:1}
+.line>span:not(.num){font-size:.9rem}
+.line .i{width:18px}
+.padY{margin:18px 0}
+.large{font-size:2.3rem;line-height:1.15}
+.stat{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
+.lineStat{display:grid;grid-template-columns:3fr 7fr auto;gap:12px;align-items:center;margin:21px 0}
+.lineStat span{font-size:.88rem}
+progress{height:8px;width:100%;border:0;background:var(--hair);accent-color:var(--key);border-radius:8px}
+progress::-webkit-progress-bar{background:var(--hair);border-radius:8px}
+progress::-webkit-progress-value{background:var(--key);border-radius:8px}
+.b .lineStat{grid-template-columns:1fr auto;gap:8px}
+.b progress{grid-row:2;grid-column:1/3;height:12px}
+.notes{display:grid;gap:9px}
+.note{display:flex;text-align:left;gap:10px;border-radius:14px;padding:17px 14px;background:var(--hero);align-items:center;justify-content:space-between}
+.note .start{flex:1}
+.note .i{color:var(--key)}
+.c .ledger .line{background:var(--hero);border-radius:12px;border:0;padding:15px 10px}
+.c .ledger{gap:9px}
+.pickRing{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pickRing button{padding:12px 2px;display:grid;font-size:.8rem;border-radius:15px;background:var(--hero)}
+.pickRing .num{font-size:1.45rem}
+.pickRing [aria-pressed=true]{background:var(--key);color:white}
+dialog{border:0;background:white;max-width:min(520px,100vw);width:100%;margin:auto auto 0;border-radius:24px 24px 0 0;padding:12px 18px max(25px,env(safe-area-inset-bottom));color:var(--ink);max-height:90vh;max-height:90dvh}
+dialog::backdrop{background:#17142569}
+dialog .pan{overflow:auto;margin:12px auto 16px}
+.pan button{width:100%;display:block}
+.pan button[aria-pressed=true]{width:205%}
+dialog h2{font-size:1.2rem}
+dialog footer{padding-inline:0}
+dialog .primary{margin-top:9px}
+@media(max-width:350px){
+.topTabs svg.i,.examDock button:not(.primary) .i,.examHead .clock .i{display:none}
+#designs button{font-size:.75rem}
+.examDock{gap:3px}
+.examDock button,.examDock .primary{padding-inline:4px;font-size:.875rem}
+.etch .coil{top:9px}
+.paceArt{padding:14px}
+}
+@media(max-height:480px){
+#designs{padding-block:1px}
+header:not(:empty){max-height:27dvh;overflow:auto}
+footer:not(:empty){max-height:32dvh;overflow:auto}
+}
+@media(prefers-reduced-motion:no-preference){.reveal{animation:rise .18s ease-out}@keyframes rise{from{opacity:.6;transform:translateY(4px)}}}
+</style>
+<div id="designs" role="group" aria-label="同じ場面でデザインを切り替え">
+<button data-d="a" aria-pressed="true">A　回路帖</button><button data-d="b" aria-pressed="false">B　ペース</button><button data-d="c" aria-pressed="false">C　しるし</button>
+</div>
+<div id="app" class="a">
+<header></header>
+<main tabindex="-1"></main>
+<footer></footer>
+<dialog aria-labelledby="modalTitle"></dialog>
+</div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), app=$('#app'), region=$('main'), modal=$('dialog');
+const icons={
+logo:'M2 16h6l3-11 3 15 3-11 2 7h3 M4 6h3',
+home:'M3 10 12 3l9 7v10H14v-6h-4v6H3Z',
+bookmark:'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z',
+chart:'M4 20V11 M12 20V4 M20 20V8',
+book:'M12 6Q6 3 2 5v14q6-2 10 1 4-3 10-1V5q-4-2-10 1Zm0 0v14',
+clock:'M12 6v6l4 2 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+arrow:'M3 12h17m-7-7 7 7-7 7',
+next:'M9 5l7 7-7 7',back:'M15 5l-7 7 7 7',
+close:'M5 5l14 14M19 5 5 19',list:'M9 5h12M9 12h12M9 19h12M3 5h.8M3 12h.8M3 19h.8',
+go:'M5 5v14l14-7Z',check:'m4 13 5 5L20 6',
+zoom:'M16 16l6 6M10 6v8m-4-4h8M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+down:'M12 3v17m-7-7 7 7 7-7',sheet:'M5 4h14v16H5ZM8 9h8M8 13h8M8 17h4',
+bolt:'M13 2 4 14h7l-1 8 10-13h-8Z',law:'M12 3v17M6 21h12M4 6h16M6 6l-4 8q4 4 8 0ZM18 6l-4 8q4 4 8 0Z',
+aim:'M10 3a9 9 0 1 0 11 11M10 8a4 4 0 1 0 6 6M12 12 21 3m-5 5V4l4-2v3l3 1-4 3Z',
+layers:'M3 8l9-5 9 5-9 5ZM3 12l9 5 9-5M3 16l9 5 9-5',
+spark:'M12 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9'
+};
+const I=k=>'<svg class="i" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
+function btn(key,content,css='',label='',other=''){
+  return '<button data-k="'+key+'" class="'+css+'" '+(label?'aria-label="'+label+'" ':'')+other+'>'+content+'</button>';
+}
+function icon(key,glyph,label,css=''){return btn(key,I(glyph),css,label)}
+function action(k,t,css='primary wide'){return btn(k,t+I('arrow'),css)}
+const svg=(box,content,css='chart',alt='')=>'<svg '+(alt?'role="img" aria-label="'+alt+'"':'aria-hidden="true"')+' class="'+css+'" viewBox="'+box+'">'+content+'</svg>';
+const line=(d,c='currentColor',width=1.5)=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+width+'" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+function coil(){
+  let p='';
+  for(let i=0;i<52;i++){
+    let ang=i*Math.PI/26,rx=Math.cos(ang)*48,ry=Math.sin(ang)*48;
+    p+='<ellipse transform="translate('+(107+rx)+' '+(94+ry*.78)+') rotate('+(ang*180/Math.PI)+')" rx="30" ry="15" stroke="'+(i>=31&&i<39?'var(--key)':'currentColor')+'" fill="none" stroke-width="1.05"/>';
+  }
+  return svg('0 0 210 185','<g transform="rotate(-35 107 94)"><ellipse cx="107" cy="94" rx="94" ry="75" fill="#faf7f2"/>'+p+'</g>'+line('M35 129H11V74H25','var(--key)',1)+'<circle cx="11" cy="129" r="3.6" fill="var(--key)"/><circle cx="25" cy="74" r="3.6" stroke="var(--key)" fill="white"/>','coil');
+}
+function trail(){
+ return svg('0 0 310 105','<path d="M5 84H305M5 49H305M5 14H305" stroke="#d4def9" stroke-dasharray="3 4" fill="none"/><path d="M8 73C37 70 35 33 57 34S84 60 106 56S133 16 155 16S177 41 204 39S234 9 253 9" stroke="#294bd2" stroke-width="3.4" fill="none"/><path d="M253 9C286 10 282 33 302 34" stroke="#829ade" stroke-dasharray="5" stroke-width="2" fill="none"/>'+[73,34,56,16,39,9,34].map((v,i)=>'<circle cx="'+(8+i*49)+'" cy="'+v+'" r="'+(i===5?6:3.8)+'" fill="'+(i===5?'#294bd2':'white')+'" stroke="#294bd2" stroke-width="2"/><text x="'+(8+i*49)+'" y="101" text-anchor="middle" fill="#425276" font-size="12">'+'月火水木金土日'[i]+'</text>').join(''),'chart','月曜から土曜の演習の例。日曜は予定');
+}
+function slips(){
+ return svg('0 0 160 182','<g transform="rotate(15 80 85)"><rect x="51" y="18" width="96" height="130" rx="8" fill="#ebd7fa" stroke="#713d88" stroke-width="1.5"/></g><g transform="rotate(-9 73 90)"><rect x="18" y="24" width="104" height="136" rx="9" fill="#f8f5fb" stroke="#37204a" stroke-width="2"/><path d="M87 24h21v44l-10.5-9-10.5 9Z" fill="#74388c"/>'+line('M34 47h25M34 126h53M34 138h66','#74388c',2)+line('M33 94h12l6-14 8 28 8-24 7 10h28','#37204a',2)+'</g><circle cx="127" cy="139" r="20" fill="#ffc46c"/>'+line('M118 139h18M127 130v18','#36204a',2),'art');
+}
+const subjects=['理論','電力','法規'], glyphs=['logo','bolt','law'], titles=['ホーム','模試','復習','分析'], pages=['home','mocks','review','analysis'];
+const years=['令和6年度 上期','令和5年度 下期','令和5年度 上期'], groups=['基礎演習','応用演習','総合演習'];
+const samples=['ア','イ','ウ','エ','オ'];
+let data={d:'a',page:'home',subject:0,type:0,edition:0,q:0,ans:[0,0,0],flags:[false,false,false],attempt:null,submitted:false,review:0,filter:0,analysis:0,t:0};
+const current=()=>subjects[data.subject];
+const pick=(k,i,label,sub,no='')=>btn(k,'<span>'+(no?'<span class="book">'+no+'</span>':I(i))+'</span><span class="start"><b>'+label+'</b><small>'+sub+'</small></span>'+I('next'),'pick');
+const num=n=>String(n).padStart(2,'0');
+const count=()=>data.ans.filter(Boolean).length;
+const note='<p class="disclaimer">操作比較用の合成データです。<br>上のタブで同じ場面を切り替えられます。</p>';
+const h1=(t,c='')=>'<h1 class="'+c+'">'+t+'</h1>';
+const tabs=(names,k,active)=>'<div class="tabs">'+names.map((x,i)=>btn(k+i,x,'','','aria-pressed="'+(i===active)+'"')).join('')+'</div>';
+function nav(){
+ const {d,page}=data;
+ const labels=d==='c'?[0,1,2,3]:[0,2,3];
+ return '<nav class="'+(d==='b'?'topTabs':'bottom')+'" aria-label="学習メニュー">'+labels.map(i=>btn(pages[i],I(['home','book','bookmark','chart'][i])+'<span>'+titles[i]+'</span>','','',pages[i]===page?'aria-current="page"':'')).join('')+'</nav>';
+}
+function heading(t,back='home',extra=''){
+ return '<div class="pageTop">'+icon(back,'back','戻る')+'<div><strong>'+t+'</strong></div>'+extra+'</div>';
+}
+function home(){
+ const collection=pick('starttype1','layers','オリジナル模試','初めての出題に挑む',data.d==='a'?'02':'')+pick('starttype2','book','分野別演習','テーマを絞って解く',data.d==='a'?'03':'')+pick('starttype3','aim','弱点補強','苦手にしぼった短い演習',data.d==='a'?'04':'');
+ if(data.d==='a')return ['<div class="aHead"><strong class="flex serif"><span class="accent">'+I('logo')+'</span>電験三種</strong><span class="small">演習ノート</span></div>',
+ '<div class="etch">'+coil()+'<div class="inkSmall">01　実戦演習</div>'+h1('年度別<br>模試','serif')+'<p class="small">理論・電力・法規</p></div>'+action('mocks','年度と科目を選ぶ','primary wide row')+'<div class="picks">'+collection+'</div>'+note,nav()];
+ if(data.d==='b')return [nav(),'<div class="paceTop"><p class="small">電験三種　/　学習ペース</p>'+h1('今日の演習')+'</div><div class="paceArt"><div class="row"><h2>今週の演習時間</h2>'+icon('analysis','arrow','分析を見る')+'</div><div><strong class="num">128</strong>分 <span class="small">／ 目標 150分</span></div>'+trail()+'</div><h2 class="marg">その他の演習</h2>'+collection+note,action('mocks','年度別模試を選ぶ')];
+ return ['','<div class="row markTop"><strong class="ribbon">'+I('bookmark')+'電験三種</strong><span class="small">マイノート</span></div><section class="noteHero">'+slips()+h1('しるしを<br>たどる')+'<p class="small">気になる問題を<br>まとめて確認</p>'+action('review','復習する','soft')+'</section><div class="row"><h2>模試を選ぶ</h2>'+btn('mocks','年度別'+I('next'),'small accent')+'</div><div class="subjects">'+subjects.map((s,i)=>btn('subject'+i,I(glyphs[i])+'<b>'+s+'</b>')).join('')+'</div>'+collection+note,nav()];
+}
+function mocks(){
+ const {d,type,subject,edition,attempt,submitted}=data;
+ const ttl=['年度別模試','オリジナル模試','分野別演習','弱点補強'][type], list=type?groups:years;
+ const bar=heading(ttl), prologue=attempt&&!submitted?btn('resume','<span class="start"><b>中断した演習</b>'+subjects[attempt.subject]+'・'+num(count())+' / 03</span>再開'+I('go'),'current wide'):'';
+ let body=prologue+tabs(subjects,'sel',subject);
+ if(d==='a')body+='<section class="shelf"><p class="inkSmall">'+current()+'　/　'+(type?'テーマ':'試験回')+'</p><h1 class="serif marg">'+(type?'演習を選ぶ':'試験回を選ぶ')+'</h1>'+list.map((y,i)=>btn('begin'+i,'<span class="num">'+num(i+1)+'</span><b>'+y+'</b>'+I('arrow'),'edition')).join('')+'</section>';
+ if(d==='b')body+='<div class="volume"><div class="row"><strong class="accent">'+current()+'</strong><small>合成版・3問</small></div><div class="focusRow">'+icon('volprev','back','前の回')+'<b class="num">'+(type?'0'+(edition+1):[2024,2023,2023][edition])+'</b>'+icon('volnext','next','次の回')+'</div><h2>'+list[edition]+'</h2><div class="pip" aria-hidden="true">'+list.map((_,i)=>'<i class="'+(edition===i?'on':'')+'"></i>').join('')+'</div>'+action('begin'+edition,'この回を解く')+'</div>';
+ if(d==='c')body+='<div class="vols">'+list.map((y,i)=>btn('begin'+i,'<b class="num">'+num(i+1)+'</b><span class="start"><b>'+y+'</b><small>'+current()+' ・ 3問</small></span>'+I('go'))).join('')+'</div>';
+ return [bar,body+'<p class="disclaimer">試験回は選択例です。どの回も操作用の合成3問です。</p>',d==='b'?'':nav()];
+}
+function plot(q){
+ const points=[1,3,2], xs=[60,111,162,213,264], x=xs[points[q]];
+ let grid=xs.map((n,i)=>line('M'+n+' 18v101','#d9d8dd',1)+'<text x="'+n+'" y="141" font-size="15" text-anchor="middle" fill="currentColor">'+samples[i]+'</text>').join('');
+ const xy=[0,1,2,3,4].map(i=>[xs[i],i===points[q]?32:74+Math.sin((i+1)*(q+1))*24]);
+ const bars=q===2?xy.map(([a,b])=>'<rect x="'+(a-13)+'" y="'+b+'" width="26" height="'+(118-b)+'" fill="var(--ink)"/>').join(''):'';
+ return svg('0 0 314 152',grid+line('M21 15v103H304M17 20l4-5 4 5M298 114l6 4-6 4')+(bars||line('M21 89L'+xy.map(v=>v.join(' ')).join('L')+'L293 73','currentColor',2.2))+'<circle cx="'+x+'" cy="32" r="8" stroke="var(--key)" stroke-width="2" fill="white"/><circle cx="'+x+'" cy="32" r="3" fill="var(--key)"/>','chart','目盛アからオを含む図。丸印は左端から'+(points[q]+1)+'番目の点です。');
+}
+function diagram(q,skip=true){
+ return '<figure class="plot"><figcaption class="row">'+(skip?btn('jump','回答欄へ'+I('down')):'<small>表示見本</small>')+btn('zoom',I('zoom')+'図を拡大')+'</figcaption>'+btn('zoom',plot(q),'diagram','図を拡大')+'</figure>';
+}
+function formula(){return '<span class="mathWrap"><math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mfrac><mi>x</mi><mn>2</mn></mfrac><mo>+</mo><mi>y</mi></mrow></math></span>'}
+const choiceText=i=>'目盛 '+samples[i];
+function choices(mark=false){
+ const q=data.q;
+ return '<div class="'+(mark?'marks':'sheet')+'" role="group" aria-label="回答を選ぶ">'+samples.map((s,i)=>btn('select'+i,'<span class="circle">'+(i+1)+'</span>'+(mark?s:choiceText(i))+(data.ans[q]===i+1&&!mark?'<span class="check">'+I('check')+'</span>':''),'','選択肢'+(i+1)+'　'+choiceText(i),'aria-pressed="'+(data.ans[q]===i+1)+'"')).join('')+'</div>';
+}
+function clock(){return num(Math.floor(data.t/60)%60)+':'+num(data.t%60)}
+function exam(){
+ const {q,d,ans,flags,attempt}=data;
+ const leave=icon('leave','close','演習を中断して模試選択へ');
+ const time='<span class="clock num">'+I('clock')+'<span id="timer">'+clock()+'</span></span>';
+ const flag=btn('flag',I('bookmark'),flags[q]?'flag-on':'',flags[q]?'見直しを解除':'見直しに追加','aria-pressed="'+flags[q]+'"');
+ const type=subjects[attempt.subject]+'　合成版';
+ const prev=btn('prev',I('back')+'前へ','','',q===0?'disabled':'');
+ const next=btn(q===2?'list':'next',q===2?'回答確認':'次へ'+I('next'),'primary');
+ const menu=btn('list',I('list')+'一覧');
+ const dock='<div class="examDock">'+prev+menu+next+'</div>';
+ const index='<strong class="brand">'+type+'</strong>', badge='<div class="headline row"><h1 class="serif">問 <span class="num">'+(q+1)+'</span><span class="sub">/ 3</span></h1>'+flag+'</div>';
+ const text='<p class="q">図の丸印の真下にある目盛を、次の五つから一つ選んでください。</p>';
+ const math=q===1?'<div class="small">数式の見本　'+formula()+'</div>':'';
+ const header='<div class="examHead">'+leave+index+time+'</div>';
+ if(d==='a')return [header+'<div class="meter inset">'+ans.map((v,i)=>'<i class="'+(i===q?'at ':'')+(v?'done':'')+'"></i>').join('')+'</div>',badge+text+math+diagram(q)+choices(),dock];
+ if(d==='b')return ['<div class="examHead">'+leave+'<div class="bSteps">'+ans.map((v,i)=>btn('q'+i,v&&q!==i?I('check'):i+1,'','問'+(i+1)+(v?' 回答済み':''),i===q?'aria-current="step"':'')).join('')+'</div>'+time+'</div>',
+ '<div class="row headline">'+index+flag+'</div>'+diagram(q,false)+text+math+'<div class="marg">'+btn('jump',(ans[q]?'回答：'+choiceText(ans[q]-1)+'　変更する':'回答を選ぶ')+I('next'),'soft wide')+'</div>',dock];
+ return ['<div class="examHead">'+leave+'<b class="brand">問 '+(q+1)+' / 3</b>'+time+flag+'</div>','<div class="marg small">'+type+'　・　回答 '+count()+' / 3</div>'+text+math+diagram(q),choices(true)+dock];
+}
+function ledger(canEdit){
+ const rows=data.ans.map((v,i)=>btn((canEdit?'q':'openreview')+i,'<span class="num">'+num(i+1)+'</span><span class="start"><b>'+(v?'回答　'+choiceText(v-1):'未回答')+'</b></span>'+(data.flags[i]?'<span class="accent">'+I('bookmark')+'</span>':'')+I('next'),'line','問'+(i+1)+(v?' 回答済み':' 未回答')+(data.flags[i]?' 見直しあり':''))).join('');
+ return '<div class="ledger">'+rows+'</div>';
+}
+function listing(){
+ return [heading('問題一覧','exam'),'<div class="padY">'+h1('回答の確認')+'</div><div class="small">回答済み '+count()+' / 3　・　見直し '+data.flags.filter(Boolean).length+'</div>'+ledger(true)+'<div class="disclaimer">操作用のため採点や正式な記録は行いません。</div>',action('finish','演習を終える')];
+}
+function result(){
+ if(data.d==='b')return [heading('演習記録'),'<h1 class="marg">演習を完了しました</h1><div class="paceArt"><h2>回答した問題</h2><strong class="num">'+count()+'</strong> / 3 <small>　経過 '+clock()+'</small><div class="marg"><progress max="3" value="'+count()+'" aria-label="回答済みの問題"></progress></div></div>'+ledger(false)+note,action('review','復習へ')];
+ if(data.d==='c')return [heading('演習記録'),'<h1 class="marg">見直しノート</h1><div class="row"><b class="ribbon">'+I('bookmark')+'しるし '+data.flags.filter(Boolean).length+' 件</b><small>回答 '+count()+' / 3 問</small></div>'+ledger(false)+note,action('review','記録を見直す')];
+ return [heading('演習記録'),'<p class="small padY">合成版 ・ '+subjects[data.attempt.subject]+'</p>'+h1('おつかれさまでした')+'<div class="stat padY"><strong class="large num">'+count()+'</strong><span> / 3 問に回答</span></div>'+ledger(false)+note,action('review','復習へ')];
+}
+function review(){
+ const {d,filter,submitted}=data;
+ const multiple=filter===0?[0,1,2]:data.flags.map((v,i)=>v?i:-1).filter(i=>i>=0);
+ const shelf=multiple.map(i=>btn('openreview'+i,'<span class="num">'+num(i+1)+'</span><span class="start"><b>'+['図の読み取り','数式の表示','グラフの比較'][i]+'</b><small>'+(submitted?(data.ans[i]?'回答あり':'未回答'):'復習用サンプル')+'</small></span>'+(data.flags[i]?'<span class="accent">'+I('bookmark')+'</span>':'')+I('next'),'line')).join('');
+ let body='';
+ if(d==='a')body='<p class="inkSmall">演習ノート</p>'+h1('復習','serif marg')+tabs(['すべて','見直し'],'filter',filter)+'<div class="ledger">'+(shelf||'<p>見直しを付けた問題はありません。</p>')+'</div>';
+ if(d==='b')body=h1('復習セッション','marg')+'<div class="paceArt"><h2>1 問ずつ見直す</h2><p class="padY">図と記号の読み取り</p>'+action('openreview0','復習を始める')+'</div><div class="ledger">'+shelf+'</div>';
+ if(d==='c')body='<h1 class="marg">見直しノート</h1>'+tabs(['すべて','しるし'],'filter',filter)+'<div class="notes">'+(multiple.map(i=>btn('openreview'+i,I(data.flags[i]?'bookmark':'sheet')+'<span class="start"><b>'+['図の読み取り','数式の表示','グラフの比較'][i]+'</b><small>問 '+(i+1)+'　'+(submitted?'今回の演習':'表示サンプル')+'</small></span>'+I('next'),'note')).join('')||'<p>しるしを付けた問題はありません。</p>')+'</div>';
+ return [d==='b'?nav():heading('復習'),body+note,d==='b'?'':nav()];
+}
+function detail(){
+ const {review:r,ans,submitted}=data;
+ return [heading('復習　'+(r+1)+' / 3','review'),'<div class="marg">'+h1(['図の読み取り','数式の表示','グラフの比較'][r])+'</div>'+diagram(r,false)+(r===1?formula():'')+'<div class="grid"><b>'+(submitted?(ans[r]?'自分の回答　'+choiceText(ans[r]-1):'未回答'):'見本の回答　'+choiceText([0,3,2][r]))+'</b><p class="small">合成図形の表示見本です。内容や解法ではなく、読みやすさをご確認ください。</p></div>',action(r===2?'review':'openreview'+(r+1),r===2?'一覧へ':'次の見直し')];
+}
+function analysis(){
+ const {d,analysis:a}=data;
+ const values=a?[47,34,26]:[56,42,30];
+ const intro='<div class="padY">'+h1('学習分析',d==='a'?'serif':'')+'</div>';
+ const bars=subjects.map((s,i)=>'<div class="lineStat"><b>'+s+'</b><progress max="60" value="'+values[i]+'" aria-label="'+s+'の時間"></progress><span>'+values[i]+' 分</span></div>').join('');
+ const metric='<div class="stat"><strong class="large num">'+values.reduce((x,y)=>x+y)+'</strong>分 <small>　演習時間</small></div>';
+ let body='';
+ if(d==='a')body= intro+tabs(['今週','先週'],'period',a)+metric+'<div class="shelf">'+bars+'</div>';
+ if(d==='b')body= intro+'<div class="paceArt"><p class="small">今週のペース</p><div class="padY">'+metric+'</div>'+trail()+'</div>'+bars;
+ if(d==='c')body= intro+'<p class="small padY">科目ごとの演習時間</p><div class="pickRing">'+subjects.map((s,i)=>btn('stat'+i,'<span class="num">'+values[i]+'</span>'+s+' ・ 分','','','aria-pressed="'+(i===data.subject)+'"')).join('')+'</div><h2 class="marg">'+current()+'の記録</h2><div class="notes">'+btn('review',I('bookmark')+'<span class="start"><b>見直しノート</b><small>記録した箇所を確認</small></span>'+I('next'),'note')+'</div>';
+ return [d==='b'?nav():heading('分析'),body+'<div class="padY">'+action('mocks','模試を選ぶ','soft wide')+'</div>'+note,d==='b'?'':nav()];
+}
+function redraw(useFocus=true){
+ app.className=data.d;
+ for(const b of document.querySelectorAll('[data-d]'))b.setAttribute('aria-pressed',b.dataset.d===data.d);
+ const [head,body,foot]=({home,mocks,exam,list:listing,review,analysis,result,detail})[data.page]();
+ $('header').innerHTML=head;
+ region.innerHTML='<div class="reveal">'+body+'</div>';
+ $('footer').innerHTML=foot;
+ region.scrollTop=0;
+ if(useFocus)region.focus({preventScroll:true});
+}
+function openDialog(t,body){
+ modal.innerHTML='<div class="row"><h2 id="modalTitle">'+t+'</h2>'+icon('dismiss','close','閉じる')+'</div>'+body;
+ modal.showModal();
+}
+function openZoom(){
+ const n=data.page==='detail'?data.review:data.q;
+ openDialog('図の拡大','<div class="pan">'+btn('scale',plot(n),'','図の拡大を切り替える','aria-pressed="true"')+'</div><p class="small">左右に動かして確認できます。</p>'+btn('scale','全体を表示','soft wide padY'));
+}
+function jump(){
+ if(data.d==='b'){openDialog('回答を選ぶ',choices()+btn('dismiss','問題へ戻る','primary wide'));return}
+ const el=$(data.d==='a'?'.sheet':'.marks');
+ el.scrollIntoView({block:'nearest'});
+ (el.querySelector('[aria-pressed=true]')||el.querySelector('button')).focus({preventScroll:true});
+}
+function onButton(b){
+ if(b.dataset.d){
+    data.d=b.dataset.d;
+    if(data.d==='b')data.analysis=0;
+    redraw(false);return
+ }
+ const k=b.dataset.k;
+ if(!k)return;
+ const index=Number(k.slice(-1));
+ if(k==='dismiss'){modal.close();return}
+ if(k==='scale'){
+    const z=modal.querySelector('.pan button');
+    const on=z.getAttribute('aria-pressed')==='true';
+    z.setAttribute('aria-pressed',!on);
+    modal.querySelector('button.soft').textContent=on?'拡大する':'全体を表示';return
+ }
+ if(k==='zoom'){openZoom();return}
+ if(k==='jump'){jump();return}
+ if(k==='flag'){
+  data.flags[data.q]=!data.flags[data.q];
+  b.classList.toggle('flag-on',data.flags[data.q]);b.setAttribute('aria-pressed',data.flags[data.q]);
+  b.setAttribute('aria-label',data.flags[data.q]?'見直しを解除':'見直しに追加');return
+ }
+ if(k.startsWith('select')){
+    const offset=region.scrollTop;
+    data.ans[data.q]=index+1;
+    if(modal.open)modal.close();
+    redraw(false);region.scrollTop=offset;
+    (data.d==='b'?$('[data-k=jump]'):$('[data-k='+k+']')).focus({preventScroll:true});return
+ }
+ if(k==='finish'){
+    openDialog('演習を終えますか？','<p class="padY">'+(count()===3?'すべての問題に回答しています。':'未回答の問題が '+(3-count())+' 問あります。')+'</p>'+btn('submit','演習を終える','primary wide')+btn('dismiss','戻る','wide padY'));return
+ }
+ if(k==='submit'){modal.close();data.submitted=true;data.page='result'}
+ else if(k==='leave'){data.page='mocks'}
+ else if(k==='resume'){data.subject=data.attempt.subject;data.type=data.attempt.type;data.edition=data.attempt.edition;data.page='exam'}
+ else if(k==='next'||k==='prev'){data.q+=k==='next'?1:-1}
+ else if(k==='volnext'||k==='volprev'){data.edition=(data.edition+(k==='volnext'?1:2))%3}
+ else if(k.startsWith('subject')){data.subject=index;data.type=0;data.page='mocks'}
+ else if(k.startsWith('sel')||k.startsWith('stat')){data.subject=index}
+ else if(k.startsWith('starttype')){data.type=index;data.page='mocks'}
+ else if(k.startsWith('q')){data.q=index;data.page='exam'}
+ else if(k.startsWith('filter')){data.filter=index}
+ else if(k.startsWith('period')){data.analysis=index}
+ else if(k.startsWith('openreview')){data.review=index;data.page='detail'}
+ else if(k.startsWith('begin')||k.startsWith('replace')){
+   if(k.startsWith('begin')&&data.attempt&&!data.submitted){
+    openDialog('新しい演習を始めますか？','<p class="padY">中断中のサンプル回答は置き換わります。</p>'+btn('resumeold','中断した演習へ戻る','primary wide')+btn('replace'+index,'新しく始める','wide padY'));return
+   }
+   if(modal.open)modal.close();
+   data.edition=index;data.attempt={subject:data.subject,type:data.type,edition:index};data.submitted=false;
+   data.q=0;data.ans=[0,0,0];data.flags=[false,false,false];data.t=0;data.filter=0;data.page='exam';
+ }
+ else if(k==='resumeold'){modal.close();onButton($('[data-k=resume]'));return}
+ else if(k==='mocks'){data.type=0;data.page='mocks'}
+ else if(['home','list','exam','review','analysis'].includes(k))data.page=k;
+ redraw();
+}
+document.addEventListener('click',event=>{const b=event.target.closest('button');if(b&&!b.disabled)onButton(b)});
+setInterval(()=>{if(data.page==='exam'||data.page==='list'){data.t++;const el=$('#timer');if(el)el.textContent=clock()}},1000);
+const route=location.pathname.match(/\/test\/([123])\/?$/);
+data.d=route?'abc'[Number(route[1])-1]:'a';
+redraw(false);
+</script>
+</html>
