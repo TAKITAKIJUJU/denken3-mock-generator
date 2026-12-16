@@ -1,0 +1,115 @@
+/* B · ペースメーカー: measured checkpoints and a dashboard. Loaded after frontend.css. */
+:root {
+  --ink: #152147;
+  --muted: #505d76;
+  --rule: #ced9ee;
+  --wash: #f2f6fd;
+  --signal: #294cc0;
+  --tint: #e8efff;
+  --indigo: #783744;
+  --pad: clamp(16px, 4.75vw, 32px);
+}
+::selection { color: var(--ink); background: #d5e1fb }
+.z-brandbar { gap: 8px; border-bottom: 1px solid var(--rule) }
+.z-brandbar h1 { font: 750 1.12rem/1.25 system-ui, sans-serif; letter-spacing: -.025em }
+.z-brandbar .notice { padding: .15rem 0 .35rem }
+.z-issue {
+  isolation: isolate; position: relative; background: var(--wash);
+  border-radius: 18px; padding: 1rem; margin-top: clamp(12px, 3.5vh, 25px);
+}
+.z-lead {
+  grid-template-columns: minmax(0,1fr) minmax(42px,33%);
+  grid-template-rows: auto auto auto; padding-right: 0;
+  align-items: center; column-gap: .36rem; min-height: 0; padding-block: .2rem .75rem;
+}
+.z-lead :is(.z-eyebrow,.z-course-title,.z-edition) { grid-column: 1 }
+.z-lead .z-eyebrow { grid-row: 1 }
+.z-lead .z-course-title {
+  grid-row: 2; font-family: inherit; font-size: clamp(2rem,11vw,3.5rem);
+  font-weight: 750; letter-spacing: -.055em; margin: .15rem 0;
+}
+.z-lead .z-edition { grid-row: 3; text-wrap: pretty }
+.z-engraving {
+  position: static; width: 100%; height: auto; max-width: 136px;
+  grid-area: 1 / 2 / 4 / 3; justify-self: end; transform: none;
+}
+.z-facts {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .35rem;
+  padding-block: .8rem; margin-block: .25rem 1rem; border-block: 1px solid var(--rule);
+}
+.z-facts span { display: grid; line-height: 1.35; padding-inline: .25rem; text-align: center }
+.z-facts span + span { border-left: 1px solid var(--rule) }
+.z-facts strong { font-size: clamp(1.3rem,7vw,2.25rem); color: var(--signal); letter-spacing: -.045em }
+.z-launch { background: var(--signal); border-radius: 99px; min-height: 54px; padding-inline: 1.05rem }
+.z-launch .z-icon { color: var(--paper) }
+.z-ways {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(8rem,100%),1fr));
+  gap: .5rem; padding-top: 1.25rem;
+}
+.z-ways > h2 { grid-column: 1 / -1; letter-spacing: .04em }
+.z-way {
+  display: grid; grid-template-columns: auto 1fr; align-content: center;
+  gap: .35rem .55rem; min-height: 64px; padding: .6rem .65rem;
+  border-bottom: 0; border-radius: 9px; background: var(--wash); font-size: var(--fine);
+}
+.z-way > span { min-width: 0 }
+.z-way > .z-chevron { grid-column: 2; justify-self: end }
+#study-nav a[aria-current=page] { background: var(--wash); border-radius: 99px }
+.z-shelf > h2, .z-journal > h2, .z-summary > h2, .study-empty > h2 {
+  font: 750 clamp(1.55rem,7.7vw,2.45rem)/1.25 system-ui, sans-serif;
+  letter-spacing: -.035em;
+}
+.z-shelf .course-row {
+  display: grid; grid-template-columns: minmax(0,1fr);
+  gap: .75rem; padding: 1rem; border: 0; border-radius: 15px;
+  background: var(--wash); margin-block: .75rem;
+}
+.z-shelf .course-row .primary { justify-self: stretch; border-radius: 99px; background: var(--signal) }
+.z-report .z-summary { border: 0; background: var(--wash); border-radius: 14px; padding: .75rem 1rem }
+.study-metric { padding-inline: .5rem; margin-top: .45rem; background: var(--wash); border: 0; border-radius: 8px }
+.z-summary > .z-score strong { color: var(--signal) }
+
+/* A tracking band and taller timer anchor the reader; no change to nav order. */
+.cbt-head { background: var(--wash) }
+.z-session { padding-block: 6px; gap: .45rem; min-height: 59px }
+#remaining {
+  min-width: 0; padding: .25em .48em; border-radius: .55em;
+  font-size: 1.26rem; color: var(--paper); background: var(--signal);
+}
+#remaining[data-warning=soon],#remaining[data-warning=urgent] { color: var(--paper); background: #8f273c }
+.cbt-meter {
+  width: calc(100% - var(--pad) * 2); height: 6px; margin: 0 var(--pad) 8px;
+  border-radius: 99px; overflow: clip;
+}
+.cbt-meter::-webkit-progress-bar { background: var(--rule) }
+.cbt-meter::-webkit-progress-value { border-radius: 99px }
+.question-head { border-bottom: 1px solid var(--rule); margin-bottom: .55rem; gap: .3rem .55rem }
+#question-heading { color: var(--signal); font: 750 1.45rem/1.25 system-ui,sans-serif; letter-spacing: -.045em }
+.question-meta { font-weight: 650 }
+.choice-list { gap: 7px; margin-block: .65rem .25rem }
+.z-answer { border: 0; border-radius: 11px; background: var(--wash) }
+.z-answer:has(input:checked) { box-shadow: inset 0 0 0 1.8px var(--signal) }
+.choice { padding-inline: .6rem }
+.z-matrix .choice { padding-inline: 0 }
+.z-matrix { gap: 4px }
+.cbt-footer { background: var(--wash); padding-top: .5rem }
+.z-progress-line { text-align: left; padding-inline: .25rem; margin-bottom: .45rem }
+.cbt-progress { font-size: var(--fine) }
+.z-controls { grid-template-columns: minmax(48px,.8fr) minmax(48px,1fr) minmax(48px,1.2fr) }
+.z-controls button { border-radius: 99px }
+.z-controls button:nth-child(2) { background: var(--paper); padding-inline: .28em }
+.z-score h2 { font: 750 1.55rem/1.25 system-ui,sans-serif }
+.z-score > .result-score { color: var(--muted); display: flex; gap: .7rem; align-items: baseline }
+.z-score > .result-score strong { color: var(--signal) }
+.result-stats > div { background: var(--wash); padding: .42rem .45rem; border-radius: 7px }
+.result-stats dt { font-size: .77rem }
+.jump-summary { padding: .65rem .75rem; display: grid; background: var(--wash); border-radius: 12px }
+.z-map-tiles button, .z-outcome-track button { border-radius: 10px }
+:is(.z-map-tiles,.z-outcome-track) :is([data-state=done],[data-state=right]) { background: var(--signal) }
+
+@media (max-width: 350px) {
+  .z-issue { padding-inline: .8rem }
+  .z-session { gap: 2px; padding-inline: var(--pad) }
+  #remaining { padding-inline: .36em }
+  .z-controls { gap: 4px }
+}

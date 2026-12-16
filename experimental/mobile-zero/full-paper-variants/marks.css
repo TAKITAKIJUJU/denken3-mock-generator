@@ -1,0 +1,126 @@
+/* C · マークノート: paper folio, stamped answers and a review ledger. */
+:root {
+  --ink: #281e33;
+  --muted: #5a5066;
+  --rule: #d5ccd9;
+  --wash: #f8f4fa;
+  --signal: #652d75;
+  --tint: #f1e7f6;
+  --indigo: #224f77;
+  --pad: clamp(16px,4.9vw,29px);
+}
+::selection { color: var(--ink); background: #ead6f0 }
+.z-brandbar { border-bottom: 2px solid var(--ink); margin-inline: auto; padding-block-end: 9px }
+.z-brandbar .notice { padding-bottom: .2rem }
+.z-brandbar h1 { font: 730 1.1rem/1.3 system-ui,sans-serif; letter-spacing: .04em }
+#study-nav a { border-radius: 0 }
+#study-nav a[aria-current=page] {
+  position: relative;
+}
+#study-nav a[aria-current=page]::before{
+  content: ""; position: absolute; height: 3px; width: min(25px,100%);
+  inset: -3px 0 auto; margin-inline: auto; background: var(--signal);
+}
+.z-issue {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.65fr);
+  column-gap: .8rem; row-gap: .8rem; margin-top: 1.15rem;
+}
+.z-lead { min-height: 0; padding: 1rem 0 1.1rem .67rem; border-left: 4px solid var(--signal) }
+.z-lead .z-course-title { font-size: clamp(1.95rem,9vw,3rem); line-height: 1.35; margin-bottom: .38rem }
+.z-lead .z-edition { text-align: left; font-size: var(--small) }
+.z-lead .z-engraving {
+  position: relative; justify-self: start; grid-row: 4; transform: none; inset: auto;
+  width: min(53px, 85%); margin-top: .68rem;
+}
+.z-facts {
+  display: grid; justify-content: start; align-content: center; gap: .6rem; padding-block: .6rem;
+  margin-block: 0; border-top: 0; border-left: 1px solid var(--rule); padding-left: .8rem;
+}
+.z-facts strong { color: var(--signal); margin-right: .3em; font-size: 1.32rem }
+.z-launch { grid-column: 1 / -1; margin-top: .3rem; background: var(--ink); border-radius: 6px }
+.z-launch .z-icon { color: #e8c5f2 }
+.z-issue > .secondary { grid-column: 1 / -1 }
+.z-ways { padding-top: 1.2rem }
+.z-way { gap: .75rem; border-bottom: 1px dashed var(--rule); min-height: 57px; padding-inline: .35rem }
+.z-way .z-icon { padding: 3px; background: var(--wash); border-radius: 4px; width: 26px; height: 26px }
+.z-shelf .course-list { border-top: 3px double var(--rule) }
+.z-shelf .course-row > .primary { border-radius: 6px; background: var(--signal) }
+.z-report .z-summary {
+  display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 .7rem;
+  border-bottom: 3px double var(--rule);
+}
+.z-report .z-summary > h2 { margin-block: .6rem }
+.z-report .z-summary > :not(h2,.z-score) { grid-column: 1/-1 }
+.z-report .z-summary > .z-score { line-height: 1.2; color: var(--signal); gap: .1rem; flex-wrap: wrap }
+.z-report .z-summary > .z-score strong { font: 650 clamp(1.75rem,10vw,3.25rem)/1 var(--digits) }
+.z-record { border-bottom-style: dashed }
+.z-record time { color: var(--signal); font-weight: 650 }
+.z-record-action button { background: var(--paper); border-bottom: 1px solid var(--rule); border-radius: 0 }
+
+/* Folio marks distinguish the current page; all figures retain base dimensions. */
+.cbt-head { border-bottom: 1px solid var(--rule) }
+.z-session { gap: .5rem; min-height: 52px }
+#remaining { font-weight: 600; font-size: 1rem; padding-inline-start: .42rem; border-left: 3px solid var(--signal) }
+.cbt-meter { height: 2px }
+.z-document { padding-top: .75rem }
+.question-head {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: stretch; gap: 0 .5rem;
+  border-bottom: 3px double var(--rule); padding-bottom: .45rem;
+}
+#question-heading {
+  color: var(--signal); border-right: 1px solid var(--rule); padding: .15rem .65rem .12rem 0;
+  align-self: center; font: 700 1.7rem/1.1 var(--serif); white-space: nowrap;
+}
+.question-meta { margin: 0; align-self: center }
+.review-flag { padding-inline: .2rem; text-align: right }
+.review-flag .z-icon { width: 16px }
+.question-head .review-actions { align-items: center; text-align: right; justify-content: end; column-gap: 0 }
+
+.choice-list {
+  gap: 0; padding-inline: .35rem;
+  border-block: 1px solid var(--rule); background: var(--wash);
+}
+.z-answer { border: 0; border-bottom: 1px dashed var(--rule) }
+.z-answer:last-child { border-bottom: 0 }
+.choice { padding-inline: .35rem; min-height: 55px }
+.choice-body { gap: .52rem }
+.choice-index {
+  border-style: solid; border-width: 1.5px; border-color: var(--signal); color: var(--signal);
+  width: 2.15rem; height: 2.15rem; font-weight: 500; font-size: .95rem;
+}
+.z-answer:has(input:checked) { background: var(--tint); border-bottom-color: var(--rule) }
+.choice:has(input:checked) .choice-index { font-weight: 700 }
+.z-matrix .z-answer { border: 0; border-right: 1px dashed var(--rule) }
+.z-matrix .z-answer:last-child { border-right: 0 }
+.z-matrix .choice-index { width: min(38px,88%); height: auto; aspect-ratio: 1 }
+.cbt-footer { padding-top: .4rem }
+.z-progress-line {
+  background: var(--wash); padding: .35em .5em; border-left: 3px solid var(--signal); text-align: start;
+}
+.z-controls { grid-template-columns: minmax(48px,.85fr) minmax(48px,1.15fr) minmax(48px,1fr) }
+.z-controls button { border-radius: 5px }
+.z-controls button:nth-child(2) { border: 1px solid var(--signal); background: var(--paper); color: var(--signal) }
+.z-score h2 { margin-bottom: .6rem; border-block-end: 3px double var(--rule); padding-bottom: .6rem }
+.result-stats {
+  border-bottom: 1px dashed var(--rule); border-top: 1px dashed var(--rule);
+  padding-block: .6rem .4rem;
+}
+.z-outcome-track, .z-map-tiles { gap: 4px }
+.z-outcome-track button, .z-map-tiles button {
+  border-radius: 0; border-bottom: 2px solid var(--rule); background: var(--paper);
+}
+.z-outcome-track :is([data-state=partial],[data-state=wrong]), .z-map-tiles :is([data-state=partial],[data-state=wrong]){
+  border-color: var(--signal); background: var(--tint); color: var(--signal);
+}
+.z-outcome-track :is([data-state=right],[data-state=done]), .z-map-tiles :is([data-state=right],[data-state=done]){
+  background: var(--ink); color: var(--paper);
+}
+.z-map-group + .z-map-group { border-top: 1px dashed var(--rule); padding-top: .8rem }
+.review-details { background: var(--wash); padding: .4rem .6rem; border-left: 3px solid var(--signal); border-radius: 0 }
+.dialog-bar { border-bottom: 3px double var(--rule) }
+
+@media (max-width: 350px) {
+  .question-head { column-gap: 4px }
+  #question-heading { padding-right: 5px }
+  .choice-body { gap: .35rem }
+}
