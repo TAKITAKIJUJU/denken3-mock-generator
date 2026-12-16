@@ -18,7 +18,7 @@ def numeric(d,kind,target,unit,value,steps,r,key=None,mistakes=()):
     y=rounded(value)
     # Factor errors stay attached to their original explanation after sorting.
     factors=[(2,'結果を二重に数えた。'),(.5,'不要な 1/2 を掛けた。'),
-             (10,'十進換算で一桁大きくした。'),(.1,'十進換算で一桁小さくした。'),
+             (1.4142135623730951,'実効値に不要な √2 を掛けた。'),(1.7320508075688772,'不要な √3 倍をした。'),(10,'十進換算で一桁大きくした。'),(.1,'十進換算で一桁小さくした。'),
              (3,'不要な3倍をした。'),(1/3,'不要な3等分をした。'),
              (100,'百分率の換算を一度余分に掛けた。'),(.01,'百分率としてさらに100で割った。')]
     r.shuffle(factors)

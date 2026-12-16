@@ -74,3 +74,65 @@ def similar(s,t):
         return {x[i:i+3] for i in range(len(x)-2)}
     a,b=grams(s),grams(t)
     return len(a & b) > .34*min(len(a),len(b))
+
+def theory_parts(path):
+    """Extract complete statements where possible. Keep authored rule variants distinct."""
+    from .generators.theory.facts import RULES
+    rows=defaultdict(list)
+    direct={}
+    for q in map(json.loads,Path(path).open()):
+        if not q['parts'] or not q['stem'] or 'answer' in q['quality_flags']:continue
+        rows[q['topic']].append(q)
+        if len(q['parts'])!=1 or q['section']!='A' or q['has_figure']:continue
+        t=q['parts'][0]
+        stem=q['stem']
+        if not re.search('誤っているもの|正しいもの',stem) or re.search('組合|組み合|空欄|ただし',stem):continue
+        if not all(standalone(s) for s in t['choices']):continue
+        for i,s in enumerate(t['choices'],1):
+            truth=(i==q['answer'])==('正しいもの' in stem)
+            direct.setdefault((q['topic'],norm(s)),dict(topic=q['topic'],text=s,truth=truth,
+                source=q['catalog_source_id'],position=i,origin='catalog_statement',
+                basis=t['explanation'],context=stem,eligible=False))
+    result=list(direct.values())
+    for topic,rules in RULES.items():
+        for point,anchor,context,yes,no,why in rules:
+            matches=[q for q in rows[topic] if re.search(anchor,q['stem']+' '.join(str(t['prompt'])+' '.join(t['choices']) for t in q['parts']))]
+            if not matches:continue
+            for truth,claim in enumerate([no,yes]):
+                result.append(dict(topic=topic,point=point,text=context+claim+'。',truth=bool(truth),basis=why,
+                    source=matches[0]['catalog_source_id'],sources=sorted({q['catalog_source_id'] for q in matches}),
+                    position=truth+1,origin='concept_rule',eligible=True))
+    return result
+
+def theory_question(parts,topic,seed,positive=False):
+    r=random.Random(seed)
+    pool=[p for p in parts if p['topic']==topic and p['eligible']]
+    groups=defaultdict(dict)
+    for p in pool:groups[p['point']][p['truth']]=p
+    for _ in range(100):
+        keys=r.sample(sorted(groups),5)
+        selection=[groups[k][positive if i==0 else not positive] for i,k in enumerate(keys)]
+        chosen=[];used=set()
+        for p in sorted(selection,key=lambda p:len(p['sources'])):
+            candidates=sorted(set(p['sources'])-used)
+            if not candidates or any(similar(p['text'],q['text']) for q in chosen):break
+            uid=r.choice(candidates)
+            used.add(uid)
+            chosen.append(p|dict(source=uid))
+        if len(chosen)==5:break
+    else:raise ValueError('theory overlap '+topic)
+    r.shuffle(chosen)
+    reasons=[('正しい。' if p['truth'] else '誤り。')+p['basis'] for p in chosen]
+    return dict(kind='knowledge',topic=topic,marks=5,stem=topic+'に関する記述で、'+('正しい' if positive else '誤っている')+'ものを一つ選べ。',
+        choices=[p['text'] for p in chosen],answer=next(i for i,p in enumerate(chosen,1) if p['truth']==positive),
+        reasons=reasons,explanation=' '.join(f'({i}) {s}' for i,s in enumerate(reasons,1)),
+        references=[(p['source'],p['position']) for p in chosen],points=[p['point'] for p in chosen],select_true=positive)
+
+def audit_theory(parts,q):
+    valid=[]
+    for s,point,(uid,pos),reason in zip(q['choices'],q['points'],q['references'],q['reasons'],strict=True):
+        item,=[p for p in parts if p['eligible'] and p['topic']==q['topic'] and
+               p['point']==point and p['text']==s and p['position']==pos and uid in p['sources']]
+        assert reason==('正しい。' if item['truth'] else '誤り。')+item['basis']
+        valid.append(item['truth']==q['select_true'])
+    assert sum(valid)==1 and valid[q['answer']-1] and len(set(q['points']))==5
