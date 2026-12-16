@@ -15,3 +15,9 @@
 - tools/specialist/isolated.mjs は既存の registerStudy と privateRuntime を利用。独立担当の表示限定KVL検算を凍結後、作問側と照合し解説・図・全肢を査読。初回自作で既存数値肢順序HOLD。IDを維持して改版し、独立検算コードで再凍結・解説再査読。承認条件の変更なし。
 - source ../launch/venv/bin/activate 後 (cd ../launch/pack && bash run.sh)。直列共振改変1・直列電流自作1は各候補1/検算査読1/新C隔離登録1/正式0。メモリ内テスト限定の用途証跡。古い承認での正答改変拒否、ゲスト拒否、出題と再開の秘匿・表示一致、保存、採点、復習、履歴、分析PASS。実機・正式用途・本番は未試験。追加D・年度一式0。
 - 次は電力。2018/2021とも17枠にDB注意あり。2018は台帳あり、知識要再確認も1枠少ない。公式再取得403。保存版で照合できる枠から行い、未照合分はHOLD。
+
+## E2 電力（直前 64f5ee0）
+- tools/specialist/balanced.py は平衡三相の線間電圧、線電流、P/Q/VA、理想変圧器換算、負荷率、容量制約に限定。python -m pytest -q tools/specialist tests/test_c_mutation_line.py → 59 PASS（E1の13を含む）。
+- 私有 batch/annual.py で対象6回の全101枠について識別子・版・出現・掲載枠・配点を照合。2018の紙面保存頁と公式キーの固定資料を参照。配電1件は実際の条件改変を実行。旧生成解説の1肢が専門査読でHOLD、計算操作を明記し表示凍結を維持して再査読PASS。既存版変更なし。年度別A素材1/17、未完成・現行公式再確認待ち。配電として新Cにも利用する同じ1件。
+- 配電1・変電設備3（結線、効率、容量）は各1候補/1検算査読/1隔離C/正式0。変電設備3問は同じ3件で新Dの1組も隔離PASS。本人履歴なしでデータ不足→テスト専用10欄→4問不足→3問組→15点採点・分析を実APIで確認。異系列・異位置を保持。その他電力7分野は今回追加0。
+- 私有 ../launch/pack/batch で REPO と PYTHONPATH を専用枝のルート、CLOUDFLARE_CF_FETCH_ENABLED=false として python annual.py、python lessons.py、node acceptance.mjs line ratio peak rating set。次は理論・法規の限定候補を隔離確認。

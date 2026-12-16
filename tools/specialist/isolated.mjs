@@ -59,3 +59,47 @@ export async function exercise(inputs, visible, decision) {
     assert.ok((await api("history")).history.some(x=>x.id===start.id && x.result.score===p.points));
   } finally { await app.close(); }
 }
+
+// Isolated cold start: no imported owner history. Blank attempts provide
+// controlled weak evidence through the ordinary submit route.
+export async function exerciseSet(inputs, expected) {
+  assert.equal(process.env.CLOUDFLARE_CF_FETCH_ENABLED,"false");
+  const reg=await registerStudy(inputs);
+  assert.deepEqual(reg.holds,[]);
+  assert.deepEqual(reg.counts,{sets:0,bank:3,E:3,F:3});
+  const {subject,topic}=inputs.bank[0].draft;
+  assert.equal(new Set(expected.map(q=>q.number)).size,3);
+  assert.equal(new Set(inputs.bank.map(x=>x.draft.producer.familySha)).size,3);
+  const app=await privateRuntime({...reg,formalModes:true});
+  try {
+    const api=async(path,doc)=>{
+      const r=await app.request("/api/"+path,doc,{extra:{"X-CBT-Mode-Version":"2"}});
+      assert.equal(r.status,200,path);
+      return r.json();
+    };
+    const plan=(mode,args)=>api("instant",{subject,mode,variant:"bank-practice",request:randomUUID(),...args});
+    const start=async p=>{
+      assert.ok(p.planId);
+      return api("start",{planId:p.planId,request:randomUUID()});
+    };
+    const submit=(s,answers)=>api("submit",{id:s.id,write_version:s.write_version,answers,flags:[],selected:null});
+    assert.equal((await plan("D",{count:3})).reasonCode,"insufficient_data");
+    for(let i=0;i<10;i++){
+      const s=await start(await plan("C",{topic}));
+      assert.equal((await submit(s,{})).result.score,0);
+    }
+    assert.equal((await plan("D",{count:4})).reasonCode,"supply_insufficient");
+    const s=await start(await plan("D",{count:3}));
+    assert.equal(s.view.questions.length,3);
+    assert.equal(new Set(s.view.questions.map(q=>q.number)).size,3);
+    const answers={};
+    for(const q of s.view.questions){
+      const known=expected.find(item=>item.number===q.number);
+      assert.deepEqual(display(q,false),display(known,false));
+      answers[q.parts[0].slot]=String(known.index);
+    }
+    const {result}=await submit(s,answers);
+    assert.equal(result.score,expected.reduce((sum,q)=>sum+q.parts[0].points,0));
+    assert.equal((await api("analysis?subject="+subject+"&mode=D")).totals.gradedParts,3);
+  } finally { await app.close(); }
+}
