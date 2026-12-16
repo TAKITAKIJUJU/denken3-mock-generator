@@ -24,6 +24,10 @@ def certify(q):
             imag=(i*i-real*real).sqrt()
             y=((real*r+imag*x)*D(3).sqrt() if k=='drop' else
                3*(real*(real*r+imag*x)+imag*(imag*r-real*x))/1000)
+        elif k=='wind':
+            diameter,v,cp,e=d
+            mass=D('0.3')*D('3.14159265358979323846264338327950288')*diameter**2*v
+            y=mass*v**2*cp*e/20000000
         elif k=='current':
             w,r=d
             y=(w*1000/r/3).sqrt()
@@ -39,7 +43,7 @@ def certify(q):
             y=w*b*s/(a*t+b*s)
             if y>s or w-y>t:raise Hold()
         else:raise Hold()
-        unit=dict(iron='kW',current='A',flow='m³/s',hydro='kW',drop='V',loss='kW',efficiency='%',parallel='kVA')[k]
+        unit=dict(wind='kW',iron='kW',current='A',flow='m³/s',hydro='kW',drop='V',loss='kW',efficiency='%',parallel='kVA')[k]
         if any(not x.endswith(' '+unit) for x in q['choices']):raise Hold()
         vals=[D(x.split()[0]) for x in q['choices']]
         rounded=y.quantize(D('.01'),rounding=ROUND_HALF_UP)

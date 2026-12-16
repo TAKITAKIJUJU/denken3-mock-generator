@@ -12,6 +12,8 @@ def draw(kind,r):
         return [h,e,g,q if kind=='hydro' else c([1800,2400,3000,4500,6000])]
     if kind in ('loss','drop'):
         return [c([60,80,100,120,150]),c([60,80]),c([0.12,0.18,0.24,0.3]),c([0.1,0.16,0.2,0.25])]
+    if kind=='wind':
+        return [c([40,50,60,80]),c([8,10,12]),c([30,35,40,45]),c([90,95])]
     if kind=='current':
         return [c([3,6,9,12]),c([0.1,0.2,0.25,0.4])]
     if kind=='iron':
@@ -43,6 +45,11 @@ def solve(k,d):
             return stem+'三相合計の抵抗損','kW',f'1条の発熱は I²R。3条に同じ電流が流れるので 3 × {i}² × {r} / 1000 kW。無効電流も発熱に寄与する。',y,[(y/3,'1条だけを数えた。'),(y*co**2,'有効分電流だけを使った。'),(y*2/3,'往復2線とした。'),(y*math.hypot(r,x)/r,'抵抗に代えてインピーダンスの大きさを使った。')]
         y=math.sqrt(3)*i*(r*co+x*si)
         return stem+'受電端相電圧と同相の降下成分だけを用いた線間電圧降下の近似値','V',f'遅れなので抵抗分とリアクタンス分を加える。sinθ = √(1 − {co}²) = {si}。相から線間へ換算し、√3 × {i} × ({r} × {co} + {x} × {si})。',y,[(y/math.sqrt(3),'線間への √3 倍が抜けた。'),(math.sqrt(3)*i*(r*si+x*co),'正弦と余弦が逆。'),(math.sqrt(3)*i*r*co,'リアクタンス分を無視した。'),(math.sqrt(3)*i*math.hypot(r,x),'同相成分でなく電圧差ベクトルの大きさを用いた。')]
+    if k=='wind':
+        diameter,v,cp,e=d
+        power=0.5*1.2*math.pi*(diameter/2)**2*v**3/1000
+        y=power*cp*e/10000
+        return f'水平軸風車のロータ直径 {diameter} m、風速 {v} m/s、パワー係数 {cp} %、発電機効率 {e} % とする。空気密度は 1.2 kg/m³ で、伝達損失は無視する。発電機出力','kW',f'毎秒通過する空気の質量に単位質量の運動エネルギーを掛ける。風の動力は 1.2 × π × ({diameter}/2)² × {v}³ / 2000 kW。電気出力はこの値の {cp/100} × {e/100} 倍。',y,[(power,'風の動力をそのまま使った。'),(y*100/e,'発電機効率を無視した。'),(4*y,'直径を半径とした。'),(y/v,'空気の質量流量に風速を掛け忘れた。')]
     if k=='current':
         w,r=d
         y=math.sqrt(w*1000/(3*r))
@@ -67,12 +74,12 @@ def solve(k,d):
     if y>s or w-y>t:raise Hold()
     return f'定格電圧、変圧比、極性が同じ単相変圧器 A（{s} kVA）と B（{t} kVA）を並列運転する。各自己容量基準の百分率インピーダンスは順に {a} %、{b} % で、インピーダンス角は等しい。励磁電流を無視する。合計 {w} kVA の負荷のうち A の分担容量','kVA',f'共通端子間の電圧降下が等しいので電流は実インピーダンスに反比例する。同電圧なら実インピーダンスは百分率を定格容量で割った値に比例。A の分担は {w} × ({s}/{a}) / ({s}/{a} + {t}/{b})。',y,[(w-y,'B の分担を求めた。'),(w*s/(s+t),'容量比だけで分けた。'),(w*b/(a+b),'自己容量の違いを無視した。'),(w/2,'均等分担とした。')]
 
-def generate(kind,seed=None,blocked=()):
+def generate(kind,seed=None,blocked=(),fixed=None):
     seed=secrets.randbits(63) if seed is None else seed
     r=random.Random(seed)
-    for _ in range(100):
+    for _ in range(1 if fixed is not None else 100):
         try:
-            d=draw(kind,r)
+            d=fixed if fixed is not None else draw(kind,r)
             stem,u,why,y,wrong=solve(kind,d)
             options=[(y,'正しい。'+why)]+wrong
             if any(abs((v*100)%1-.5)<1e-8 for v,_ in options):continue

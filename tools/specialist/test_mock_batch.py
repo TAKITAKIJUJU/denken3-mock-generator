@@ -1,0 +1,38 @@
+"""Private end-to-end tests run only when the private parts have been built."""
+from copy import deepcopy
+from pathlib import Path
+import json
+import pytest
+from tools.specialist.generate_mock_batch import assemble, validate, Hold
+
+@pytest.fixture(scope='module')
+def paper():
+    path=Path('data/knowledge_parts/power_parts.jsonl')
+    if not path.exists():
+        pytest.skip('requires private power parts')
+    parts=list(map(json.loads,path.open()))
+    first=assemble(parts,20270101)
+    assert first==assemble(parts,20270101)
+    return first
+
+def test_score_frame(paper):
+    assert len(validate(paper))==20
+    assert sum(p['marks'] for r in paper['rows'] for p in r['parts'])==100
+    for i in (14,16):
+        assert '(a) の値' in paper['rows'][i]['parts'][1]['stem']
+
+@pytest.mark.parametrize('mutation',['marks','reuse','count','answer','givens','units','statement'])
+def test_bad_paper(paper,mutation):
+    changed=deepcopy(paper)
+    rows=changed['rows']
+    q=rows[4]['parts'][0]
+    if mutation=='marks':q['marks']=10
+    if mutation=='reuse':rows[1]['family']=rows[0]['family']
+    if mutation=='count':rows.pop()
+    if mutation=='answer':q['answer']=q['answer']%5+1
+    if mutation=='givens':q['givens'][0]+=1
+    if mutation=='units':q['choices'][0]+=' X'
+    if mutation=='statement':
+        a=rows[0]['parts'][0]
+        a['answer']=a['answer']%5+1
+    with pytest.raises(Hold):validate(changed)
