@@ -1,6 +1,7 @@
 import hashlib,json,random,subprocess,sys
 from collections import Counter
 from pathlib import Path
+from ..display import fmt
 from .engine import block,GROUPS,recipe
 from ..quality import linked
 from .verify import compute
@@ -14,11 +15,11 @@ def cross_check(kernel,rows):
     for row in rows:
         u,r,h,l,c=row['parts'][0]['givens']
         inputs.append(json.dumps(dict(model='series_rlc_v1',quantity='I_rms',circuit='V(+a,-0);R(a,b);L(b,c);C(c,0)',
-            phasor='+jwt',reference='a->b',amplitude='rms',places=2,U=[u,'V'],R=[r,'Ω'],L=[l,'mH'],C=[c,'uF'],f=[h,'Hz'])))
+            phasor='+jwt',reference='a->b',amplitude='rms',places=9,U=[u,'V'],R=[r,'Ω'],L=[l,'mH'],C=[c,'uF'],f=[h,'Hz'])))
     out=subprocess.check_output([sys.executable,'-I',str(kernel)],input=('\n'.join(inputs)+'\n').encode())
     for row,line in zip(rows,out.splitlines(),strict=True):
         q=row['parts'][0];v=json.loads(line)
-        assert v['status']=='PASS' and v['rounded_A']+' A'==q['choices'][q['answer']-1]
+        assert v['status']=='PASS' and fmt(v['rounded_A'])+' A'==q['choices'][q['answer']-1]
 
 def run(kernel):
     r=random.Random(20270101)

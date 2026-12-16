@@ -4,6 +4,14 @@ from pathlib import Path
 from collections import defaultdict
 from difflib import SequenceMatcher
 
+def natural(s):
+    if isinstance(s,list):return [natural(x) for x in s]
+    if isinstance(s,dict):return {k:natural(v) for k,v in s.items()}
+    if not isinstance(s,str):return s
+    for old,new in [('非零の値','0でない値'),('非零','0でない'),('の一乗に比例','に比例'),('であるところの','である'),('故に','したがって'),('零である','0である'),('零になる','0になる'),('零となる','0となる'),('に於いて','において')]:
+        s=s.replace(old,new)
+    return s
+
 def norm(s):
     return re.sub(r'[\s。、，,.]','',unicodedata.normalize('NFKC',s))
 
@@ -32,7 +40,7 @@ def extract(path):
             if len(point)<3:continue
             candidates[norm(s)].append(dict(topic=q['topic'],point=point,text=s,truth=truth,basis=why,
                 source=q['catalog_source_id'],position=j,year=q['year'],period=q['period'],number=q['question_no']))
-    return [v[0] for v in candidates.values() if len({a['truth'] for a in v})==1]
+    return [natural(v[0]) for v in candidates.values() if len({a['truth'] for a in v})==1]
 
 def distinct(a,b):
     if similar(a['text'],b['text']) or a['source']==b['source'] or a['point'] in b['point'] or b['point'] in a['point']:return False
@@ -102,7 +110,7 @@ def theory_parts(path):
                 result.append(dict(topic=topic,point=point,text=context+claim+'。',truth=bool(truth),basis=why,
                     source=matches[0]['catalog_source_id'],sources=sorted({q['catalog_source_id'] for q in matches}),
                     position=truth+1,origin='concept_rule',eligible=True))
-    return result
+    return natural(result)
 
 def theory_question(parts,topic,seed,positive=False):
     r=random.Random(seed)

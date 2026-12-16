@@ -48,12 +48,11 @@ def certify(q):
         vals=[D(x.split()[0]) for x in q['choices']]
         from .quality import order
         order(vals)
-        rounded=y.quantize(D('.01'),rounding=ROUND_HALF_UP)
-        if (len(vals)!=5 or len(set(vals))!=5 or min(vals)<=0 or
-            any(v.as_tuple().exponent!=-2 for v in vals) or abs(y-rounded)>=D('.0049999999')
-            or rounded not in vals or vals.index(rounded)+1!=q['answer'] or
-            any(abs(x-z)<D('.03') for x,z in zip(sorted(vals),sorted(vals)[1:]))):raise Hold()
-        return rounded
+        from .display import rounded,check_display
+        check_display(q)
+        result=rounded(y)
+        if min(vals)<=0 or result not in vals or vals.index(result)+1!=q['answer']:raise Hold('answer')
+        return result
 
 def power(f,d):
     with localcontext() as c:

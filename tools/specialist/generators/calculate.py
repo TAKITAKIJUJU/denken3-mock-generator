@@ -1,4 +1,5 @@
 """Seeded single-step and inverse exercises. Display inputs are the sole givens."""
+from .display import fmt,explain,PROMPT
 import math, random, secrets
 from tools.specialist.balanced import load
 from tools.specialist.generators.verify import Hold, certify
@@ -82,11 +83,10 @@ def generate(kind,seed=None,blocked=(),fixed=None):
             d=fixed if fixed is not None else draw(kind,r)
             stem,u,why,y,wrong=solve(kind,d)
             options=[(y,'正しい。'+why)]+wrong
-            if any(abs((v*100)%1-.5)<1e-8 for v,_ in options):continue
             options.sort(key=lambda x:x[0])
-            labels=[f'{v:.2f} {u}' for v,_ in options]
-            q=dict(kind=kind,seed=seed,givens=d,stem=stem+'を小数第2位まで求めよ（第3位を四捨五入）。',choices=labels,
-                   answer=labels.index(f'{y:.2f} {u}')+1,explanation=why+f' よって {y:.2f} {u}。',reasons=[m for _,m in options])
+            labels=[f'{fmt(v)} {u}' for v,_ in options]
+            q=dict(kind=kind,seed=seed,givens=d,stem=stem+PROMPT,unit=u,choices=labels,
+                   answer=labels.index(f'{fmt(y)} {u}')+1,explanation=explain(kind,why,f'{fmt(y)} {u}'),reasons=[m for _,m in options])
             if q['stem'] in blocked:continue
             certify(q)
             return q

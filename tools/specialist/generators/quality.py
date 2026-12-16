@@ -3,15 +3,10 @@ import re
 from decimal import Decimal as D, ROUND_HALF_UP
 from .verify import Hold
 
-def rounded(v):
-    d=D(str(v))
-    if not d.is_finite() or abs(d)>D('1e10'): raise Hold('range')
-    z=d.quantize(D('.01'),rounding=ROUND_HALF_UP)
-    if abs(d-z)>=D('.00499999') or not z:raise Hold('boundary')
-    return z
+from .display import rounded,fmt,explain,check_display,PROMPT
 
 def order(values):
-    if len(values)!=5 or any(y-x<max(D('.04'),abs(x)*D('.0005')) for x,y in zip(values,values[1:])):
+    if len(values)!=5 or any(y-x<max(abs(y),abs(x))*D('.001') for x,y in zip(values,values[1:])):
         raise Hold('order or separation')
 
 def numeric(d,kind,target,unit,value,steps,r,key=None,mistakes=()):
@@ -27,23 +22,24 @@ def numeric(d,kind,target,unit,value,steps,r,key=None,mistakes=()):
         try:v=rounded(z)
         except Hold:continue
         if unit=='%' and not 0<v<=100:continue
-        if any(abs(v-x)<max(D('.04'),max(abs(v),abs(x))*D('.006')) for x,_ in pool):continue
+        if any(abs(v-x)<max(abs(v),abs(x))*D('.006') for x,_ in pool):continue
         if key and sum((x<y)==(v<y) for x,_ in pool if x!=y)>=(key-1 if v<y else 5-key):continue
         pool.append((v,why))
         if len(pool)==5:break
     pool.sort()
     order([x for x,_ in pool])
-    prompt=target+'を小数第2位まで求めよ（第3位を四捨五入）。'
-    return dict(kind=kind,givens=d,stem=prompt,unit=unit,choices=[f'{x:.2f} {unit}' for x,_ in pool],
+    prompt=target+PROMPT
+    return dict(kind=kind,givens=d,stem=prompt,unit=unit,choices=[f'{fmt(x)} {unit}' for x,_ in pool],
                 answer=1+next(i for i,(x,_) in enumerate(pool) if x==y),reasons=[m for _,m in pool],
-                explanation=steps+f' よって {y:.2f} {unit}。',marks=5)
+                explanation=explain(kind,steps,f'{fmt(y)} {unit}','(a)' in target),marks=5)
 
 def check(q,v,unit):
-    if any(not re.fullmatch(r'-?\d+\.\d{2} '+re.escape(unit),x) for x in q['choices']):raise Hold('unit')
+    check_display(q)
+    if any(not re.fullmatch(r'-?\d+(?:\.\d+)? '+re.escape(unit),x) for x in q['choices']):raise Hold('unit')
     vals=[D(x.split()[0]) for x in q['choices']]
     order(vals)
     if vals[q['answer']-1]!=rounded(v):raise Hold('independent')
-    if q['reasons'][q['answer']-1]!='正しい。'+q['explanation'].split(' よって ')[0]:raise Hold('reason')
+    if not q['reasons'][q['answer']-1].startswith('正しい。'):raise Hold('reason')
 
 def render(context,params):
     return context+' '+'、'.join(f'{k} = {v}' for k,v in params.items())+'。'
