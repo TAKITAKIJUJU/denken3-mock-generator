@@ -1,0 +1,91 @@
+{
+  "source": "https://github.com/emilkowalski/skills",
+  "ref": "8660acef2380863cd8a6f40febd208e4f396d0d2",
+  "license": "MIT",
+  "files": [
+    {
+      "path": "LICENSE",
+      "git_blob": "57b46f1fd11dc62351ea548104a88aa3f659c11b",
+      "bytes": 1070,
+      "sha256": "4ff5bdb7887ec1435c9cab0e8d1a7caee704d894d65c2a008ccc68b1cc2f260b"
+    },
+    {
+      "path": "skills/emil-design-eng/SKILL.md",
+      "git_blob": "72bc823051dfdb7905adfa94a257c23bd21bdd95",
+      "bytes": 27918,
+      "sha256": "4227d85116f3aedbfaf59bead116ce21dbb7071d5134551ae8cca5dc2a52c6a8"
+    },
+    {
+      "path": "skills/apple-design/SKILL.md",
+      "git_blob": "01ef389f3c0b7c437598873d268ccde3654a1494",
+      "bytes": 22911,
+      "sha256": "9f2bcfe67110632119406acc2582a13a7c3d5e04f92cb71f6c67edac2bae7ed1"
+    },
+    {
+      "path": "skills/prototype/SKILL.md",
+      "git_blob": "f379aee8fe488ed823650f4dc8705d4cc166c3ce",
+      "bytes": 8151,
+      "sha256": "2b70c6a84f7dea0edee9be47987684437ebc7aa7d999c0b889b146318bd549b4"
+    },
+    {
+      "path": "skills/find-animation-opportunities/SKILL.md",
+      "git_blob": "5a78cca74385d4e89b93c1f224b4fa9576ec4d00",
+      "bytes": 9948,
+      "sha256": "ad03701cf21e0400f6f207ba30e4deed5258a77fb5f649e41bded6efdcdad3d4"
+    },
+    {
+      "path": "skills/review-animations/SKILL.md",
+      "git_blob": "58d6c2da30397d12ea3220acc7183765492a4b58",
+      "bytes": 8351,
+      "sha256": "1b883627bc5b1fc7ed0b37dd5277ca37195b678e0474429af91129a179235d2f"
+    },
+    {
+      "path": "skills/improve-animations/SKILL.md",
+      "git_blob": "6df7877bf2f56c9533a8dfaa4a2d75a0f49004ff",
+      "bytes": 8778,
+      "sha256": "d85710d9046371d32fe11f7694ddea7f28d3af92bccf50dd0bb13f11626befb4"
+    },
+    {
+      "path": "skills/improve-animations/AUDIT.md",
+      "git_blob": "bde2a512b062ca768c01a6b18fc65a42c531bb15",
+      "bytes": 8062,
+      "sha256": "90312d201cd8ce7dc8add4147570cd47cdb6c901e9980951d9f7b4851b738524"
+    },
+    {
+      "path": "skills/improve-animations/PLAN-TEMPLATE.md",
+      "git_blob": "53fb58d5f17b3a5505a0110942a883db65c87ec3",
+      "bytes": 2915,
+      "sha256": "e25250c49937e183cca5bc42a057d9f5407a0cacd30d0aad1a4b6d59d7b2a844"
+    },
+    {
+      "path": "skills/prototype/PICKER.md",
+      "git_blob": "f61186257d9b9f7a4ccd672754be030de6e1aec4",
+      "bytes": 7705,
+      "sha256": "6c1d7a8d1f34dbc83a2e2068cd49f42107f1d02fb4e80369bb4e978d1e026b8d"
+    },
+    {
+      "path": "skills/review-animations/STANDARDS.md",
+      "git_blob": "065db58d4331a93c8efe4ea4e9b5f62b599527dc",
+      "bytes": 10347,
+      "sha256": "2d2c28e9fe98dd55a879bafa1684827c812eb31f6b63fe578141d3978ddc664e"
+    },
+    {
+      "path": "skills/animation-performance/SKILL.md",
+      "git_blob": "98fa68a0e2b0066247109bb2de42773ffbe686fc",
+      "bytes": 14070,
+      "sha256": "dbe7b3e2291ca5aeab851f846d5de8a10792e8f191f77c64e9b2c957c529fea0"
+    },
+    {
+      "path": "skills/choreograph/SKILL.md",
+      "git_blob": "7035e18a6dd8c766a97a09ef6809ed2749014b9a",
+      "bytes": 15724,
+      "sha256": "3e59090b754b2782e4a12d1f592f972b631d2c7718934e9b5ae27bb3a0276072"
+    },
+    {
+      "path": "skills/choreograph/RECIPES.md",
+      "git_blob": "35461d735091b12a97a52e7669df5c425b825e7f",
+      "bytes": 10079,
+      "sha256": "c256ff760f42d905b19f97becd2c0caaf40a95b41b49770c973281374c9600cf"
+    }
+  ]
+}
