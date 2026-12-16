@@ -1,0 +1,64 @@
+/* ペース | One cobalt signal on white. Only the active paper scrolls in a session. */
+:root {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #152147;
+  --muted: #505d76;
+  --rule: #d8e0f0;
+  --wash: #f2f6fd;
+  --signal: #294cc0;
+  --tint: #e8efff;
+  --indigo: #183184;
+  --pad: clamp(16px, 4.75vw, 32px);
+  --safe: env(safe-area-inset-bottom, 0px);
+  --column: 42rem;
+  --digits: "Roboto", "Helvetica Neue", Arial, sans-serif;
+  --fine: .8125rem;
+  --small: .9375rem;
+  --touch: 48px;
+  --dock: calc(max(80px, 4.25rem) + var(--safe));
+  font-family: system-ui, "Noto Sans JP", "Hiragino Sans", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  accent-color: var(--signal);
+  scroll-padding-block: 80px var(--dock);
+  -webkit-text-size-adjust: 100%;
+}
+.choice-index {
+  display: grid; place-items: center; border-radius: 50%; height: 1.9rem; width: 1.9rem;
+  font: 600 1rem/1 var(--digits); color: var(--ink); background: var(--paper);
+  border: 1px solid #77849d;
+}
+figure:has(> math) {
+  white-space: nowrap; overflow-wrap: normal; word-break: normal;
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+figure > math { margin-inline: 0; padding: .2em .1em; font-size: 1.1rem; math-style: normal }
+math { white-space: nowrap; overflow-wrap: normal; word-break: normal }
+body, .workspace-scroll { background:var(--wash);color:var(--ink);--accent:var(--signal) }
+.cbt-head {background:white;color:var(--ink);border-bottom:1px solid var(--rule)}
+.cbt-head #save-status {color:var(--muted)}
+.cbt-head #remaining {color:var(--indigo);font:700 1.2rem var(--digits)}
+.cbt-head #remaining[data-warning=urgent],.cbt-head #save-status[data-error=true]{color:#a21a16}
+#pace{display:block;width:100%;accent-color:var(--signal);height:7px}
+.cbt-footer {background:white;border-top:1px solid var(--rule)}
+button.primary,.cbt-footer button:last-child{background:var(--signal);color:white}
+article{background:white;border-radius:16px;max-width:var(--column);margin:auto}
+.conditions{width:100%;table-layout:fixed;border-collapse:collapse;font-size:.92rem;margin:10px 0 16px}
+.conditions th,.conditions td{white-space:normal;overflow-wrap:anywhere;padding:6px 9px;border:1px solid var(--rule);color:var(--ink)}
+.conditions th{width:65%;background:var(--wash);text-align:left}
+.conditions td{text-align:right;font-variant-numeric:tabular-nums}
+article>svg{width:100%;max-width:100%;height:auto;display:block;margin:8px auto}
+.choice-list{display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+.choice-body{display:flex;align-items:center;gap:.65rem;min-width:0}
+.choice-index{flex:none}
+.choice:has(:checked) .choice-index{color:white;background:var(--signal)}
+.choice:has(:checked){background:var(--tint);border-color:var(--signal)}
+.choice-body figure{margin:0}
+.choice-body .choice-text{min-width:0;overflow-wrap:anywhere}
+.cbt-head .cbt-progress{color:var(--muted)}
+.cbt-head #remaining[data-warning=""],.cbt-head #remaining:not([data-warning]){background:var(--tint)}
+.cbt-head #remaining[data-warning="soon"]{color:#523608}
+#pace{height:6px;border:0;appearance:none;background:var(--rule);border-radius:4px;overflow:hidden;margin:6px 0}
+#pace::-webkit-progress-bar{background:var(--rule)}
+#pace::-webkit-progress-value{background:var(--signal)}

@@ -1,4 +1,5 @@
 """Private offline course projection. No production registration or learner state."""
+from .r5_visual import presentation,surface
 import base64,json,re,sys,zipfile
 from html import escape
 from pathlib import Path
@@ -28,9 +29,10 @@ def course(p,index):
             parts.append(dict(number=('(a)','(b)')[i] if len(row['parts'])==2 else '',
                 prompt=q['stem'],columns=[],choices=choices,points=q['marks'],correct=q['answer'],
                 lines=[q['explanation']],rationales=q['reasons'],formula=choices[q['answer']-1]['math']))
-        questions.append(dict(number='Q'+str(row['number']),stem=row.get('stem',''),figure='',solution_figure='',parts=parts))
+        stem,figure=presentation(row,parts)
+        questions.append(dict(number='Q'+str(row['number']),stem=stem,figure=figure,solution_figure='',parts=parts))
     note='隔離確認用・90分。端末内に保存。'+('問17・18はいずれか一方を選択。' if optional else '全問必須。')
-    c=Course(f'R5b {subject} {kind} 第{index}回',note,5400,tuple(questions),optional)
+    c=Course(f'R5c {subject} {kind} 第{index}回',note,5400,tuple(questions),optional)
     assert c.maximum==100 and len(questions)==17+bool(optional)
     return c
 
@@ -64,11 +66,12 @@ def build(src,dest):
         item['packed']=b64(json.dumps(item.pop('keys'),ensure_ascii=False).encode())
     page=page[:block.start(1)]+json.dumps(payload,ensure_ascii=False).replace('<',r'\u003c')+page[block.end(1):]
     original=page.split('<script>')[-1].split('</script>')[0]
-    script=original.replace('denken3.cbt-position.', 'isolated.r5b-position.').replace('denken3.personal.', 'isolated.r5b.').replace(
+    script=original.replace('denken3.cbt-position.', 'isolated.r5c-position.').replace('denken3.personal.', 'isolated.r5c.').replace(
         'const key = base.keys[part.slot];',
         'const key = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base.packed), c=>c.charCodeAt(0))))[part.slot];')
+    page,script=surface(page,script)
     pin=lambda s:b64(bytes.fromhex(digest(s.encode())))
-    assert pin(original) in page and 'base.keys' not in script and 'isolated.r5b.' in script
+    assert pin(original) in page and 'base.keys' not in script and 'isolated.r5c.' in script
     page=page.replace(original,script).replace(pin(original),pin(script))
     assert 'connect-src' in page and '"correct":' not in page
     Path(dest).write_text(page)

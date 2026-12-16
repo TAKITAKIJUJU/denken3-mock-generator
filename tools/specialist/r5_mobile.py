@@ -28,6 +28,12 @@ def run(browser,html,c,route,miss):
             assert not page.locator('.review-details,[data-correct]').count()
             assert '正答 ' not in page.locator('article').inner_text()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+            if row['figure']:
+                assert page.locator('article table.conditions').count()==1
+                assert page.locator('article>svg').count()==int('<svg' in row['figure'])
+                assert page.evaluate('''()=>[...document.querySelectorAll('.conditions, article>svg')].every(e=>{
+                    const r=e.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.height>0})''')
+            assert page.locator('#pace').count()==1
             for i,q in enumerate(row['parts']):
                 el=page.locator('fieldset').nth(i)
                 if q['formula']:
@@ -44,7 +50,7 @@ def run(browser,html,c,route,miss):
                 if n==1 or n==route and i==0:
                     page.reload()
                     expect(radio).to_be_checked()
-                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>x.startsWith('isolated.r5b.')).length===1 &&
+                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>x.startsWith('isolated.r5c.')).length===1 &&
                         !Object.values(localStorage).some(x=>/"(correct|lines|rationales|packed)":/.test(x))""")
             if n<len(c.questions):button('次へ').evaluate('(b)=>b.click()')
         click('問題一覧')

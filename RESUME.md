@@ -82,3 +82,6 @@ Aは電力2023上・2021・2020、理論2023上・2022下・2022上。元設問�
 ## R5b 隔離CBT（da107c5から）
 CloudはSSHのみ。既存Courseとoffline_pageを使用。非公開作業域で python -m tools.specialist.r5_cbt 入力R5b.zip R5b-CBT.html、python -m tools.specialist.r5_mobile 入力R5b.zip R5b-CBT.html。実データ・テンプレート・本番登録・正式DBは変更しない。元の受験履歴と位置保存を両方隔離。配布版に採点情報を同梱するためソース解析への秘匿性はない。提出前の表示・保存履歴には正答を出さない。
 旧統合 mobile.sh を私有pack内で1回実施（8ケース通過）。別途、R5b HTMLは管理下Chromiumのfile直開き制限によりPlaywrightで同じバイト列をオフラインのテスト用originに供給。360×800、12回18経路、100点と誤答95点、MathML・再開・解説復習・選択採点・保存分離PASS。専門テスト51件通過。非公開Drive R5b-CBT.html 所有者のみ、読戻し一致 SHA256 0108620312cb5fa35d0e77e448c6b08e2c73c3c96ffe6bd7bca16763e6b8d5dc。AQUOS R6 Braveでローカル起動・保存再開・横向き表示・選択採点は本人実機で未確認。法規119件HOLD維持、正式承認・本番反映なし。
+
+## R5c 表示改訂（8863316から）
+入力は非公開R5bのまま。python -m tools.specialist.r5_cbt power-theory-r5b.zip R5c-CBT.html で生成し r5_mobile に同じ2引数を渡す。条件表122大問、SVG40大問。直列共振は未収録で描画関数のXMLのみ確認。Pace 5e8c9e6bの配色・選択肢・ヘッダー・タイマー・解答進捗を既存CBT向けに部分移植。f10c6c84のMathML行保持を適用。別アプリの全画面遷移は移植せず。R5bとの採点データ・解説・選択肢・配点一致。履歴はr5c専用。専門51件、mobile.sh一回8件、360px全12回18経路と95点ケース通過。Brave実機は未確認。非公開Drive R5c-CBT.html 読戻し・所有者のみ確認、SHA256 58179dc40c278e06585b35a0164d08a13bc7693d05b9620e72bf946c780275b8。正式登録なし。
