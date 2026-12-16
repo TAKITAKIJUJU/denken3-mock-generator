@@ -46,9 +46,38 @@ def certify(q):
         unit=dict(wind='kW',iron='kW',current='A',flow='m³/s',hydro='kW',drop='V',loss='kW',efficiency='%',parallel='kVA')[k]
         if any(not x.endswith(' '+unit) for x in q['choices']):raise Hold()
         vals=[D(x.split()[0]) for x in q['choices']]
+        from .quality import order
+        order(vals)
         rounded=y.quantize(D('.01'),rounding=ROUND_HALF_UP)
         if (len(vals)!=5 or len(set(vals))!=5 or min(vals)<=0 or
             any(v.as_tuple().exponent!=-2 for v in vals) or abs(y-rounded)>=D('.0049999999')
             or rounded not in vals or vals.index(rounded)+1!=q['answer'] or
             any(abs(x-z)<D('.03') for x,z in zip(sorted(vals),sorted(vals)[1:]))):raise Hold()
         return rounded
+
+def power(f,d):
+    with localcontext() as c:
+        c.prec=48
+        a=list(map(lambda v:D(str(v)),d))
+        if f=='hydro':
+            h,q,t,g,hours=a
+            energy=9800*h*q*hours*(t/100)*(g/100)/1000000
+            return [(energy*1000/hours,'kW'),(energy,'MWh')]
+        if f=='thermal':
+            mass,heat,eta,aux=a
+            station=mass*heat*eta*aux/36000
+            return [(station*(100/aux-1),'MW')]
+        if f=='line':
+            p,v,pf,r,x=a
+            q=p*((100/pf)**2-1).sqrt()
+            i=((p*p+q*q)/(3*v*v)).sqrt()
+            return [(i,'A'),((p*r+q*x)/v,'V')]
+        if f=='transformer':
+            s,h,l,w,fe,cu,pf=a
+            loss=24*fe+cu*(h*h*w+l*l*(24-w))/10000
+            energy=s*pf*(h*w+l*(24-w))/10000
+            return [(loss,'kWh'),(100-100*loss/(energy+loss),'%')]
+        if f=='capacitor':
+            p,cos1,cos2=a
+            return [(((p*100/cos1)**2-p*p).sqrt()-((p*100/cos2)**2-p*p).sqrt(),'kvar')]
+        raise Hold('family')

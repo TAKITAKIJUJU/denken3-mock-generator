@@ -36,3 +36,12 @@ def test_bad_paper(paper,mutation):
         a=rows[0]['parts'][0]
         a['answer']=a['answer']%5+1
     with pytest.raises(Hold):validate(changed)
+
+@pytest.mark.parametrize('case',['order','leak','duplicate'])
+def test_numeric_gate(paper,case):
+    bad=deepcopy(paper)
+    a,b=bad['rows'][14]['parts']
+    if case=='order':a['choices'].reverse()
+    if case=='duplicate':a['choices'][1]=a['choices'][0]
+    if case=='leak':b['stem']='(a) '+a['choices'][a['answer']-1]+b['stem']
+    with pytest.raises(Hold):validate(bad)

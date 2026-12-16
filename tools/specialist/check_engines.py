@@ -16,7 +16,7 @@ def schema(q):
 
 def main():
     path='data/past_exams/power.jsonl'
-    parts=ke.extract(path)
+    parts=ke.strict(ke.extract(path))
     save('data/knowledge_parts/power_parts.jsonl',parts)
     print(len(parts),Counter(x['topic'] for x in parts),Counter(x['truth'] for x in parts))
     calc=[generate(k,i) for k in KINDS for i in range(24)]

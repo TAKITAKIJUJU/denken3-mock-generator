@@ -35,7 +35,7 @@ def extract(path):
     return [v[0] for v in candidates.values() if len({a['truth'] for a in v})==1]
 
 def distinct(a,b):
-    if a['source']==b['source'] or a['point'] in b['point'] or b['point'] in a['point']:return False
+    if similar(a['text'],b['text']) or a['source']==b['source'] or a['point'] in b['point'] or b['point'] in a['point']:return False
     return SequenceMatcher(None,norm(a['text']),norm(b['text'])).ratio()<.57
 
 def generate(parts,topic,seed,correct=False,used=()):
@@ -54,6 +54,23 @@ def generate(parts,topic,seed,correct=False,used=()):
         if len(matches)!=1:raise ValueError('ambiguous')
         reasons=[('正しい。' if p['truth'] else '誤り。')+p['basis'] for p in group]
         return dict(kind='knowledge',topic=topic,seed=seed,stem=topic+'に関する記述で、'+('正しい' if correct else '誤っている')+'ものを一つ選べ。',
-            choices=[p['text'] for p in group],answer=matches[0],reasons=reasons,explanation=reasons[matches[0]-1],
+            choices=[p['text'] for p in group],answer=matches[0],reasons=reasons,explanation=' '.join(f'({j}) {reason}' for j,reason in enumerate(reasons,1)),
             references=[(p['source'],p['position']) for p in group],points=[p['point'] for p in group],select_true=correct)
     raise ValueError('insufficient independent statements: '+topic)
+
+def standalone(s):
+    return (isinstance(s,str) and len(s)>=15 and s.rstrip().endswith(('。','．'))
+            and not re.search(r'[�□■◆※@{}<>]|[a-zA-Z]{8,}|[、。，]{2}|上記|下記|前述|後述|前項|この|その|これら|それら|図[のに示中]|表[のに示中]|同方式|当該|前者|後者|選択肢|本問|空欄|^なお|^ただし|^また|^したがって',s)
+            and all(s.count(a)==s.count(b) for a,b in [('（','）'),('(',')'),('「','」')]))
+
+def strict(parts):
+    return [p for p in parts if standalone(p['text']) and standalone(p['basis'])
+            and re.search(r'^.{3,45}(?:は|では|が|には|において|の場合)',p['text'])
+            and not re.match('^(?:同|この|これ|それ|その|一方|以上|以下|特に、)',p['text'])]
+
+def similar(s,t):
+    def grams(x):
+        x=norm(x)
+        return {x[i:i+3] for i in range(len(x)-2)}
+    a,b=grams(s),grams(t)
+    return len(a & b) > .34*min(len(a),len(b))

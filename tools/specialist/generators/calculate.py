@@ -83,7 +83,7 @@ def generate(kind,seed=None,blocked=(),fixed=None):
             stem,u,why,y,wrong=solve(kind,d)
             options=[(y,'正しい。'+why)]+wrong
             if any(abs((v*100)%1-.5)<1e-8 for v,_ in options):continue
-            r.shuffle(options)
+            options.sort(key=lambda x:x[0])
             labels=[f'{v:.2f} {u}' for v,_ in options]
             q=dict(kind=kind,seed=seed,givens=d,stem=stem+'を小数第2位まで求めよ（第3位を四捨五入）。',choices=labels,
                    answer=labels.index(f'{y:.2f} {u}')+1,explanation=why+f' よって {y:.2f} {u}。',reasons=[m for _,m in options])

@@ -1,57 +1,42 @@
-"""Offline assembly candidates only. No use grants, publication or learner state."""
-import argparse, json, random, secrets, sys, re
-from pathlib import Path
+"""Local batch builder. Answer keys and reviewer metadata never enter the question view."""
+import argparse,json,random,secrets,sys
 from collections import Counter
-from fractions import Fraction as F
+from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from tools.specialist import knowledge_engine as ke
-from tools.specialist.generators.calculate import generate, draw
-from tools.specialist.generators.verify import certify,Hold
-from tools.specialist.check_engines import schema,save
+from tools.specialist.generators.calculate import generate
+from tools.specialist.generators.verify import certify,Hold,power
+from tools.specialist.generators.quality import linked
+from tools.specialist.generators.power import block
+from tools.specialist.check_engines import save,schema
 
-def pair(family,r):
-    seed=lambda:r.getrandbits(60)
-    for _ in range(300):
-        try:
-            if family=='hydro':
-                h=r.choice([50,100,150])
-                t,g=r.choice([80,90]),r.choice([90,95])
-                q=r.choice([5,10,15,20])
-                p=F(98*h*t*g*q,100000)
-                if p.denominator!=1:continue
-                a=generate('flow',seed(),fixed=[h,t,g,int(p)])
-                b=generate('hydro',seed(),fixed=[h-10,t,g,q])
-                note='同じ水力発電所で、効率と使用水量を保ったまま有効落差だけを変える。'
-            elif family=='line':
-                d=draw('drop',r)
-                a=generate('drop',seed(),fixed=d)
-                b=generate('loss',seed(),fixed=d)
-                note='同じ線路の同じ運転点について、電圧と電力の両面から考える。'
-            else:
-                s,l,p,e,c=draw('iron',r)
-                e=96
-                f=F(s*l*p*(100-e),10000*e)-F(c*l*l,10000)
-                if f<=0 or f.denominator not in (1,2,4,5,10,20,25,50,100):continue
-                a=generate('iron',seed(),fixed=[s,l,p,e,c])
-                b=generate('efficiency',seed(),fixed=[s,100-l//2,p,float(f),c])
-                note='同じ変圧器を定格電圧で使い、負荷率を変更する。鉄損は一定とする。'
-            # The first result must not appear as a given in the second stem.
-            if family=='hydro':
-                b['stem']=b['stem'].replace(f'使用水量が {q} m³/s','使用水量が (a) の値')
-            if family=='transformer':
-                b['stem']=b['stem'].replace(f'鉄損は一定で {float(f)} kW','鉄損は (a) の値')
-            return note,[a,b]
-        except Hold:continue
-    raise Hold(family)
+def balance(rows,r,quota):
+    free=[]
+    for row in rows:
+        for q in row['parts']:
+            if q['kind']=='knowledge':free.append(q)
+            else:quota[q['answer']]-=1
+    if min(quota.values())<0:raise Hold('quota')
+    pos=list(quota.elements())
+    r.shuffle(pos)
+    for q,n in zip(free,pos,strict=True):
+        i,j=q['answer']-1,n-1
+        for field in ('choices','references','points','reasons'):
+            x=q[field];x[i],x[j]=x[j],x[i]
+        q['answer']=n
+        q['explanation']=' '.join(f'({i}) {s}' for i,s in enumerate(q['reasons'],1))
 
 def validate(paper):
+    theory=paper['subject']=='theory'
     rows=paper['rows']
-    if len(rows)!=17 or len({x['family'] for x in rows})!=17:raise Hold('family')
+    if len(rows)!=17+theory or len({x['family'] for x in rows})!=len(rows):raise Hold('family')
+    if paper['minutes']!=90 or paper['maximum']!=100:raise Hold('profile')
     keys=[];used=set();points=set()
     for i,row in enumerate(rows,1):
         a=i<=14
         if (row['number'],row['section'],len(row['parts']))!=(i,'A' if a else 'B',1 if a else 2):raise Hold('frame')
         for q in row['parts']:
+            if len(set(q["choices"]))!=5:raise Hold("duplicate")
             schema(q)
             if q['kind']=='knowledge':
                 for (uid,_),point in zip(q['references'],q['points'],strict=True):
@@ -59,68 +44,75 @@ def validate(paper):
                     used.add(uid);points.add((q['topic'],point))
                 if sum(s.startswith('正しい。')==q['select_true'] for s in q['reasons'])!=1:raise Hold('key')
                 if q['reasons'][q['answer']-1].startswith('正しい。')!=q['select_true']:raise Hold('key')
-            else:
-                check=q
-                if '(a) の値' in q['stem']:
-                    previous=certify(row['parts'][0])
-                    pos,unit=(3,'m³/s') if q['kind']=='hydro' else (3,'kW')
-                    if previous!=F(str(q['givens'][pos])):raise Hold('carry')
-                    check=q|dict(stem=q['stem'].replace('(a) の値',f'{previous} {unit}'))
-                certify(check)
+            elif q['kind'] in ('wind','parallel'):certify(q)
             if q['marks']!=5:raise Hold('marks')
             keys.append(q['answer'])
-        if not a:
-            u,v=row['parts']; d=u['givens']; z=v['givens']
-            if row['family']=='hydro':
-                if d[1:3]!=z[1:3] or F(98*d[0]*d[1]*d[2]*z[3],100000)!=d[3]:raise Hold('flow')
-            elif row['family']=='line':
-                if z!=d:raise Hold('line')
-            elif d[0]!=z[0] or d[2]!=z[2] or d[4]!=z[4] or certify(u)!=F(str(z[3])):raise Hold('iron')
-    if len(keys)*5!=100 or max(Counter(keys).values())>=8 or any(x==y==z for x,y,z in zip(keys,keys[1:],keys[2:])):raise Hold('positions')
+        if row['parts'][0]['kind'] not in ('wind','parallel','knowledge'):
+            if theory:
+                from tools.specialist.generators.theory.verify import compute
+                linked(row,compute)
+            else:linked(row,power)
+    if any(x==y==z for x,y,z in zip(keys,keys[1:],keys[2:])):raise Hold('positions')
+    if theory:
+        if paper.get('choose_one')!=[17,18]:raise Hold('optional')
+        for chosen in (17,18):
+            if sum(q['marks'] for row in rows if row['number']<=16 or row['number']==chosen for q in row['parts'])!=100:raise Hold('total')
+    elif len(keys)!=20 or set(Counter(keys).values())!={4}:raise Hold('total')
     return keys
 
 def assemble(parts,seed):
     r=random.Random(seed)
-    topics='汽力発電 水力発電 汽力発電 原子力発電 wind 新エネルギー 変電設備 parallel 送電 送電 地中送電 変電設備 配電 電気材料'.split()
-    for _ in range(200):
+    topics='汽力発電 水力発電 thermal 原子力発電 wind 新エネルギー 変電設備 parallel 送電 capacitor 地中送電 変電設備 配電 電気材料'.split()
+    for _ in range(300):
         rows=[];used=set();points=set()
         try:
-            for t in topics:
+            for t in topics+['hydro','line','transformer']:
                 if t in ('wind','parallel'):
-                    q=generate(t,r.getrandbits(60));family=t
+                    q=generate(t,r.getrandbits(60));row=dict(family=t,parts=[q])
+                elif t.isascii():row=block(t,r)
                 else:
                     pool=[x for x in parts if (x['topic'],x['point']) not in points]
                     q=ke.generate(pool,t,r.getrandbits(60),False,used)
                     used.update(uid for uid,_ in q['references'])
                     points.update((t,s) for s in q['points'])
-                    family=t+'/'+q['points'][q['answer']-1]
-                rows.append(dict(number=len(rows)+1,section='A',family=family,parts=[q]))
-            for family in ('hydro','line','transformer'):
-                note,qs=pair(family,r)
-                rows.append(dict(number=len(rows)+1,section='B',family=family,stem=note,parts=qs))
-            for row in rows:
+                    row=dict(family=t+'/'+q['points'][q['answer']-1],parts=[q])
+                row.update(number=len(rows)+1,section='A' if len(rows)<14 else 'B')
                 for q in row['parts']:q['marks']=5
+                rows.append(row)
+            balance(rows,r,Counter({i:4 for i in range(1,6)}))
             paper=dict(seed=seed,subject='power',minutes=90,maximum=100,status='candidate',rows=rows)
             validate(paper)
             return paper
         except ValueError:continue
     raise Hold('assembly')
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument('--seed',type=int);p.add_argument('--count',type=int,default=3)
-    args=p.parse_args()
-    if args.count<1:p.error('positive count required')
-    seed=args.seed if args.seed is not None else secrets.randbits(60)
-    parts=list(map(json.loads,Path('data/knowledge_parts/power_parts.jsonl').open()))
-    batch=[assemble(parts,seed+i) for i in range(args.count)]
-    save('data/generated/power_mocks.jsonl',batch)
-    questions=[]
+
+def run(subject,count,seed):
+    if subject=='power':
+        raw=ke.extract('data/past_exams/power.jsonl')
+        parts=ke.strict(raw)
+        print('knowledge',len(raw)-len(parts),'removed',len(parts),'kept')
+        batch=[assemble(parts,seed+i) for i in range(count)]
+    else:
+        from tools.specialist.generators.theory import build
+        parts,batch=build(seed,count)
+    save(f'data/knowledge_parts/{subject}_parts.jsonl',parts)
+    questions=[];stats=Counter()
     for paper in batch:
-        questions.append(dict(subject='power',minutes=90,maximum=100,rows=[
+        stats.update(validate(paper))
+        questions.append(dict(subject=subject,minutes=90,maximum=100,choose_one=paper.get('choose_one',[]),rows=[
             dict(number=row['number'],section=row['section'],stem=row.get('stem',''),parts=[
                 dict(stem=q['stem'],choices=q['choices'],marks=q['marks']) for q in row['parts']])
             for row in paper['rows']]))
-    save('data/generated/power_questions.jsonl',questions)
-    if len({json.dumps(x) for x in questions})!=args.count:raise Hold('duplicate paper')
-    print('PASS',len(batch),'papers',sum(len(validate(x)) for x in batch),'parts')
-if __name__=='__main__':main()
+    if max(stats.values())-min(stats.values())>1:raise Hold('bias')
+    if len({json.dumps(x) for x in questions})!=count:raise Hold('duplicate paper')
+    save(f'data/generated/{subject}_mocks.jsonl',batch)
+    save(f'data/generated/{subject}_questions.jsonl',questions)
+    print('PASS',subject,len(batch),stats)
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('--seed',type=int);p.add_argument('--count',type=int,default=5)
+    p.add_argument('--subject',choices=['power','theory','both'],default='power')
+    args=p.parse_args()
+    if args.count<1:p.error('positive count required')
+    for s in (['power','theory'] if args.subject=='both' else [args.subject]):
+        run(s,args.count,args.seed if args.seed is not None else secrets.randbits(60))
