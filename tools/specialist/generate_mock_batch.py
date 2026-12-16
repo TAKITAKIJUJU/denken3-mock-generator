@@ -30,6 +30,7 @@ def validate(paper):
     theory=paper['subject']=='theory'
     rows=paper['rows']
     if len(rows)!=17+theory or len({x['family'] for x in rows})!=len(rows):raise Hold('family')
+    if theory and [x['family'] for x in rows[14:17]]!=['series','star','meters']:raise Hold('required')
     if paper['minutes']!=90 or paper['maximum']!=100:raise Hold('profile')
     keys=[];used=set();points=set()
     for i,row in enumerate(rows,1):
@@ -56,6 +57,9 @@ def validate(paper):
     if theory:
         if paper.get('choose_one')!=[17,18]:raise Hold('optional')
         for chosen in (17,18):
+            scored=keys[:18]+keys[18:20] if chosen==17 else keys[:18]+keys[20:22]
+            if len(Counter(scored))!=5 or max(Counter(scored).values())>5 or min(Counter(scored).values())<3:raise Hold('optional balance')
+            if any(x==y==z for x,y,z in zip(scored,scored[1:],scored[2:])):raise Hold('optional run')
             if sum(q['marks'] for row in rows if row['number']<=16 or row['number']==chosen for q in row['parts'])!=100:raise Hold('total')
     elif len(keys)!=20 or set(Counter(keys).values())!={4}:raise Hold('total')
     return keys
@@ -86,6 +90,19 @@ def assemble(parts,seed):
         except ValueError:continue
     raise Hold('assembly')
 
+def grade(paper,responses,choice=None):
+    validate(paper)
+    options=paper.get('choose_one',[])
+    if (options and choice not in options) or (not options and choice is not None):raise Hold('selection')
+    total=0
+    for row in paper['rows']:
+        if row['number'] in options and row['number']!=choice:continue
+        for j,q in enumerate(row['parts'],1):
+            given=responses.get((row['number'],j))
+            if given is not None and (type(given)!=int or not 1<=given<=5):raise Hold('response')
+            if given==q['answer']:total+=q['marks']
+    return total
+
 def run(subject,count,seed):
     if subject=='power':
         raw=ke.extract('data/past_exams/power.jsonl')
@@ -99,10 +116,20 @@ def run(subject,count,seed):
     questions=[];stats=Counter()
     for paper in batch:
         stats.update(validate(paper))
+        correct={(row['number'],j):q['answer'] for row in paper['rows'] for j,q in enumerate(row['parts'],1)}
+        for selected in paper.get('choose_one',[None]):
+            if grade(paper,correct,selected)!=100 or grade(paper,{},selected)!=0:raise Hold('scoring')
+            if selected:
+                partial={k:v for k,v in correct.items() if k[0]!=selected}
+                if grade(paper,partial,selected)!=90:raise Hold('option leakage')
         questions.append(dict(subject=subject,minutes=90,maximum=100,choose_one=paper.get('choose_one',[]),rows=[
             dict(number=row['number'],section=row['section'],stem=row.get('stem',''),parts=[
                 dict(stem=q['stem'],choices=q['choices'],marks=q['marks']) for q in row['parts']])
             for row in paper['rows']]))
+    if subject=='theory' and count%5==0:
+        for chosen in (17,18):
+            distribution=Counter(q['answer'] for p in batch for x in p['rows'] if x['number']<=16 or x['number']==chosen for q in x['parts'])
+            if len(distribution)!=5 or len(set(distribution.values()))!=1:raise Hold('route bias')
     if max(stats.values())-min(stats.values())>1:raise Hold('bias')
     if len({json.dumps(x) for x in questions})!=count:raise Hold('duplicate paper')
     save(f'data/generated/{subject}_mocks.jsonl',batch)

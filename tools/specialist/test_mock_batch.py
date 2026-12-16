@@ -45,3 +45,20 @@ def test_numeric_gate(paper,case):
     if case=='duplicate':a['choices'][1]=a['choices'][0]
     if case=='leak':b['stem']='(a) '+a['choices'][a['answer']-1]+b['stem']
     with pytest.raises(Hold):validate(bad)
+
+def test_theory_choice_and_carry():
+    from tools.specialist.generators.theory import build
+    from tools.specialist.generate_mock_batch import grade
+    if not Path('data/past_exams/theory.jsonl').exists():
+        pytest.skip('requires private catalog')
+    _,papers=build(20270101,1)
+    p=papers[0]
+    all_answers={(r['number'],i):q['answer'] for r in p['rows'] for i,q in enumerate(r['parts'],1)}
+    for selected in (17,18):
+        assert grade(p,all_answers,selected)==100
+        missing={a:b for a,b in all_answers.items() if a[0]!=selected}
+        assert grade(p,missing,selected)==90
+    for bad in (None,16,19):
+        with pytest.raises(Hold):grade(p,all_answers,bad)
+    p['rows'][14]['parts'][1]['givens']=list(range(5))
+    with pytest.raises(Hold):validate(p)

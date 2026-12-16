@@ -57,3 +57,9 @@
 ## 品質改訂2（直前641423c）
 - python -m tools.specialist.generators.theory.audit ../launch/check/experiments/rlc/mna.py。6系統21形式を各10件、210大問290欄の別式照合PASS。直列交流はさらに固定W3の独立プロセス10件、共振は既存の複素MNAを使用。値の確定しない境界はHOLD。
 - 理論598掲載行から単独命題候補30件を抽出して査読待ち。電力型の正誤注釈がないので、9分野の原典キーワードに対応付けた規則から108パーツを別生成。原文の直接抽出とは区別。9分野各20問、計180件でキー・根拠・論点・異なる参照元を照合。原典から個別に真偽を証明したものではない。次は選択式Bの採点を含む統合。
+
+## 品質改訂3（直前7cafb57）
+- 専用枝のルートで source ../launch/venv/bin/activate。python tools/specialist/validate_release.py ../launch/check/experiments/rlc/mna.py ../launch/power-theory-r4.zip で非公開の過去問データから一括生成・検算。模試だけの再現は python tools/specialist/generate_mock_batch.py --subject both --seed 20270101 --count 5。
+- 電力5回100欄、理論5回110掲載欄。数値は50+90欄を別式照合、理論の直列交流はW3でも照合。正答各20/22。理論は問17・18いずれの採点経路でも100点、選ばない方を除外。系列は同一回で重複なし（論点タグと計算形式基準、回をまたぐ再使用あり）。python -m pytest -q tools/specialist 33 PASS。
+- 非公開Drive power-theory-r4.zip 所有者のみ。読戻し同一、15ファイルのハッシュとZIP検査PASS。SHA256 6f2f1bd22c17db5d47fde37fe924422fcf501a43940f97d88b81e20f472adada。
+- 計算は表示値を別式に代入し境界を保留する限定モデル。知識は出典・規則との整合検証。公式難易度、文章と誤答の教育的妥当性、正式な年度別／完全新作認定は未確定。次は専門校正後に隔離CBT登録、ブラウザで保存・再開・選択採点・復習・分析、AQUOS R6 Brave実機、本人の用途承認と別途本番許可。保護対象変更なし。
