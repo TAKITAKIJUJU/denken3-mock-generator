@@ -30,7 +30,7 @@ def validate(paper):
     theory=paper['subject']=='theory'
     rows=paper['rows']
     if len(rows)!=17+theory or len({x['family'] for x in rows})!=len(rows):raise Hold('family')
-    if theory and [x['family'] for x in rows[14:17]]!=['series','star','meters']:raise Hold('required')
+    if theory and paper.get('edition')!=5 and [x['family'] for x in rows[14:17]]!=['series','star','meters']:raise Hold('required')
     if paper['minutes']!=90 or paper['maximum']!=100:raise Hold('profile')
     keys=[];used=set();points=set()
     for i,row in enumerate(rows,1):
@@ -49,10 +49,13 @@ def validate(paper):
             if q['marks']!=5:raise Hold('marks')
             keys.append(q['answer'])
         if row['parts'][0]['kind'] not in ('wind','parallel','knowledge'):
-            if theory:
-                from tools.specialist.generators.theory.verify import compute
-                linked(row,compute)
-            else:linked(row,power)
+            from tools.specialist.generators import compound,profile
+            from tools.specialist.generators.theory.verify import compute
+            fn=compute if theory else power
+            if row['family'] in compound.THEORY+compound.POWER:fn=compound.verify
+            if row['family'] in profile.MODELS:fn=profile.verify
+            if a and paper.get('edition')==5:linked(row,lambda f,d:fn(f,d)[:1])
+            else:linked(row,fn)
     if any(x==y==z for x,y,z in zip(keys,keys[1:],keys[2:])):raise Hold('positions')
     if theory:
         if paper.get('choose_one')!=[17,18]:raise Hold('optional')

@@ -1,5 +1,5 @@
 import math
-from .quality import numeric,render,linked
+from .quality import fmt,numeric,render,linked
 from .verify import power,Hold
 
 def block(f,r):
@@ -34,7 +34,7 @@ def block(f,r):
             text='三相負荷の遅れ力率を、並列コンデンサで指定した遅れ力率に改善する。電圧と有効電力は一定とする。'
             labels=['有効電力〔kW〕','改善前力率〔%〕','改善後力率〔%〕']
             u,v=[p*math.tan(math.acos(i/100)) for i in (a,b)]
-            args=[('コンデンサの三相合計容量','kvar',u-v,f'電力三角形から Q = P tanθ。tanθ = √(1 − cos²θ)/cosθ。改善前後の無効電力は {p} × tanθ で、約 {u:.3f} と {v:.3f} kvar。差を丸め前に求める。',[(u,'力率を1にした。'),(v,'改善後の残りを求めた。'),(u+v,'差でなく和を取った。')])]
+            args=[('コンデンサの三相合計容量','kvar',u-v,f'電力三角形から Q = P tanθ。tanθ = √(1 − cos²θ)/cosθ。改善前後の無効電力は {p} × tanθ で、約 {fmt(u)} と {fmt(v)} kvar。差を丸め前に求める。',[(u,'力率を1にした。'),(v,'改善後の残りを求めた。'),(u+v,'差でなく和を取った。')])]
         else:
             s,a,b,h,i,w,k=d=[c([300,500,750]),c([80,90,100]),c([30,40,50]),c([8,10,12]),c([.75,1.25,1.8]),c([3.1,4.3,5.2]),c([80,90])]
             text='変圧器の鉄損は一定で銅損は負荷率の二乗に比例する。残りの時間は軽負荷で、力率は終日一定。他の損失はない。'

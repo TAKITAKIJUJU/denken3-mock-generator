@@ -8,7 +8,7 @@ def natural(s):
     if isinstance(s,list):return [natural(x) for x in s]
     if isinstance(s,dict):return {k:natural(v) for k,v in s.items()}
     if not isinstance(s,str):return s
-    for old,new in [('非零の値','0でない値'),('非零','0でない'),('の一乗に比例','に比例'),('であるところの','である'),('故に','したがって'),('零である','0である'),('零になる','0になる'),('零となる','0となる'),('に於いて','において')]:
+    for old,new in [('非零である','0にならない'),('非零の値','0でない値'),('非零','0でない'),('の一乗に比例','に比例'),('であるところの','である'),('故に','したがって'),('零である','0である'),('零になる','0になる'),('零となる','0となる'),('に於いて','において')]:
         s=s.replace(old,new)
     return s
 

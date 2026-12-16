@@ -154,6 +154,43 @@ def verify(f,d):
     current=h/complex(a,w*l/1000)
     return [(-current.imag*1e6/h/w,'μF'),(current.real,'A')]
 
+def distractors(f,d,i,y):
+    if f=='fault':
+        s,t,z,v=d
+        if i:
+            return [(y/sqrt(3),'線間電圧をさらに √3 倍した。'),
+                    (y*z/(z+100*t/s),'変圧器分の比率を再度掛けた。'),
+                    (y/(1+z/100),'変圧器の電圧降下を二重計上した。'),
+                    (y*(1+z/100),'定格電圧にリアクタンス分を加算した。'),
+                    (s/(sqrt(3)*v),'電源側だけで計算した。')]
+        return [(100*t/z,'電源を無限大とした。'),
+                (t/(t/s+2*z/100),'変圧器分を二重に加算した。'),
+                (t/(2*t/s+z/100),'電源分を二重に加算した。'),
+                (t/(t/s+z/10),'百分率の桁を誤った。'),
+                (t/(t/s+z/200),'変圧器を二台並列とした。')]
+    if f=='share':
+        a,b,c,h=d
+        t=a*b/(a+b)
+        v=t*h/(t+c)
+        if i:
+            return [(c*v*v/2,'C の分だけを求めた。'),
+                    (t*v*v/2,'直列枝の分だけを求めた。'),
+                    (y*2,'エネルギーの係数を忘れた。'),
+                    ((t+c)*h*h/8,'電圧を一律に半分とした。'),
+                    (t*h*h/2-y,'散逸したエネルギーを求めた。'),
+                    (y/2,'直列素子数で再度割った。')]
+        return [(h-v,'電圧の減少分を求めた。'),
+                (v*t/c,'直列合成容量と C の比をもう一度掛けた。'),
+                (h*(a+b)/(a+b+c),'最初の二個を並列合成した。'),
+                (v*b/(a+b),'直列枝の一つの電圧を答えた。'),
+                (v*a/(a+b),'直列枝の他方の電圧を答えた。'),
+                (h*b/(b+c),'A を省略した。'),
+                (h*t/(t+2*c),'追加した容量を二重に数えた。')]
+    if f=='decay' and not i:
+        u,a,b,t=d
+        return [(u*exp(-t/a/b*k),'時定数に余分な倍率を入れた。') for k in (.5,2,.333,3,.25,4,.8,1.25)]
+    return []
+
 def block(f,r,positions=(None,None)):
     for _ in range(120):
         text,p,*tasks=recipe(f,r)
@@ -161,7 +198,7 @@ def block(f,r,positions=(None,None)):
             parts=[]
             for i,(task,key) in enumerate(zip(tasks,positions)):
                 name,u,y,s,z,m=task
-                parts.append(numeric(list(p.values()),f,('(a) の結果を用いて求めた' if i else '')+name,u,y,s,r,key,[(z,m)]))
+                parts.append(numeric(list(p.values()),f,('(a) の結果を用いて求めた' if i else '')+name,u,y,s,r,key,[(z,m)]+distractors(f,list(p.values()),i,y)))
             row=dict(family=f,stem=render(text,p),parts=parts)
             linked(row,lambda k,d:verify(k,d)[:len(parts)])
             return row
