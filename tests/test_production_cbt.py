@@ -68,11 +68,8 @@ def test_production_mobile():
                 assert page.locator(".picker h3").inner_text() == subject+" ｜ "+kind
                 assert page.locator(".supply").inner_text() == "準備中／0件"
                 if kind == "過去問そのまま":
-                    for span in (15, 31):
-                        page.locator(".picker select").first.select_option(str(span))
-                        years = page.locator(".picker select").last
-                        assert years.locator("option").count() == span+1
-                        years.select_option(index=span)
+                    years = page.locator(".picker select")
+                    assert years.locator("option").all_inner_texts() == ["全年度"]
                 assert page.evaluate("document.documentElement.scrollWidth<=360")
         assert "弱点補強" not in page.locator("body").inner_text()
         assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
@@ -80,15 +77,15 @@ def test_production_mobile():
           app.replaceChildren();
           picker.subject="theory";
           picker.kind="past";
-          picker.span=15;
           courseList=[2025,1995,2010,1994].map(year=>({subject:"theory",kind:"past",year,label:String(year)}));
           fixedCourses();
         }""")
-        assert page.locator(".supply").inner_text() == "1件"
-        page.locator(".picker select").first.select_option("31")
-        assert page.locator(".supply").inner_text() == "3件"
+        assert page.locator(".supply").inner_text() == "4件"
+        assert page.locator(".picker select option").all_inner_texts() == [
+            "全年度", "2025年度", "2010年度", "1995年度", "1994年度",
+        ]
         assert [line.split()[0] for line in page.locator(".supply ~ p").all_inner_texts()] == [
-            "2025", "2010", "1995",
+            "2025", "2010", "1995", "1994",
         ]
         page.locator(".picker select").last.select_option("1995")
         assert page.locator(".supply").inner_text() == "1件"

@@ -152,3 +152,6 @@ python3 "$P/test3.py" && python3 data/private_v24/scripts/validate_v4_explanatio
 
 ## 過去問一覧の年度順
 3科目の過去問一覧を年度降順に変更。同年度内の順序と受験時のコース番号を維持。360px回帰を含む7件PASS。本番 ad1e56c7-f38e-4d26-8dca-e1c11a3083ad、切戻し先 bc34de25-2c0c-4f02-bca5-a64724d582ce。
+
+## 過去問一覧の対象期間
+対象期間の切替を廃止。3科目とも収録全年度を年度降順に表示し、実在する収録年度だけを指定可能にした。360pxを含む回帰7件PASS。本番 6526e2af-86fc-4c7f-8379-e7c0dee252c6。切戻し先 ad1e56c7-f38e-4d26-8dca-e1c11a3083ad。オフラインHTMLは非公開Driveに保存し、所有者のみ・MD5一致を確認。

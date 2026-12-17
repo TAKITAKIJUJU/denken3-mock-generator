@@ -7,7 +7,7 @@ const courseKinds = {
   past:"過去問そのまま",annual:"年度別改変模試",
   original:"本試験再現模試（オリジナル）",topic:"分野別演習"
 };
-const picker = {subject:"theory",kind:"past",span:15,year:"",topic:""};
+const picker = {subject:"theory",kind:"past",year:"",topic:""};
 function productionCourses(){
   const box=element("section",undefined,app);
   box.className="panel home-section picker";
@@ -47,19 +47,14 @@ function productionCourses(){
       input.value=picker[key];
       input.onchange=()=>{
         picker[key]=input.value;
-        if(key==="span") picker.year="";
         refresh();
-        filter.querySelectorAll("select")[key==="year"?1:0].focus();
+        filter.querySelector("select").focus();
       };
     }
     if(picker.kind==="past"){
-      const now=new Date(Date.now()+9*3600000);
-      const fiscalYear=now.getUTCFullYear()-Number(now.getUTCMonth()<3);
-      const latest=rows.length ? Math.max(...rows.map(r=>r.year)) : fiscalYear;
-      select("対象期間","span",[[15,"直近15年分"],[31,"全31年分"]]);
-      select("年度","year",[["","全年度"],...Array.from({length:+picker.span},(_,i)=>[latest-i,(latest-i)+"年度"])]);
-      rows=rows.filter(r=>r.year<=latest && r.year>latest-picker.span &&
-        (!picker.year || r.year===+picker.year))
+      const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>b-a);
+      select("年度","year",[["","全年度"],...years.map(year=>[year,year+"年度"])]);
+      rows=rows.filter(r=>!picker.year || r.year===+picker.year)
         .sort((a,b)=>b.year-a.year);
     } else if(picker.kind==="topic" && rows.length){
       select("分野","topic",[["","全分野"],...Array.from(new Set(rows.map(r=>r.topic)),v=>[v,v])]);
