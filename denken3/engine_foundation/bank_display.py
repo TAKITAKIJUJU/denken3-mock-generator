@@ -8,6 +8,7 @@ UNITS = dict(vin="V", rail="V", vcc="V", vbe="V", vs="V", vz="V",
              rin="Ω", rf="Ω", rb="Ω", rc="Ω", r1="Ω", r2="Ω", re="Ω", rs="Ω", rl="Ω",
              beta="1", pmax="W", r_ohm="Ω", l_h="H", c_f="F", omega_rad_s="rad/s", v_rms="V")
 TARGETS = {
+    "inductance_h": ("自己インダクタンス", "H"),
     "gain": ("符号付き電圧利得", "1"), "vout": ("接地基準の出力電圧", "V"),
     "iin": ("入力電圧源から増幅回路へ流れる電流", "A"),
     "ib": ("ベース電流", "A"), "ic": ("コレクタ電流", "A"),
