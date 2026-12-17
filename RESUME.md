@@ -95,3 +95,7 @@ R5b固定入力、r5_cbt と r5_mobile の出力／検証対象を R5e-CBT.html 
 ## R5f 解説パイロット（3087445から）
 電力年度別A第1回のみ17大問20枠に採点後の2タブを追加。非公開DriveのR5f-CBT.htmlを第3引数にして python -m tools.specialist.r5_cbt power-theory-r5b.zip rebuilt.html R5f-CBT.html で同一バイト再構築可。教材・タブ本文はGit禁止。第三引数なしはR5e。所有者のみ・読戻し一致、SHA256 3e289fc5a21183e74fbc7d098464710469364367fb81d1ec69570b3029cb90a0。
 計算9枠は途中式をPythonで評価し既存の独立検算値と照合、知識11枠は全肢根拠と判定照合。日本語Lint違反0。R5eと全設問、配点、選択肢、正答、既存解説一致。他11回packed同一。専門64、mobile.sh 8、360px全18経路と95点・タブ切替通過。R5f履歴分離。実機確認待ち。正式承認・本番反映なし。
+
+## R5g 参照HTMLに合わせた解説構造化（b318da0から）
+理論306・電力153のHTML内の圧縮データで見出しを確認。法規HTMLは転送上限超過のため本人提供のchoice_reason・combatスキーマと抜粋を参照。電力年度別A第1回20枠のみ。理解3段・攻略4段、手順番号、条件・省略・類題応用を分離。既存の途中式・補足維持。python -m tools.specialist.r5_cbt power-theory-r5b.zip rebuilt.html R5g-CBT.html で同一バイト再構築済み。教材・参照HTML非公開。Drive R5g-CBT.html 所有者のみ読戻し一致 SHA256 d6d70821bed45763c3701a4e206e1ee34af77d9ecd7e8880b8d63a3b4c9b9ff8。
+独立計算9枠、知識11枠55肢、Lint違反0、専門65、mobile.sh 8、360px全18採点経路と95点・タブ切替・他11回フォールバックPASS。実機確認待ち。法規119件HOLD、本番変更なし。

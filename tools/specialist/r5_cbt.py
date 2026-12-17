@@ -73,9 +73,11 @@ def build(src,dest,notes=None):
         if digest(Path(src).read_bytes())!="2c350433a9c643cc5852055933b38efa140af7e39c5ebdccbe4a54c0834646d6":
             raise ValueError("Pilot requires the verified R5b source")
         from .review_tabs import attach,install,supplement
-        attach(payload['courses'][0]['keys'],supplement(notes))
+        sections=supplement(notes)
+        version='R5g' if isinstance(sections['1.1']['easy'],dict) else 'R5f'
+        attach(payload['courses'][0]['keys'],sections)
         for entry in payload['courses']:
-            entry['label']=entry['label'].replace('R5e ','R5f ')
+            entry['label']=entry['label'].replace('R5e ',version+' ')
             entry['view']['label']=entry['label']
     for item in payload['courses']:
         item['packed']=b64(json.dumps(item.pop('keys'),ensure_ascii=False).encode())
@@ -86,9 +88,9 @@ def build(src,dest,notes=None):
         'const key = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base.packed), c=>c.charCodeAt(0))))[part.slot];')
     page,script=surface(page,script)
     if notes:
-        page,script=install(page,script.replace("isolated.r5e","isolated.r5f"))
+        page,script=install(page,script.replace("isolated.r5e","isolated."+version.lower()))
     pin=lambda s:b64(bytes.fromhex(digest(s.encode())))
-    assert pin(original) in page and 'base.keys' not in script and ('isolated.r5f.' if notes else 'isolated.r5e.') in script
+    assert pin(original) in page and 'base.keys' not in script and ('isolated.'+version.lower()+'.' if notes else 'isolated.r5e.') in script
     page=page.replace(original,script).replace(pin(original),pin(script))
     assert 'connect-src' in page and '"correct":' not in page
     Path(dest).write_text(page)

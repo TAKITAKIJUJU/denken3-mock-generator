@@ -11,3 +11,10 @@
 .pilot-panel h3{font-size:1rem;color:#183184;margin:14px 0 3px}
 .pilot-panel li{margin-bottom:10px}
 .pilot-panel ol{padding-left:1.6rem}
+.pilot-panel>h3{padding:.35rem .5rem;background:#edf3ff;border-left:3px solid #294cc0;line-height:1.55}
+.pilot-panel>ol{list-style:decimal;padding-inline-start:1.55rem}
+.pilot-panel>ol>li::marker{color:#183184;font-weight:700;font-variant-numeric:tabular-nums}
+.pilot-panel>ol>li{min-width:0;padding-inline-start:.18rem}
+.pilot-panel .pilot-check,.pilot-panel .pilot-risk{border-radius:8px;padding:.6rem .75rem}
+.pilot-check{background:#eef8f4;color:#144439}
+.pilot-risk{background:#fff4df;color:#693900}

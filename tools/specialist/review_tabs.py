@@ -12,10 +12,38 @@ def supplement(path):
     keys=json.loads(base64.b64decode(payload['courses'][0]['packed']))
     return {slot:v['tabs'] for slot,v in keys.items()}
 
+def validate_sections(key,t):
+    easy,combat=t['easy'],t['tactical']
+    reasons=easy['choice_reason']
+    expected=[s.replace('誤り。誤り。','誤り。') for s in key['rationales']]
+    if reasons!=([] if key['formula'] else expected) or (reasons and len(reasons)!=5):
+        raise ValueError('choice evidence')
+    a=[easy['goal'],easy['originalHint'],easy['conclusion'],*easy['checks'],*reasons]
+    if not easy['checks'] or not easy['steps']:raise ValueError('missing working')
+    for step in easy['steps']:
+        a.append(step['idea'])
+        if not reasons:a.append(step['math'])
+    risk=combat['conditions_and_risks']
+    b=[combat['priority'],*combat['first_glance_cues'],risk['valid_conditions'],
+       risk['error_risks'],combat['transfer_to_unseen'],*combat['what_you_can_ignore']]
+    if combat['fallback_if_blocked']:b.append(combat['fallback_if_blocked'])
+    if not combat['first_glance_cues'] or len(combat['combat_steps'])<2:raise ValueError('missing strategy')
+    for i,step in enumerate(combat['combat_steps'],1):
+        if step['step']!=i:raise ValueError('step order')
+        b.append(step['action'])
+    if set(a)&set(b):raise ValueError('duplicated explanation')
+    for s in a+b:
+        if not s.strip():raise ValueError('empty field')
+        lint(s)
+
 def attach(keys,notes):
     if set(keys)!=set(notes) or len(keys)!=20:raise ValueError('pilot coverage')
     for slot,t in notes.items():
         a,b=t['easy'],t['tactical']
+        if isinstance(a,dict):
+            validate_sections(keys[slot],t)
+            keys[slot]['tabs']=t
+            continue
         if not a or len(b)!=3 or set(a)&set(b):raise ValueError('review content')
         for s in a+b:
             if not s.strip():raise ValueError('blank')
