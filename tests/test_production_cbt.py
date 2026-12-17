@@ -81,12 +81,15 @@ def test_production_mobile():
           picker.subject="theory";
           picker.kind="past";
           picker.span=15;
-          courseList=[2025,2010,1995,1994].map(year=>({subject:"theory",kind:"past",year,label:String(year)}));
+          courseList=[2025,1995,2010,1994].map(year=>({subject:"theory",kind:"past",year,label:String(year)}));
           fixedCourses();
         }""")
         assert page.locator(".supply").inner_text() == "1件"
         page.locator(".picker select").first.select_option("31")
         assert page.locator(".supply").inner_text() == "3件"
+        assert [line.split()[0] for line in page.locator(".supply ~ p").all_inner_texts()] == [
+            "2025", "2010", "1995",
+        ]
         page.locator(".picker select").last.select_option("1995")
         assert page.locator(".supply").inner_text() == "1件"
         assert "1995" in page.locator(".picker [aria-live]").inner_text()

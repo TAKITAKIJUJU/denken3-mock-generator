@@ -149,3 +149,6 @@ python3 -m pytest -q tools/specialist
 python3 "$P/test3.py" && python3 data/private_v24/scripts/validate_v4_explanations.py "$P/dryrun.json" --strict
 ```
 - 最終行は同じ非公開作業環境の three.json を再検査。量産は data/private_v24/02_CODEX_PROMPT_1219_MASS_PROD.md を参照し電力から。tools.specialist.reference_v24.Reference("data/private_v24") の routes と records で対応を確認、audit に表示後の両パネルHTMLを渡し strict を実行。法規は unverified_law と改正注意を維持。過去問そのままへの解説再付与禁止。
+
+## 過去問一覧の年度順
+3科目の過去問一覧を年度降順に変更。同年度内の順序と受験時のコース番号を維持。360px回帰を含む7件PASS。本番 ad1e56c7-f38e-4d26-8dca-e1c11a3083ad、切戻し先 bc34de25-2c0c-4f02-bca5-a64724d582ce。

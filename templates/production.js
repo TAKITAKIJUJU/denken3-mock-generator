@@ -59,7 +59,8 @@ function productionCourses(){
       select("対象期間","span",[[15,"直近15年分"],[31,"全31年分"]]);
       select("年度","year",[["","全年度"],...Array.from({length:+picker.span},(_,i)=>[latest-i,(latest-i)+"年度"])]);
       rows=rows.filter(r=>r.year<=latest && r.year>latest-picker.span &&
-        (!picker.year || r.year===+picker.year));
+        (!picker.year || r.year===+picker.year))
+        .sort((a,b)=>b.year-a.year);
     } else if(picker.kind==="topic" && rows.length){
       select("分野","topic",[["","全分野"],...Array.from(new Set(rows.map(r=>r.topic)),v=>[v,v])]);
     }
