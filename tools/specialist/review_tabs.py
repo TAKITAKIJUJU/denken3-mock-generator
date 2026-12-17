@@ -1,7 +1,7 @@
 """Optional private supplement for one pinned R5e paper."""
 import base64, json, re
 from pathlib import Path
-from .japanese import lint
+from .japanese import lint, lint_knowledge, normalize_reason
 
 def supplement(path):
     src=Path(path).read_text()
@@ -15,9 +15,11 @@ def supplement(path):
 def validate_sections(key,t):
     easy,combat=t['easy'],t['tactical']
     reasons=easy['choice_reason']
-    expected=[s.replace('誤り。誤り。','誤り。') for s in key['rationales']]
+    expected=[normalize_reason(s) for s in key['rationales']]
     if reasons!=([] if key['formula'] else expected) or (reasons and len(reasons)!=5):
         raise ValueError('choice evidence')
+    if reasons:
+        lint_knowledge(key['correct'],easy['conclusion'],reasons)
     a=[easy['goal'],easy['originalHint'],easy['conclusion'],*easy['checks'],*reasons]
     if not easy['checks'] or not easy['steps']:raise ValueError('missing working')
     for step in easy['steps']:
@@ -41,6 +43,14 @@ def attach(keys,notes):
     for slot,t in notes.items():
         a,b=t['easy'],t['tactical']
         if isinstance(a,dict):
+            if not keys[slot]['formula']:
+                # Derive the label from the scoring key, never from display prose.
+                number=keys[slot]['correct']
+                if type(number) is not int or number not in range(1,6):
+                    raise ValueError('invalid key')
+                a=dict(a,conclusion='正答は'+ '①②③④⑤'[number-1]+'です。各肢の根拠を順に確認しましょう。',
+                       choice_reason=[normalize_reason(s) for s in a['choice_reason']])
+                t=dict(t,easy=a)
             validate_sections(keys[slot],t)
             keys[slot]['tabs']=t
             continue

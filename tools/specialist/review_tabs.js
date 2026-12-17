@@ -59,6 +59,9 @@ function pilotPanels(container, review) {
   }
   return original;
 }
+function cleanVerdict(text){
+  return text.replace(/^(正しい|誤り)。(?:\s*(?:正しい|誤り)(?:記述)?。)+/u,"$1。");
+}
 function structuredReview(panels,review){
   const [easy,fast]=panels;
   const {easy:a,tactical:b}=review.tabs;
@@ -78,7 +81,7 @@ function structuredReview(panels,review){
   list(easy,a.steps);
   if(a.choice_reason.length){
     heading(easy,"選択肢の見分け方");
-    list(easy,a.choice_reason.map(action=>({action})));
+    list(easy,a.choice_reason.map(s=>({action:cleanVerdict(s)})));
   }
   heading(easy,"結論と検算");
   line(easy,a.conclusion);

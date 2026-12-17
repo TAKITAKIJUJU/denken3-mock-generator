@@ -99,3 +99,6 @@ R5b固定入力、r5_cbt と r5_mobile の出力／検証対象を R5e-CBT.html 
 ## R5g 参照HTMLに合わせた解説構造化（b318da0から）
 理論306・電力153のHTML内の圧縮データで見出しを確認。法規HTMLは転送上限超過のため本人提供のchoice_reason・combatスキーマと抜粋を参照。電力年度別A第1回20枠のみ。理解3段・攻略4段、手順番号、条件・省略・類題応用を分離。既存の途中式・補足維持。python -m tools.specialist.r5_cbt power-theory-r5b.zip rebuilt.html R5g-CBT.html で同一バイト再構築済み。教材・参照HTML非公開。Drive R5g-CBT.html 所有者のみ読戻し一致 SHA256 d6d70821bed45763c3701a4e206e1ee34af77d9ecd7e8880b8d63a3b4c9b9ff8。
 独立計算9枠、知識11枠55肢、Lint違反0、専門65、mobile.sh 8、360px全18採点経路と95点・タブ切替・他11回フォールバックPASS。実機確認待ち。法規119件HOLD、本番変更なし。
+
+## R5g2 結論・肢別根拠の修正
+前回の検証では採点キーと根拠を確認したが結論の丸数字照合が不足。構造化知識枠はcorrectから結論を構築し、独立したUnicode照合と接頭辞Lintを追加。R5gを第3引数に再構築。11問の結論、3問11肢の接頭辞を修正。他11回と残る教材データ一致。専門75件、360px対象回20枠の採点・タブ切替PASS。非公開Drive R5g2-CBT.html 所有者のみ読戻し一致 SHA256 e63c7cbb1cca985c9dfe002dfb2c9f088e2481af673130d8384721d9e09371ed。保護対象変更なし。
