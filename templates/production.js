@@ -7,6 +7,11 @@ const courseKinds = {
   past:"過去問そのまま",annual:"年度別改変模試",
   original:"本試験再現模試（オリジナル）",topic:"分野別演習"
 };
+function pastTermRank(course) {
+  if (course.term === "second" || /下期/.test(course.label)) return 2;
+  if (course.term === "first" || /上期/.test(course.label)) return 1;
+  return 0;
+}
 const picker = {subject:"theory",kind:"past",year:"",topic:""};
 function productionCourses(){
   const box=element("section",undefined,app);
@@ -29,6 +34,7 @@ function productionCourses(){
   const info=element("p",undefined,box);
   group("出題形式",Object.entries(courseKinds),"kind");
   const filter=element("div",undefined,box);
+  filter.className="course-filter";
   const results=element("div",undefined,box);
   results.setAttribute("aria-live","polite");
   function refresh(){
@@ -37,7 +43,7 @@ function productionCourses(){
       b.setAttribute("aria-pressed",String(b.dataset[key]===picker[key]));
     });
     const [name,score,rule]=examProfiles[picker.subject];
-    info.textContent=score+"　"+rule;
+    info.textContent=score+(picker.kind==="past" && picker.subject==="law" ? "" : "　"+rule);
     filter.replaceChildren();
     let rows=courseList.map((c,i)=>({...c,i})).filter(c=>c.subject===picker.subject && c.kind===picker.kind);
     function select(title,key,options){
@@ -48,14 +54,20 @@ function productionCourses(){
       input.onchange=()=>{
         picker[key]=input.value;
         refresh();
-        filter.querySelector("select").focus();
+        filter.querySelector("select").focus({preventScroll:true});
+        if(key==="year" && picker.year) results.scrollIntoView({block:"nearest"});
       };
     }
     if(picker.kind==="past"){
       const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>b-a);
       select("年度","year",[["","全年度"],...years.map(year=>[year,year+"年度"])]);
+      if(picker.year) button(filter,"全年度に戻す",()=>{
+        picker.year="";
+        refresh();
+        filter.querySelector("select").focus();
+      });
       rows=rows.filter(r=>!picker.year || r.year===+picker.year)
-        .sort((a,b)=>b.year-a.year);
+        .sort((a,b)=>b.year-a.year || pastTermRank(b)-pastTermRank(a));
     } else if(picker.kind==="topic" && rows.length){
       select("分野","topic",[["","全分野"],...Array.from(new Set(rows.map(r=>r.topic)),v=>[v,v])]);
     }
@@ -63,9 +75,14 @@ function productionCourses(){
     const visible=rows.filter(r=>!picker.topic || r.topic===picker.topic);
     element("h3",name+" ｜ "+courseKinds[picker.kind],results);
     element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
+    if(picker.kind==="past") element("p",pastReviewNotice,results).className="secondary";
     for(const r of visible){
-      element("p",r.label+"　"+courseFacts(r),results);
-      button(results,"開始",()=>startConfirmation(r.i),true);
+      const row=element("div",undefined,results);
+      row.className="course-row";
+      const description=element("div",undefined,row);
+      element("strong",r.label,description);
+      element("p",courseFacts(r),description);
+      button(row,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
     }
   }
   refresh();

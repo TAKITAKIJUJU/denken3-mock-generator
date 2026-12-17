@@ -322,6 +322,8 @@ function createDialog(title, style, fill, onClose) {
   return dialog;
 }
 
+const pastReviewNotice = "採点・正誤・正答の確認のみ（解説は非表示）";
+
 function startConfirmation(value, {question = null} = {}) {
   if (busy) return;
   const fixed = typeof value === "number" ? courseList[value] : null;
@@ -337,7 +339,7 @@ function startConfirmation(value, {question = null} = {}) {
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
     element("p", "開始すると計時します。採点結果は提出または締切後に表示します。", inner);
-    element("p", fixed?.versioned && main.hasAttribute("data-cbt-unified") ?
+    element("p", fixed?.kind === "past" ? pastReviewNotice : fixed?.versioned && main.hasAttribute("data-cbt-unified") ?
       (document.documentElement.dataset.cbtChannel==="guest" ? "問題は公式PDFで確認します。" : "法規は教材に表示された基準日を確認してください。") :
       fixed?.versioned ? (personalMode
       ? "本人専用の学習教材です。法規は表示された基準日を確認してください。"
@@ -1173,7 +1175,10 @@ function renderReview(review, target, points) {
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
-  if (review.answerOnly) return;
+  if (review.answerOnly) {
+    element("p", pastReviewNotice, details).className = "secondary";
+    return;
+  }
   if(review.legal){
     element("p","条文根拠　"+review.legal.basis+"　法令基準日　"+review.legal.day,details).className="law-reference";
   }
@@ -1279,7 +1284,10 @@ function renderQuestion() {
     const box = element("div", undefined, article);
     box.className = "route-panel";
     element("p", active(q) ? "選択B・採点対象" : current.selected ? "選択B・採点対象外" : "選択B・未選択", box);
-    if (!active(q) && !current.result) button(box, "このB問題を選ぶ", () => changeRoute(q.number));
+    if (!active(q) && !current.result) {
+      element("p", "回答するには下のボタンを押して採点対象に選んでください", box);
+      button(box, "このB問題を選ぶ", () => changeRoute(q.number));
+    }
     if (!active(q) && current.result) {
       element("small", "この受験では選択されていません。", box);
       const index = courseList.findIndex(c => c.label === current.view.label);
@@ -1310,7 +1318,9 @@ function renderQuestion() {
     if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points);
   }
   navigatorBar.prev.disabled = questionIndex === 0;
-  navigatorBar.next.disabled = questionIndex + 1 === current.view.questions.length;
+  const last = questionIndex + 1 === current.view.questions.length;
+  navigatorBar.next.disabled = last && Boolean(current.result);
+  navigatorBar.next.textContent = last && !current.result ? "終了確認へ" : "次へ";
   scrollPane.scrollTop = 0;
   focusHeading(heading);
   updateProgress();
@@ -1408,7 +1418,11 @@ function renderResult() {
   const retry = button(actions, "保存を再試行", () => queueSave());
   retry.id = "retry-save";
   refreshSaveStatus();
-  button(actions, "問題別に復習", () => renderFrame("review"), true);
+  const answerOnly = Object.values(review).some(part => part.answerOnly);
+  button(actions, answerOnly ? "答え合わせを見る" : "問題別に復習", () => {
+    questionIndex = 0;
+    renderFrame("review");
+  }, true);
   const index = courseList.findIndex(c => c.label === view.label);
   if (index >= 0) button(actions,"再受験へ",() => startConfirmation(index));
   const alternate = view.questions.find(q => q.optional && q.number !== current.selected);
@@ -1462,9 +1476,7 @@ function renderFrame(mode) {
   footer.setAttribute("aria-label", "受験操作");
   footer.className = "cbt-footer";
   if (mode === "exam") {
-    const tools = element("div", undefined, examContent);
-    tools.className = "actions exam-tools";
-    button(tools, "メニュー", showExamTools);
+    button(row, "メニュー", showExamTools).className = "exam-menu";
     const retry = button(row, "再試行", () => {
       if (expiryBlocked) {expiryBlocked = false; finish(true);}
       else queueSave();
@@ -1472,7 +1484,6 @@ function renderFrame(mode) {
     retry.id = "retry-save";
     row.insertBefore(retry, row.querySelector("#remaining"));
     refreshSaveStatus();
-    examContent = element("div", undefined, examContent);
   }
   if (mode === "result") {
     footer.hidden = true;
@@ -1481,7 +1492,10 @@ function renderFrame(mode) {
   }
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
   const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), true);
-  const next = button(footer, "次へ", () => moveTo(questionIndex+1));
+  const next = button(footer, "次へ", () => {
+    if (!current.result && questionIndex + 1 === current.view.questions.length) showFinish();
+    else moveTo(questionIndex+1);
+  });
   navigatorBar = {prev, list, next};
   if (mode === "review") {
     const tools = element("div", undefined, examContent);

@@ -78,18 +78,22 @@ def test_production_mobile():
           picker.subject="theory";
           picker.kind="past";
           courseList=[2025,1995,2010,1994].map(year=>({subject:"theory",kind:"past",year,label:String(year)}));
+          courseList.push(...["上期","下期"].map(term=>({subject:"theory",kind:"past",year:2025,label:"2025"+term})));
           fixedCourses();
         }""")
-        assert page.locator(".supply").inner_text() == "4件"
+        assert page.locator(".supply").inner_text() == "6件"
         assert page.locator(".picker select option").all_inner_texts() == [
             "全年度", "2025年度", "2010年度", "1995年度", "1994年度",
         ]
-        assert [line.split()[0] for line in page.locator(".supply ~ p").all_inner_texts()] == [
-            "2025", "2010", "1995", "1994",
+        assert page.locator(".picker .course-row strong").all_inner_texts() == [
+            "2025下期", "2025上期", "2025", "2010", "1995", "1994",
         ]
         page.locator(".picker select").last.select_option("1995")
         assert page.locator(".supply").inner_text() == "1件"
         assert "1995" in page.locator(".picker [aria-live]").inner_text()
+        page.get_by_role("button", name="全年度に戻す").click()
+        assert page.locator(".supply").inner_text() == "6件"
+        assert page.get_by_role("button", name="2025下期 開始").is_visible()
         page.evaluate("""r=>{
           app.replaceChildren();
           renderReview(r,app,6);

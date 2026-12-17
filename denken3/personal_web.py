@@ -46,8 +46,8 @@ def _page(offline=None, *, public_online=False, unified_entry=False, formal_mode
         script = '"use strict";\nconst formalModeRegistry = ' + json.dumps(registry).replace("<", r"\u003c") + ";\n" + script
     css = ""
     if production:
-        if not unified_entry or formal_modes:
-            raise ValueError("production requires unified online entry")
+        if (offline is None and not unified_entry) or formal_modes:
+            raise ValueError("production requires unified entry or an offline catalog")
         from tools.specialist.review_tabs import install
         style, script = install("</style>", script)
         css = style.removesuffix("</style>") + (ASSET / "production.css").read_text()
@@ -58,6 +58,8 @@ def _page(offline=None, *, public_online=False, unified_entry=False, formal_mode
               "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
     if public_online:
         policy += "; manifest-src 'self'; img-src data:"
+    elif offline is not None and production:
+        policy += "; img-src data:"
     body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), production=production,
         offline=offline, policy=policy, public_online=public_online, unified_entry=unified_entry, formal_modes=formal_modes)
     return body.replace("</style>", css + "</style>", 1).encode(), policy

@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="{{ policy }}">
 {% if public_online %}<link rel="manifest" href="/manifest.webmanifest">{% endif %}
-<title>電験三種 {% if public_online %}CBT{% else %}個人練習{% endif %}</title>
+<title>電験三種 {% if public_online or production %}CBT{% else %}個人練習{% endif %}</title>
 <style>
 :root {
   color-scheme: light; font: 100%/1.65 system-ui, sans-serif;
@@ -56,6 +56,7 @@ main.is-cbt { height: 100vh; height: 100dvh; padding-bottom: 0; display: flex; f
 }
 .cbt-head-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: .5rem }
 .cbt-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.cbt-head .exam-menu { flex: 0 0 auto; min-height:44px; padding-inline:.55rem }
 .cbt-progress { color: #e0ebf5; font-size: .82rem; min-width: 0; line-height: 1.35 }
 #remaining {
   white-space: nowrap; font-variant-numeric: tabular-nums; background: #294761; padding: .07rem .4rem;
@@ -213,9 +214,10 @@ main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom
 </style>
 <main{% if unified_entry %} data-cbt-unified{% endif %}{% if formal_modes %} data-cbt-formal-modes{% endif %}>
 <header class="site-head">
-<h1>電験三種 {% if public_online %}CBT{% else %}個人練習{% endif %}</h1>
-<p class="notice">{% if unified_entry %}模試・演習・学習の振り返りを、ここから始められます。{% elif public_online %}AI生成の学習用問題です。正式承認前の教材を含みます。{% else %}本人専用のAI生成問題です。正式承認前の学習用です。{% endif %}</p>
+<h1>電験三種 {% if public_online or production %}CBT{% else %}個人練習{% endif %}</h1>
+<p class="notice">{% if unified_entry or production %}模試・演習・学習の振り返りを、ここから始められます。{% elif public_online %}AI生成の学習用問題です。正式承認前の教材を含みます。{% else %}本人専用のAI生成問題です。正式承認前の学習用です。{% endif %}</p>
 {% if offline %}<p class="notice"><small>答案と履歴はブラウザーに保存します。別ファイルや別アプリでは保存領域が異なる場合があります。HTMLのソースには採点データが含まれます。</small></p>{% endif %}
+{% if offline and production %}<details class="panel"><summary>オフライン版について</summary><p>実教材104回分収録・解説非表示・端末内保存</p></details>{% endif %}
 </header>
 <p id="message" class="message" role="status" aria-live="polite"></p>
 {% if unified_entry %}

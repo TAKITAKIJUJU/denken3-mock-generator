@@ -461,10 +461,10 @@ async function api(request, env, path, extension, verifyRelease) {
     if(release){
       const visible=courses.flatMap(c=>{
         const r=offers.find(r=>r.index===c.courseIndex);
-        return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,topic:r.topic}] : [];
+        return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,term:r.term,topic:r.topic}] : [];
       });
       for(const r of offers)if(r.archive)visible.push({...pick(r,exposed),label:r.title,kind:"past",subject:r.subject,
-        year:r.year,courseIndex:r.index,versioned:true,available:true});
+        year:r.year,term:r.term,courseIndex:r.index,versioned:true,available:true});
       const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
       if(!existing) response.headers.set("Set-Cookie",cookie(code));
       return response;
@@ -581,6 +581,8 @@ async function api(request, env, path, extension, verifyRelease) {
   // A previously committed attempt/score remains valid history.
   if (checkAdmission) await checkAdmission();
   if(compactSave)return reply(200,{id:row.id,write_version:row.version});
+  const pastOnly = Boolean(plan.archive || plan.edition?.mode === "A");
+  if (pastOnly && view.note) view.note = view.note.replaceAll("解説は独自作成です。", "").trim();
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};
   if(formal){
@@ -597,7 +599,6 @@ async function api(request, env, path, extension, verifyRelease) {
   if(result&&["theory","power","law"].includes(plan.edition?.rules?.profile?.subject))
     response.analysisSubject=plan.edition.rules.profile.subject;
   if (result) {
-    const pastOnly = Boolean(plan.archive || plan.edition?.mode === "A");
     response.review = Object.fromEntries(active(view,selected).map(p => {
       const k = keys[p.slot];
       if (pastOnly) {
