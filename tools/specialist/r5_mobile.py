@@ -4,6 +4,28 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 from .r5_cbt import load
 
+def check_tabs(details,enabled):
+    tabs=details.get_by_role('tab')
+    if not enabled:
+        assert not details.locator('[role=tablist]').count()
+        return
+    assert tabs.count()==2
+    summary=details.locator('.review-summary')
+    before=summary.inner_text()
+    for i in (0,1,0):
+        tab=tabs.nth(i)
+        if i or tab.get_attribute('aria-selected')!='true':tab.click()
+        assert tab.get_attribute('aria-selected')=='true'
+        assert tab.evaluate('t=>t.clientHeight>=44 && t.scrollWidth<=t.clientWidth+1')
+        panel=details.locator('#'+tab.get_attribute('aria-controls'))
+        expect(panel).to_be_visible()
+        assert panel.get_attribute('aria-labelledby')==tab.get_attribute('id')
+        assert summary.inner_text()==before and summary.is_visible()
+        if i==0 and details.locator("math").count():expect(panel.locator("math")).to_be_visible()
+        assert panel.evaluate("""p=>p.scrollWidth<=p.clientWidth+1 &&
+            document.documentElement.scrollWidth<=innerWidth+1 &&
+            [...p.querySelectorAll('figure')].every(f=>f.scrollWidth<=f.clientWidth+1 || getComputedStyle(f).overflowX==='auto')""")
+
 def run(browser,html,c,route,miss):
     ctx=browser.new_context(viewport=dict(width=360,height=800),is_mobile=True,has_touch=True,offline=True)
     try:
@@ -17,7 +39,8 @@ def run(browser,html,c,route,miss):
         page.goto(url)
         button=lambda name:page.get_by_role('button',name=name,exact=True)
         def click(name):button(name).click()
-        click(c.label+' 開始')
+        pilot="isolated.r5f." in Path(html).read_text()
+        click((c.label.replace('R5e','R5f') if pilot else c.label)+' 開始')
         click('開始する')
         value=0
         for n,row in enumerate(c.questions,1):
@@ -67,7 +90,7 @@ def run(browser,html,c,route,miss):
                 if n==1 or n==route and i==0:
                     page.reload()
                     expect(radio).to_be_checked()
-                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>x.startsWith('isolated.r5e.')).length===1 &&
+                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>/^isolated[.]r5[ef][.]/.test(x)).length===1 &&
                         !Object.values(localStorage).some(x=>/"(correct|lines|rationales|packed)":/.test(x))""")
             if n<len(c.questions):button('次へ').evaluate('(b)=>b.click()')
         assert page.locator('#pace').evaluate('b=>b.max===20 && b.position===1')
@@ -86,6 +109,7 @@ def run(browser,html,c,route,miss):
             expect(page.locator('#question-heading')).to_have_text(f'問{n}')
             for i,q in enumerate(row['parts']):
                 details=page.locator('.review-details').nth(i)
+                check_tabs(details,pilot and c.label.endswith('電力 年度別A 第1回'))
                 expect(details).to_contain_text(q['lines'][0])
                 if q['formula']:assert details.locator('math').count()==1
             if n<(route or len(c.questions)) and not (n==16 and route==18):
