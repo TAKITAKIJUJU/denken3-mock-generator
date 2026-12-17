@@ -13,7 +13,7 @@ export function publication(records = [], clock = () => new Date()) {
       if(!p || r.subject!==p.subject || !same(c.keys,r.keys) ||
          c.mode!==modes[r.kind]) return false;
       if(r.kind==="past" && (r.year!==c.rules.year || (r.term && r.term!==c.rules.term))) return false;
-      if(r.subject==="law" && !(r.referenceDay===p.legal_reference_day && r.referenceDay<=day && day<=r.validThrough && r.current===true)) return false;
+      if(r.subject==="law" && !(r.unverified_law===true && r.current===false) && !(r.referenceDay===p.legal_reference_day && r.referenceDay<=day && day<=r.validThrough && r.current===true)) return false;
       if(r.kind==="topic") return Boolean(r.topic);
       const law=p.subject==="law", theory=p.subject==="theory";
       return p.minutes===(law?65:90) && p.maximum===100 &&
@@ -45,8 +45,8 @@ export function publication(records = [], clock = () => new Date()) {
       }
       if(!item || item.correct!==key.correct || !!item.formula!==!!key.formula ||
           !same(item.rationales,key.rationales)) throw new RangeError("review mismatch");
-      key.tabs=item.tabs;
-      if(record.subject==="law") key.legal={basis:item.basis,day:record.referenceDay};
+      if(record.kind!=="past") key.tabs=item.tabs;
+      if(record.subject==="law") key.legal={basis:item.basis||"現行法令未確認（改正注意）",day:record.referenceDay||"未確認",...(record.unverified_law?{unverified:true}:{})};
     }
   }
   return {offers,match,title,enrich,readPaper,planPaper,registry:(pin,auth)=>ownerPapers(records,pin,auth)};

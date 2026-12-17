@@ -495,7 +495,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const data=projection(plan,rows);
       rows.forEach((q,i)=>q.parts.forEach((part,j)=>{
         const key=data.keys[(i+1)+"."+(j+1)];
-        if(part.imported)key.tabs={imported:part.imported,conclusion:part.conclusion};
+        // Past-exam exact mode is answer-check/scoring only (no explanations).
         if(record.subject==="law")key.legal={basis:"現行法令未確認（改正注意）",day:part.day||"未確認"};
       }));
       if(data.view.maximum!==record.maximum) throw new RangeError("points");
@@ -596,8 +596,16 @@ async function api(request, env, path, extension, verifyRelease) {
     response.empirical=extension.instant.empiricalSummary(plan.generated.empirical,selected);
   if(result&&["theory","power","law"].includes(plan.edition?.rules?.profile?.subject))
     response.analysisSubject=plan.edition.rules.profile.subject;
-  if (result) response.review = Object.fromEntries(active(view,selected).map(p =>
-    [p.slot,{...keys[p.slot],chosen:answers[p.slot]}]));
+  if (result) {
+    const pastOnly = Boolean(plan.archive || plan.edition?.mode === "A");
+    response.review = Object.fromEntries(active(view,selected).map(p => {
+      const k = keys[p.slot];
+      if (pastOnly) {
+        return [p.slot, {correct:k.correct, chosen:answers[p.slot], answerOnly:true}];
+      }
+      return [p.slot, {...k, chosen: answers[p.slot]}];
+    }));
+  }
   return reply(200,response);
 }
 

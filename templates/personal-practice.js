@@ -336,7 +336,7 @@ function startConfirmation(value, {question = null} = {}) {
         (value.mode === "unseen" ? "初見優先" : "ランダム") + "の部分演習", inner);
       element("p", "最大" + value.size + "大問。編成結果に応じた制限時間と配点で開始します。", inner);
     }
-    element("p", "開始すると計時します。採点結果と解説は提出または締切後に表示します。", inner);
+    element("p", "開始すると計時します。採点結果は提出または締切後に表示します。", inner);
     element("p", fixed?.versioned && main.hasAttribute("data-cbt-unified") ?
       (document.documentElement.dataset.cbtChannel==="guest" ? "問題は公式PDFで確認します。" : "法規は教材に表示された基準日を確認してください。") :
       fixed?.versioned ? (personalMode
@@ -1167,12 +1167,13 @@ function renderReview(review, target, points) {
   details.open = true;
   const chosen = review.chosen;
   const correct = chosen === String(review.correct);
-  element("summary", "解説", details);
+  element("summary", review.answerOnly ? "答え合わせ" : "解説", details);
   const verdict = element("p", (correct ? "✓ 正解" : chosen ? "× 不正解" : "− 未回答") +
     " · あなたの回答 " + (chosen || "なし") + " · 正答 " + review.correct +
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
+  if (review.answerOnly) return;
   if(review.legal){
     element("p","条文根拠　"+review.legal.basis+"　法令基準日　"+review.legal.day,details).className="law-reference";
   }

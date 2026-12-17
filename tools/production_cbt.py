@@ -5,9 +5,8 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from denken3.personal_web import _page
-from tools.specialist.japanese import lint, lint_knowledge, normalize_reason
-from tools.specialist.review_tabs import validate_sections
+from tools.specialist.japanese import check_svg_text_bounds, lint_figure_bridge, lint, lint_knowledge, normalize_reason
+from tools.specialist.review_tabs import validate_all_topics_parity
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +19,11 @@ def validate_slot(item):
         raise ValueError("five reasons required")
     # Reject duplicate input before any display normalization can conceal it.
     lint_knowledge(item["correct"], easy["conclusion"], reasons)
-    validate_sections(item, tabs)
+    validate_all_topics_parity(item, tabs)
+    if item.get("figure"):
+        check_svg_text_bounds(item["figure"])
+    for section in tabs.values():
+        lint_figure_bridge(json.dumps(section, ensure_ascii=False), has_figure=bool(item.get("figure")))
     for step in tabs["tactical"]["combat_steps"]:
         for key in ("math", "note"):
             if step.get(key):
@@ -64,12 +67,16 @@ def validate(records):
         titles.add(r["title"])
         seen.add(identity)
         law = r["subject"] == "law"
-        if law and not (r["current"] is True and date.fromisoformat(r["referenceDay"])
-                        <= today <= date.fromisoformat(r["validThrough"])):
+        staged_unverified = law and r.get("unverified_law") is True and r.get("current") is False
+        if law and not staged_unverified and not (
+                r["current"] is True and date.fromisoformat(r["referenceDay"])
+                <= today <= date.fromisoformat(r["validThrough"])):
             raise ValueError("law review expired")
         for item in r["slots"].values():
             if law and not item["basis"].strip():
                 raise ValueError("missing legal basis")
+            if staged_unverified and "現行法令未確認（改正注意）" not in item["basis"]:
+                raise ValueError("staged unverified_law requires warning label in basis")
             if item.get("fallback") == "official":
                 if (law or r["kind"] != "past" or set(item) != {"correct", "fallback"}
                         or type(item["correct"]) is not int or not 1 <= item["correct"] <= 5):
@@ -79,6 +86,7 @@ def validate(records):
 
 
 def build(records=()):
+    from denken3.personal_web import _page
     validate(records)
     page, policy = _page(public_online=True, unified_entry=True, production=True)
     entry = '''import {guestHandler} from "./guest-entry.mjs";

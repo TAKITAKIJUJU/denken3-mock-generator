@@ -57,6 +57,7 @@ for(const subject of ["theory","power","law"]){
     assert.equal(gate.match({...plan,generated:{}},offers()),undefined);
     const data={keys:{x:{correct:1,formula:"",rationales:[]}}};
     gate.enrich(data,record);
+    assert.equal(data.keys.x.tabs,undefined);
     if(law) assert.equal(data.keys.x.legal.day,record.referenceDay);
     data.keys.x.correct=2;
     assert.throws(()=>gate.enrich(data,record));
