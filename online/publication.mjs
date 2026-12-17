@@ -1,0 +1,45 @@
+// An additional allow-list, never a substitute for the catalog's authorization.
+// The immutable catalog digest pins the course positions as well as the members.
+export function publication(records = [], clock = () => new Date()) {
+  const modes={past:"A",annual:"C",original:"D",topic:"E"};
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  function offers(pin,catalog) {
+    const day = new Date(+clock()+9*3600000).toISOString().slice(0,10);
+    return records.filter(r=>{
+      if(r.catalog!==pin || r.status!=="approved" || r.hold!==false) return false;
+      const c=catalog.courses[r.index], p=c?.rules?.profile;
+      if(!p || r.subject!==p.subject || !same(c.keys,r.keys) ||
+         c.mode!==modes[r.kind]) return false;
+      if(r.kind==="past" && r.year!==c.rules.year) return false;
+      if(r.subject==="law" && !(r.referenceDay===p.legal_reference_day && r.referenceDay<=day && day<=r.validThrough && r.current===true)) return false;
+      if(r.kind==="topic") return Boolean(r.topic);
+      const law=p.subject==="law", theory=p.subject==="theory";
+      return p.minutes===(law?65:90) && p.maximum===100 &&
+        p.a.length===(law?10:14) && p.a.every(n=>n===(law?6:5)) &&
+        p.required_b.length===(theory?2:3) && p.optional_b.length===(theory?2:0) &&
+        [...p.required_b,...p.optional_b].every(pair=>pair.length===2 && (law || pair[0]+pair[1]===10)) &&
+        p.required_b.flat().reduce((a,b)=>a+b,0)===(law?40:theory?20:30) &&
+        same(c.choices,theory?[16,17]:[]);
+    });
+  }
+  function match(plan,allowed) {
+    if(plan.generated || plan.assembly) return;
+    return allowed.find(r=>r.catalog===plan.catalog && same(r.keys,plan.keys) &&
+      plan.edition?.mode===modes[r.kind]);
+  }
+  function title(plan,allowed) {
+    const subject={theory:"理論",power:"電力",law:"法規"}[plan.edition?.rules?.profile?.subject];
+    return match(plan,allowed)?.title ?? (subject ? subject+" · " : "")+"過去の受験";
+  }
+  function enrich({keys},record) {
+    if(Object.keys(keys).length!==Object.keys(record.slots).length) throw new RangeError("coverage");
+    for(const [slot,key] of Object.entries(keys)){
+      const item=record.slots[slot];
+      if(!item || item.correct!==key.correct || !!item.formula!==!!key.formula ||
+          !same(item.rationales,key.rationales)) throw new RangeError("review mismatch");
+      key.tabs=item.tabs;
+      if(record.subject==="law") key.legal={basis:item.basis,day:record.referenceDay};
+    }
+  }
+  return {offers,match,title,enrich};
+}

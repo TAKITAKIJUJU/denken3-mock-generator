@@ -11,10 +11,12 @@ export const runtimeModules=[
   "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
-export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,formalModes=false,originalMock}){
+export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock}){
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
   const options={compatibilityDate:"2026-07-30",modulesRoot:root,
-    modules:[{type:"ESModule",path:resolve(root,"local-private.mjs"),
+    modules:productionModules ? Object.entries(productionModules).map(([name,contents])=>({
+      type:"ESModule",path:resolve(root,name),contents
+    })) : [{type:"ESModule",path:resolve(root,"local-private.mjs"),
       contents:`import {personalHandler,hasPrivateSession} from "./personal-entry.mjs";
       ${formalModes?'import {unifiedHandler} from "./unified-entry.mjs";':''}
       export default ${formalModes?'unifiedHandler(':''}personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)}${formalModes?', {formalModes:true}), hasPrivateSession, {formalModes:true}':''});`},

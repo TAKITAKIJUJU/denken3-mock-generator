@@ -48,8 +48,8 @@ export async function hasPrivateSession(req,env){
   return matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
 }
 
-export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,formalModes=false}={}){
-  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,formalModes});
+export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false}={}){
+  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,release,formalModes});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);

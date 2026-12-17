@@ -123,7 +123,7 @@ function showScreen(isExam) {
   main.classList.toggle("is-cbt", isExam);
   app.classList.toggle("home-layout", !isExam);
   if (entryAccess) entryAccess.hidden = entryScopeLost || isExam ||
-    entryScope !== "public" || location.pathname !== "/history";
+    entryScope !== "public" || (typeof productionCourses!=="function" && location.pathname !== "/history");
 }
 
 function focusHeading(heading) {
@@ -271,6 +271,10 @@ function courseMeta(course) {
 }
 
 function courseMode(label, versioned = false) {
+  if(typeof productionCourses==="function"){
+    const fixed=courseList.find(c=>c.label===label);
+    return fixed ? courseKinds[fixed.kind] : "過去の受験";
+  }
   if (versioned && / [EF] 承認済みバンク · /.test(label)) return "承認済みバンク · 部分演習";
   if (versioned && main.hasAttribute("data-cbt-unified"))
     return /公式|公表過去問/.test(label) ? "公式過去問参照" : "学習教材";
@@ -366,7 +370,7 @@ function historyRows(parent, rows, title) {
     const statusLabel=state==="removed" ? "復習完了・教材削除済み" : state==="retiring" ? "復習完了・削除処理中" :
       item.available===false ? "復習不可（配信停止）" : state==="pinned" ? "教材を保持中" : "復習可";
     if (study && item.result) element("p",statusLabel,description).className="secondary";
-    if (state==="retiring") button(description,"削除処理を再試行",async () => {
+    if (typeof productionCourses!=="function" && state==="retiring") button(description,"削除処理を再試行",async () => {
       try {await api("material-life",{id:item.id,action:"finish",revision:item.retention.revision}); await home();}
       catch {showMessage("削除完了を確認できません。履歴は保持されています。");}
     });
@@ -435,6 +439,7 @@ function resumeRows(history) {
 }
 
 function fixedCourses() {
+  if(typeof productionCourses==="function") return productionCourses();
   const listing = element("section", undefined, app);
   listing.className = "home-section panel";
   element("h2", study ? "固定模試" : "受験コース", listing);
@@ -1168,6 +1173,9 @@ function renderReview(review, target, points) {
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
+  if(review.legal){
+    element("p","条文根拠　"+review.legal.basis+"　法令基準日　"+review.legal.day,details).className="law-reference";
+  }
   const notes = review.teaching;
   const split = notes?.afterIdea ? 1 : 0;
   for (const line of review.lines.slice(0, split)) element("p", line, details);

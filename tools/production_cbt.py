@@ -1,0 +1,95 @@
+"""Build the online Worker module map only. No deploy, bindings or HTML files."""
+import argparse
+import json
+import re
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from denken3.personal_web import _page
+from tools.specialist.japanese import lint, lint_knowledge, normalize_reason
+from tools.specialist.review_tabs import validate_sections
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def validate_slot(item):
+    tabs = item["tabs"]
+    easy = tabs["easy"]
+    reasons = easy["choice_reason"]
+    if not item["formula"] and len(reasons) != 5:
+        raise ValueError("five reasons required")
+    # Reject duplicate input before any display normalization can conceal it.
+    lint_knowledge(item["correct"], easy["conclusion"], reasons)
+    validate_sections(item, tabs)
+    for step in tabs["tactical"]["combat_steps"]:
+        for key in ("math", "note"):
+            if step.get(key):
+                lint(step[key])
+    if any(s != normalize_reason(s) for s in reasons):
+        raise ValueError("unnormalized verdict")
+
+
+def validate(records):
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    seen = set()
+    titles = set()
+    for r in records:
+        identity = r["catalog"], r["index"]
+        if (identity in seen or not re.fullmatch("[a-f0-9]{64}", r["catalog"])
+                or type(r["index"]) is not int or r["index"] < 0
+                or r["status"] != "approved" or r["hold"] is not False
+                or r["kind"] not in ("past", "annual", "original", "topic")
+                or r["subject"] not in ("theory", "power", "law")
+                or not r["keys"] or not r["slots"]):
+            raise ValueError("invalid release")
+        if (not r["title"].strip() or r["title"] in titles
+                or re.search(r"[CDEF]|弱点補強", r["title"])
+                or (r["kind"] == "topic" and not r["topic"].strip())
+                or (r["kind"] == "past" and type(r["year"]) is not int)):
+            raise ValueError("invalid public title or filter")
+        titles.add(r["title"])
+        seen.add(identity)
+        law = r["subject"] == "law"
+        if law and not (r["current"] is True and date.fromisoformat(r["referenceDay"])
+                        <= today <= date.fromisoformat(r["validThrough"])):
+            raise ValueError("law review expired")
+        for item in r["slots"].values():
+            if law and not item["basis"].strip():
+                raise ValueError("missing legal basis")
+            validate_slot(item)
+
+
+def build(records=()):
+    validate(records)
+    page, policy = _page(public_online=True, unified_entry=True, production=True)
+    entry = '''import {guestHandler} from "./guest-entry.mjs";
+import {hasPrivateSession} from "./personal-entry.mjs";
+import {unifiedHandler} from "./unified-entry.mjs";
+import {publication} from "./publication.mjs";
+const [page,csp,records]=''' + json.dumps([page.decode(), policy, records], ensure_ascii=False) + ''';
+export default unifiedHandler(guestHandler(page,csp,{
+    retireSource:false,retireAuthored:false,release:publication(records)
+}),hasPrivateSession);
+'''
+    modules = {"entry.mjs": entry}
+    pending = [entry]
+    while pending:
+        for name in re.findall(r'from\s+["\']\./([a-z0-9-]+\.mjs)["\']', pending.pop()):
+            if name not in modules:
+                modules[name] = (ROOT / "online" / name).read_text()
+                pending.append(modules[name])
+    return modules
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [])
+    if args.output:
+        if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
+            parser.error("choose a fresh .json outside the repository")
+        with args.output.open("x") as stream:
+            json.dump(bundle, stream, ensure_ascii=False)
+    print(f"CBT Worker verified: {len(bundle)} modules")

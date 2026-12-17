@@ -243,6 +243,8 @@ async function api(request, env, path, extension, verifyRelease) {
   const read = request.method === "GET" && (reads.includes(path) || (jobs && path === "/api/jobs") || (study && path === "/api/mistakes"));
   const life=extension?.personal && env.ISOLATED==="yes" ? extension.life : null;
   const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
+  const release=extension?.release;
+  if(release && ![...reads,...writes].includes(path)) return reply(404,{error:"対象外"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
@@ -415,7 +417,9 @@ async function api(request, env, path, extension, verifyRelease) {
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
+  const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog) : [];
   if (path === "/api/plans") {
+    if(release && !offers.some(r=>r.index===doc.index)) throw new RangeError("supply retired");
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
     return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth,null,extension?.retireSource));
@@ -438,6 +442,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
+        ...(release ? {label:release.title(plan,offers)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
@@ -445,10 +450,19 @@ async function api(request, env, path, extension, verifyRelease) {
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (formal&&isRetiredMode(c.mode)) || (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
+    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (formal&&isRetiredMode(c.mode)) || (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((release || extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
+    if(release){
+      const visible=courses.flatMap(c=>{
+        const r=offers.find(r=>r.index===c.courseIndex);
+        return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,topic:r.topic}] : [];
+      });
+      const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
+      if(!existing) response.headers.set("Set-Cookie",cookie(code));
+      return response;
+    }
     const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
       await extension.instant.readyPlans(db,owner,auth) : [];
     // Keep the full catalog and trust decisions intact for started attempts.
@@ -466,9 +480,17 @@ async function api(request, env, path, extension, verifyRelease) {
     return response;
   }
   let row, prepared;
-  const load = async plan => projection(plan,plan.generated && personal ?
-    await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
+  const load = async plan => {
+    const record=release?.match(plan,offers);
+    if(release && path==="/api/start" && !record) throw new RangeError("supply retired");
+    const data=projection(plan,plan.generated && personal ?
+      await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
+    if(release) data.view.label=release.title(plan,offers);
+    if(record) release.enrich(data,record);
+    return data;
+  };
   if (path === "/api/start") {
+    if(release && !offers.length) throw new RangeError("supply retired");
     const checkFixedPacket=personal?async plan=>{
       const e=auth.cEditions?.find(e=>e.key===plan.generated.edition);
       try{

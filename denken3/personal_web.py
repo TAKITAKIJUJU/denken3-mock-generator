@@ -26,13 +26,13 @@ from .practice_state import PracticeJournal
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 
-def _page(offline=None, *, public_online=False, unified_entry=False, formal_modes=False):
+def _page(offline=None, *, public_online=False, unified_entry=False, formal_modes=False, production=False):
     if unified_entry and (offline is not None or not public_online):
         raise ValueError("unified entry is online only")
     if formal_modes and not unified_entry:
         raise ValueError("formal modes require the unified entry")
     script = (ASSET / "personal-practice.js").read_text()
-    if public_online:
+    if public_online and not production:
         script = (ASSET / "online-study.js").read_text() + "\n" + script
     if formal_modes:
         # Read the same immutable presentation registry as the Worker build.
@@ -44,15 +44,23 @@ def _page(offline=None, *, public_online=False, unified_entry=False, formal_mode
         if len(registry) != 4 or any(len(row) != 3 or not all(isinstance(v, str) for v in row) for row in registry):
             raise ValueError("bad formal mode registry")
         script = '"use strict";\nconst formalModeRegistry = ' + json.dumps(registry).replace("<", r"\u003c") + ";\n" + script
+    css = ""
+    if production:
+        if not unified_entry or formal_modes:
+            raise ValueError("production requires unified online entry")
+        from tools.specialist.review_tabs import install
+        style, script = install("</style>", script)
+        css = style.removesuffix("</style>") + (ASSET / "production.css").read_text()
+        script = '"use strict";\n' + (ASSET / "production.js").read_text() + "\n" + script
     inline_hash = b64encode(sha256(script.encode()).digest()).decode()
     # The JSON data block is inert. Only the application script is executable.
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
               "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
     if public_online:
         policy += "; manifest-src 'self'; img-src data:"
-    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script),
+    body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), production=production,
         offline=offline, policy=policy, public_online=public_online, unified_entry=unified_entry, formal_modes=formal_modes)
-    return body.encode(), policy
+    return body.replace("</style>", css + "</style>", 1).encode(), policy
 
 
 def offline_page(courses, seal, *, history_key=None, assembly=None, edition=None):
