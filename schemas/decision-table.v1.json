@@ -2,6 +2,29 @@
   "$defs": {
     "Condition": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "enum": [
+                  "lt",
+                  "lte",
+                  "gt",
+                  "gte"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "field": {
           "pattern": "^[a-z][a-z0-9_-]{0,63}$",

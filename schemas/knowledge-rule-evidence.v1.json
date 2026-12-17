@@ -1,0 +1,142 @@
+{
+  "$defs": {
+    "SourcePin": {
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "maxLength": 600,
+          "minLength": 10,
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "locator": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Locator",
+          "type": "string"
+        },
+        "document_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Document Sha256",
+          "type": "string"
+        },
+        "as_of": {
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "As Of",
+          "type": "string"
+        },
+        "valid_from": {
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Valid From",
+          "type": "string"
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid Until"
+        }
+      },
+      "required": [
+        "source_ref",
+        "locator",
+        "document_sha256",
+        "as_of",
+        "valid_from"
+      ],
+      "title": "SourcePin",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Caller must obtain this receipt separately from the untrusted pack.",
+  "properties": {
+    "rule_id": {
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "title": "Rule Id",
+      "type": "string"
+    },
+    "rule_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Rule Sha256",
+      "type": "string"
+    },
+    "gate_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Gate Sha256",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/SourcePin"
+    },
+    "correct_option_id": {
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+      "title": "Correct Option Id",
+      "type": "string"
+    },
+    "rejected_option_ids": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "title": "Rejected Option Ids",
+      "type": "array",
+      "uniqueItems": true
+    },
+    "rationale": {
+      "maxLength": 600,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "facts": {
+      "maxProperties": 48,
+      "patternProperties": {
+        "^[a-z][a-z0-9_-]{0,63}$": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "title": "Facts",
+      "type": "object"
+    }
+  },
+  "required": [
+    "rule_id",
+    "rule_sha256",
+    "gate_sha256",
+    "source",
+    "correct_option_id",
+    "rejected_option_ids",
+    "rationale",
+    "facts"
+  ],
+  "title": "Evidence",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

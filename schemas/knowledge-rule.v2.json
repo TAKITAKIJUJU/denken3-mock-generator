@@ -1,0 +1,192 @@
+{
+  "$defs": {
+    "KnowledgeRule": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "stem": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Stem",
+          "type": "string"
+        },
+        "category": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Category",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourcePin"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "maxItems": 5,
+          "minItems": 5,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "stem",
+        "category",
+        "source",
+        "options"
+      ],
+      "title": "KnowledgeRule",
+      "type": "object"
+    },
+    "Option": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "trap_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trap Id"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "SourcePin": {
+      "additionalProperties": false,
+      "properties": {
+        "source_ref": {
+          "maxLength": 600,
+          "minLength": 10,
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "locator": {
+          "maxLength": 600,
+          "minLength": 1,
+          "title": "Locator",
+          "type": "string"
+        },
+        "document_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Document Sha256",
+          "type": "string"
+        },
+        "as_of": {
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "As Of",
+          "type": "string"
+        },
+        "valid_from": {
+          "format": "date",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "title": "Valid From",
+          "type": "string"
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "format": "date",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid Until"
+        }
+      },
+      "required": [
+        "source_ref",
+        "locator",
+        "document_sha256",
+        "as_of",
+        "valid_from"
+      ],
+      "title": "SourcePin",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "denken3-knowledge-rules/2",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "subject": {
+      "enum": [
+        "power",
+        "law"
+      ],
+      "title": "Subject",
+      "type": "string"
+    },
+    "rules": {
+      "items": {
+        "$ref": "#/$defs/KnowledgeRule"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Rules",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "subject",
+    "rules"
+  ],
+  "title": "KnowledgePack",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
