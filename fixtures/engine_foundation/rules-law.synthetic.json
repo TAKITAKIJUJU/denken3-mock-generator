@@ -1,0 +1,12 @@
+{
+  "schema_version": "denken3-decision-table/1",
+  "subject": "law",
+  "rules": [
+    {
+      "id": "mock_version_missing",
+      "conditions": [{"field": "revision_confirmed", "op": "eq", "value": false}],
+      "decision": "hold",
+      "source_ref": "synthetic-only; no legal conclusion"
+    }
+  ]
+}

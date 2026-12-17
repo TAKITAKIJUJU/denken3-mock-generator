@@ -1,0 +1,13 @@
+# Isolated CPython 3.12 power/law smoke profile. Install after requirements.lock.
+# Reuses existing project/optional pins; 3.1.2 retains the prior numeric stack.
+pint==0.26.2
+sympy==1.14.0
+hypothesis==6.170.39
+ortools==9.14.6206
+pandapower==3.1.2
+rapidfuzz==3.14.3
+numpy==2.3.5
+scipy==1.17.0
+pandas==2.2.3
+networkx==3.4.2
+protobuf==6.31.1
