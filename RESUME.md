@@ -85,3 +85,6 @@ CloudはSSHのみ。既存Courseとoffline_pageを使用。非公開作業域で
 
 ## R5c 表示改訂（8863316から）
 入力は非公開R5bのまま。python -m tools.specialist.r5_cbt power-theory-r5b.zip R5c-CBT.html で生成し r5_mobile に同じ2引数を渡す。条件表122大問、SVG40大問。直列共振は未収録で描画関数のXMLのみ確認。Pace 5e8c9e6bの配色・選択肢・ヘッダー・タイマー・解答進捗を既存CBT向けに部分移植。f10c6c84のMathML行保持を適用。別アプリの全画面遷移は移植せず。R5bとの採点データ・解説・選択肢・配点一致。履歴はr5c専用。専門51件、mobile.sh一回8件、360px全12回18経路と95点ケース通過。Brave実機は未確認。非公開Drive R5c-CBT.html 読戻し・所有者のみ確認、SHA256 58179dc40c278e06585b35a0164d08a13bc7693d05b9620e72bf946c780275b8。正式登録なし。
+
+## R5d 実機指摘の表示修正（a555705から）
+R5b固定入力。r5_cbt と r5_mobile に入力ZIPとR5d-CBT.htmlを指定。122条件表撤去、旧40図の不足条件を本文に残し62図追加、図102・文章20。定数9件を指数表記。ラジオの操作を維持し視覚上の丸を一本化、ヘッダー内メニュー・下余白修正。Pace画面遷移は移植せず。R5b採点情報・解説・点・選択肢一致。専門51、mobile.sh 8、Chromium 360px全18経路と95点、SVG文字境界検査通過。非公開Drive R5d-CBT.html 所有者のみ・読戻し一致 SHA256 0c8d1fa0562f6b40c06408b75729c45c5ac7c5b81e35cab3fd9c0ed6e81ff329。AQUOS実機再確認待ち。正式反映なし。
