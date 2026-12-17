@@ -9,6 +9,7 @@ from tools.specialist.japanese import normalize_reason, lint_knowledge
 
 root=Path(sys.argv[1])
 pdfdir=Path(sys.argv[2])
+extend="--extend31" in sys.argv
 out=root/'owner'
 out.mkdir(exist_ok=True)
 def read(n):
@@ -35,7 +36,11 @@ def paras(v):
 figs=read('law_svg_figures')
 def lawtabs(p,blocks):
     a=paras([p.get(k) for k in ('goal','originalHint','prerequisites')])
-    for group in ['B','A']:
+    if 'intro' in p:
+        intro=p['intro']
+        a+=paras([intro.get(k) for k in ('one_line_summary','plain_japanese_concepts','step_by_step','choice_reasons','checks','common_pitfalls')])
+        a+=paras([p['standard']['summary_steps'],p['standard']['final_answer_text']])
+    for group in (['B','A'] if 'tabs' in p else []):
         for step in p['tabs'][group]:
             a+=paras(step.get('title'))
             for id in step.get('block_ids',[]):
@@ -55,7 +60,13 @@ def lawtabs(p,blocks):
     for name in p.get('figures',[]):a+=figs.get(name,{}).get('svg','')
     aid=c.get('aid') or {}
     if isinstance(aid,dict):b+=figs.get(aid.get('figure'),{}).get('svg','')
-    return [a,b]
+    ref=r'&lt;(?:span|div) class=&quot;[^&]*&quot; data-m=&quot;(\d+)&quot;&gt;&lt;/(?:span|div)&gt;'
+    def replace(m):
+        return math_block('<div class="math-display" data-m="'+m[1]+'"></div>')
+    tabs=[re.sub(ref,replace,v) for v in (a,b)]
+    if any('data-m=' in v for v in tabs):
+        raise ValueError("unresolved inline formula")
+    return tabs
 
 def index(data):
     ret=collections.defaultdict(list)
@@ -77,7 +88,9 @@ def math_block(s):
 
 active=json.loads((root/'active.json').read_text())
 pin=active[0]['pin']
-manifest=json.loads((root/'launch.json').read_text())
+manifest=json.loads((root/('resolved.json' if extend else 'launch.json')).read_text())
+if extend and (len(manifest)!=57 or sum(len(r.get('renderedMath',[])) for r in manifest)!=239):
+    raise ValueError('expected released 15-year base with restored math')
 links=list(map(json.loads,Path(sys.argv[3]).open()))
 protected={r['source_id'] for r in links if 'I' in r['instrument_refs']}
 if len(protected)!=119 or len(links)!=253:
@@ -91,7 +104,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
     db=collections.defaultdict(list)
     for r in map(json.loads,open('data/past_exams/'+sub+'.jsonl')):
         y,t,n=r['year'],r['period'],r['question_no']
-        if 2012<=(y or 0)<=2026 and t!='unknown':
+        if ((1996<=(y or 0)<=2011) if extend else (2012<=(y or 0)<=2026)) and t!='unknown':
             db[y,t,n].append(r)
     courses=collections.defaultdict(list)
     for k,rows in sorted(db.items()):
@@ -134,6 +147,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         else:
             label='DB原典（公式PDF未照合）'
             parts=r['parts'];stem=r['stem'];figure=image(r)
+        if y<2003:label+='　旧形式・演習配点（1欄5点）'
         if law:label+='　現行法令未確認（改正注意）'
         assert len(keys)==len(parts) and len(figure)<=500000
         body=[]
@@ -144,7 +158,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
             if x and j in valid:
                 tabs=lawtabs(x['subquestions'][j],data['common_blocks']) if law else [x['tabs'][a+'_html'] for a in ['easy','tactical']]
                 assert all(tabs)
-            points=([6] if n<=10 else [6,7] if n<13 else [7,7])[j] if law else 5
+            points=([6] if n<=10 else [6,7] if n<13 else [7,7])[j] if law and y>=2003 else 5
             conclusion='正答は'+chr(0x245f+key)+'です。'
             lint_knowledge(key,conclusion,[])
             assert len(p['choices'])==5 and all(p['choices'])
@@ -152,6 +166,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
                 choices=[dict(text=s,cells=[],math='') for s in p['choices']],columns=[],prompt=p['prompt'] or '',
                 lines=lines,formula='',rationales=[],imported=tabs,conclusion=conclusion,**({"day":src["p"]["legal_reference_day"]} if official else {})))
         stats[sub,bool(x)]+=1
+        if y<2003:label+='　'+r['section']+'問題'
         courses[y,t].append(dict(number=str(n),stem=label+'　'+stem,figure=figure,solution_figure='',parts=body))
     for (year,term),rows in courses.items():
         choices=[i for i,q in enumerate(rows) if sub=='theory' and int(q['number'])>=17]
@@ -165,7 +180,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         (out/(digest+'.gz')).write_bytes(blob)
         manifest.append(dict(index=10000+len(manifest),catalog=pin,subject=sub,year=year,term=term,title=title,kind='past',
             archive=digest,choices=choices,maximum=maximum,count=len(rows),listed=listed,graded=listed-(2 if choices else 0),
-            seconds=3900 if law else 5400,optional=len(choices),numbers=[r['number'] for r in rows]))
-(root/'papers.json').write_text(json.dumps(manifest,ensure_ascii=False))
-(root/'holds.json').write_text(json.dumps(holds))
+            seconds=3900 if law else 5400,optional=len(choices),numbers=[r['number'] for r in rows],partCounts=[len(r['parts']) for r in rows]))
+(root/('all31.json' if extend else 'papers.json')).write_text(json.dumps(manifest,ensure_ascii=False))
+(root/('holds31extra.json' if extend else 'holds.json')).write_text(json.dumps(holds))
 print(stats,collections.Counter((x[0],x[-1])for x in holds))

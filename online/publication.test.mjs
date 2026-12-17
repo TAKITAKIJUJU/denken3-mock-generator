@@ -196,3 +196,17 @@ test("law math restores ordered blocks and rejects missing or extra references",
   assert.throws(()=>restoreMath(rows(),[f]));
   assert.throws(()=>restoreMath(rows(),[f,f,f]));
 });
+
+test("old papers keep observed one- and two-part slots irrespective of position",async()=>{
+  const {planPaper}=await import("./owner-past.mjs");
+  const r={subject:"theory",year:2001,term:"annual",numbers:["10","11","12"],partCounts:[1,2,1]};
+  assert.deepEqual(planPaper(r,{}).entries.map(e=>e.order.length),[1,2,1]);
+});
+
+test("escaped inline law references use zero-based dictionary IDs",async()=>{
+  const {restoreInline}=await import("./owner-past.mjs");
+  const ref="&lt;span class=&quot;inline&quot; data-m=&quot;0&quot;&gt;&lt;/span&gt;";
+  const html='<math display="inline"><mn>2</mn></math>';
+  assert.equal(restoreInline(ref+ref,[{html}]),html+html);
+  assert.throws(()=>restoreInline(ref,[]));
+});

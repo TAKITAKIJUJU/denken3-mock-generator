@@ -36,6 +36,10 @@ def validate(records):
     for r in records:
         identity = r["catalog"], r["index"]
         if "archive" in r:
+            counts = r.get("partCounts")
+            if counts is not None and (len(counts) != r["count"] or sum(counts) != r["listed"]
+                                       or any(n not in (1, 2) for n in counts)):
+                raise ValueError("invalid past-paper part counts")
             if (identity in seen or r["index"] < 10000 or r["kind"] != "past"
                     or not re.fullmatch("[a-f0-9]{64}",r["archive"])
                     or not re.fullmatch("[a-f0-9]{64}",r["catalog"])

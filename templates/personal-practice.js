@@ -1254,7 +1254,7 @@ function renderQuestion() {
   const caption = element("div", undefined, title);
   const heading = element("h2", questionName(q), caption);
   heading.id = "question-heading";
-  element("p", (q.optional ? "選択B" : q.parts.length === 2 ? "必須B" : "A問題") + " · " +
+  element("p", (q.optional ? "選択B" : q.parts.length === 2 || q.stem.includes("旧形式・演習配点（1欄5点）　B問題") ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
   if (!current.result) {
     const flag = button(title, "見直し", () => {
