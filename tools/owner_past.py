@@ -69,10 +69,11 @@ def match(x,law):
     if law:return [p.get('key') for p in x['subquestions']]
     return [v[0] if len(v)==1 else None for _,v in x['answers']]
 
+from tools.law_math import dictionary, resolve
+math_data=dictionary(root)
+
 def math_block(s):
-    if re.fullmatch(r'<div class="math-display" data-m="\d+"></div>',s):
-        return '<small>数式データ未収録（元の解説も参照）</small>'
-    return s
+    return resolve(s,math_data)
 
 active=json.loads((root/'active.json').read_text())
 pin=active[0]['pin']

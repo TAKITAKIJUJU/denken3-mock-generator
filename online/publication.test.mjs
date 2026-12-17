@@ -184,3 +184,15 @@ test("past archives require an owner session, catalog pin and exact saved member
   assert.equal(gate.registry("test",{...auth,ok:false}).size,0);
   assert.equal(publication([{...r,kind:"topic"}]).registry("test",auth).size,0);
 });
+
+test("law math restores ordered blocks and rejects missing or extra references",async()=>{
+  const {restoreMath}=await import("./owner-past.mjs");
+  const m="<small>数式データ未収録（元の解説も参照）</small>";
+  const f='<math display="block"><mn>1</mn></math>';
+  const rows=()=>[{parts:[{imported:[m+m,"攻略"]}]}];
+  const data=rows();
+  restoreMath(data,[f,f+f]);
+  assert.deepEqual(data[0].parts[0].imported,[f+f+f,"攻略"]);
+  assert.throws(()=>restoreMath(rows(),[f]));
+  assert.throws(()=>restoreMath(rows(),[f,f,f]));
+});

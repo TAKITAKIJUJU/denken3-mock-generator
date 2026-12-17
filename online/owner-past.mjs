@@ -18,7 +18,23 @@ export async function readPaper(env,r){
   const stream=new Response(data).body.pipeThrough(new DecompressionStream("gzip"));
   const rows=await new Response(stream).json();
   if(rows.length!==r.count || rows.some((q,i)=>q.number!==r.numbers[i])) throw new RangeError("positions");
+  if(r.renderedMath) restoreMath(rows,r.renderedMath);
   return rows;
+}
+
+// Apply only to the freshly decoded private copy, never to a stored attempt.
+export function restoreMath(rows,formulas){
+  const marker="<small>数式データ未収録（元の解説も参照）</small>";
+  let i=0;
+  for(const row of rows)for(const part of row.parts){
+    if(!part.imported) continue;
+    part.imported[0]=part.imported[0].replaceAll(marker,()=>{
+      const html=formulas[i++];
+      if(!html?.startsWith("<math ") || !html.endsWith("</math>")) throw new RangeError("missing MathML");
+      return html;
+    });
+  }
+  if(i!==formulas.length)throw new RangeError("unused MathML");
 }
 
 export function planPaper(r,auth){
