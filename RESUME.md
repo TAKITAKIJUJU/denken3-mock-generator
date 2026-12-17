@@ -158,3 +158,16 @@ python3 "$P/test3.py" && python3 data/private_v24/scripts/validate_v4_explanatio
 
 ## 360pxレビュー修正
 年度・期の降順、各回の区切りと開始ラベル、2列の出題形式、年度解除、最終問の終了確認、ヘッダーメニュー、選択B案内、問1からの答え合わせ、解説非表示の案内を反映。専門・本体回帰104件、Node公開経路10件、実教材HTMLの360px受験・採点3科目を確認。本番デプロイ前。更新版は ../shared/CBT-Past-Exams-31.html（104回、1290大問）。オフラインの保存キーを維持。
+
+## 法規の現行法レビューを取り込む隔離オプション
+基準 445e0c75425c94e19b49ca42266ee23c02ccb82c。通常実行は従来どおり119原典をMETI理由で保留。新しい `--law-review-zip` を明示したときのみ、検証済みの隔離差分ZIPを固定SHA・原典ID・版・原典ハッシュで検証し、RELEASE 117原典のみMETI理由の保留をスキップする。除外1／法規HOLD1／解説HOLD5、重複・不一致など別理由の保留は維持。公開Gitにレビュー明細・教材・非公開ZIPは入れない。
+
+Codexの非公開元環境で、元入力の作業コピーを用意し、リポジトリ直下から以下を順に実行する。引数は元作業の入力と検証済みZIPへのパス。後段は前段が出力した `papers-reviewed.json` を読む。レビュー版の数式は取り込み中に解決するので、旧57回専用の239参照復元コマンドでこの出力を加工しない。
+
+```sh
+python3 -B -m unittest discover -s tests -p test_owner_past_law_review.py -v
+python3 -m tools.owner_past "$IMPORT_WORK" "$ORIGINAL_PDF" "$LAW_LINKS" --law-review-zip "$REVIEW_ZIP"
+python3 -m tools.owner_past "$IMPORT_WORK" "$ORIGINAL_PDF" "$LAW_LINKS" --law-review-zip "$REVIEW_ZIP" --extend31
+```
+
+候補は `all31-reviewed.json`。両範囲の `holds-reviewed.json`／`holds31extra-reviewed.json`、版・配点・表示・解説・開始済み受験の互換性を検査すること。117は原典ID数で、採用大問数ではない。レビューは現行法の範囲で、受験基準日への適合・公開承認・本番配信は意味しない。既存の法規注意表示も維持。モック回帰と実ZIP／原典対応表の照合まで実施し、実教材の再生成と配信は未実施。

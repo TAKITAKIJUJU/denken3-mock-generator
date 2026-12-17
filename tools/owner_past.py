@@ -1,15 +1,29 @@
 """Private input directory only. No generated material in the checkout."""
-import base64, collections, gzip, hashlib, io, json, re, sys
+import argparse, base64, collections, gzip, hashlib, io, json, re
 from pathlib import Path
 from html import escape
 from functools import lru_cache
 import pymupdf
 from PIL import Image
 from tools.specialist.japanese import normalize_reason, lint_knowledge
+from tools.owner_past_law_review import load_review
 
-root=Path(sys.argv[1])
-pdfdir=Path(sys.argv[2])
-extend="--extend31" in sys.argv
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("root", type=Path)
+parser.add_argument("pdfdir", type=Path)
+parser.add_argument("law_links", type=Path)
+parser.add_argument("--extend31", action="store_true")
+parser.add_argument("--law-review-zip", type=Path, help="audited private review; separate staging outputs")
+args = parser.parse_args()
+root, pdfdir, extend = args.root, args.pdfdir, args.extend31
+
+with args.law_links.open() as source:
+    links = list(map(json.loads, source))
+registry = {r['source_id']: r for r in links if 'I' in r['instrument_refs']}
+if len(registry) != 119 or len(links) != 253:
+    raise ValueError('law registry mismatch')
+review = load_review(args.law_review_zip, registry) if args.law_review_zip else None
+protected = registry.keys() - (review.released if review else set())
 out=root/'owner'
 out.mkdir(exist_ok=True)
 def read(n):
@@ -88,13 +102,14 @@ def math_block(s):
 
 active=json.loads((root/'active.json').read_text())
 pin=active[0]['pin']
-manifest=json.loads((root/('resolved.json' if extend else 'launch.json')).read_text())
-if extend and (len(manifest)!=57 or sum(len(r.get('renderedMath',[])) for r in manifest)!=239):
-    raise ValueError('expected released 15-year base with restored math')
-links=list(map(json.loads,Path(sys.argv[3]).open()))
-protected={r['source_id'] for r in links if 'I' in r['instrument_refs']}
-if len(protected)!=119 or len(links)!=253:
-    raise ValueError('law registry mismatch')
+if args.law_review_zip and extend:
+    # The first reviewed pass resolves displayed MathML directly. Do not run the
+    # historical 239-reference retrofit or reuse the unreviewed resolved.json.
+    manifest=json.loads((root/'papers-reviewed.json').read_text())
+else:
+    manifest=json.loads((root/('resolved.json' if extend else 'launch.json')).read_text())
+    if extend and (len(manifest)!=57 or sum(len(r.get('renderedMath',[])) for r in manifest)!=239):
+        raise ValueError('expected released 15-year base with restored math')
 holds=[]
 stats=collections.Counter()
 for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
@@ -102,10 +117,11 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
     data=read(sub+'_explanations')
     rich=index(data)
     db=collections.defaultdict(list)
-    for r in map(json.loads,open('data/past_exams/'+sub+'.jsonl')):
-        y,t,n=r['year'],r['period'],r['question_no']
-        if ((1996<=(y or 0)<=2011) if extend else (2012<=(y or 0)<=2026)) and t!='unknown':
-            db[y,t,n].append(r)
+    with Path('data/past_exams', sub+'.jsonl').open() as source:
+        for r in map(json.loads,source):
+            y,t,n=r['year'],r['period'],r['question_no']
+            if ((1996<=(y or 0)<=2011) if extend else (2012<=(y or 0)<=2026)) and t!='unknown':
+                db[y,t,n].append(r)
     courses=collections.defaultdict(list)
     for k,rows in sorted(db.items()):
         y,t,n=k
@@ -125,6 +141,8 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         if len(options)>1:
             holds.append([sub,*k,'ambiguous']);continue
         x=options[0] if options else None
+        if law and review and x and x.get('id') in review.explanation_holds:
+            holds.append([sub,*k,'hold']);continue
         valid=set()
         if x:
             given=match(x,law)
@@ -181,6 +199,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         manifest.append(dict(index=10000+len(manifest),catalog=pin,subject=sub,year=year,term=term,title=title,kind='past',
             archive=digest,choices=choices,maximum=maximum,count=len(rows),listed=listed,graded=listed-(2 if choices else 0),
             seconds=3900 if law else 5400,optional=len(choices),numbers=[r['number'] for r in rows],partCounts=[len(r['parts']) for r in rows]))
-(root/('all31.json' if extend else 'papers.json')).write_text(json.dumps(manifest,ensure_ascii=False))
-(root/('holds31extra.json' if extend else 'holds.json')).write_text(json.dumps(holds))
+suffix = "-reviewed" if args.law_review_zip else ""
+(root/(('all31' if extend else 'papers')+suffix+'.json')).write_text(json.dumps(manifest,ensure_ascii=False))
+(root/(('holds31extra' if extend else 'holds')+suffix+'.json')).write_text(json.dumps(holds))
 print(stats,collections.Counter((x[0],x[-1])for x in holds))
