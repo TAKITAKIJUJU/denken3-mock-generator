@@ -1,4 +1,4 @@
-# Isolated CPython 3.12 power/law smoke profile. Install after requirements.lock.
+# Isolated CPython 3.12 power/law/theory smoke profile. Install after requirements.lock.
 # Reuses existing project/optional pins; 3.1.2 retains the prior numeric stack.
 pint==0.26.2
 sympy==1.14.0
@@ -11,3 +11,9 @@ scipy==1.17.0
 pandas==2.2.3
 networkx==3.4.2
 protobuf==6.31.1
+
+# Lcapy requires importlib metadata, NOT a replacement of Python stdlib.
+# Prepare pinned metadata-only wheel first: python3.12 tools/prepare_v25_lcapy.py --fetch /tmp/v25-wheels
+# In a fresh venv: python -m pip install --require-hashes --only-binary=:all: --find-links /tmp/v25-wheels -r requirements.lock -r requirements-v25.lock
+lcapy==1.26
+schemdraw==0.23

@@ -1,5 +1,5 @@
 # v2.5 電力・法規の隔離スモーク
-本体の既存ロック、採点、教材、配信、履歴は変更しない。忘却曲線・間隔反復、Lcapy / Schemdraw追加は対象外。Pandapowerは合成系統の独立計算の出発点で、実設備の保護設定や法的適合、問題の承認を行わない。
+本体の既存ロック、採点、教材、配信、履歴は変更しない。忘却曲線・間隔反復は対象外。理論の合成検証は[専用ガイド](v25-theory-foundation.md)を参照。Pandapowerは合成系統の独立計算の出発点で、実設備の保護設定や法的適合、問題の承認を行わない。
 
 ## 開発環境
 Python 3.12・Linux x86_64。既存lockと v2.5 追加依存を同じ新規venvに導入し、既存の本体環境には上書きしない。
@@ -7,12 +7,15 @@ Python 3.12・Linux x86_64。既存lockと v2.5 追加依存を同じ新規venv�
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --require-hashes --only-binary=:all: -r requirements.lock
-python -m pip install --require-hashes --only-binary=:all: -r requirements-v25.lock
+python tools/prepare_v25_lcapy.py --fetch /tmp/denken-v25-wheels
+python -m pip install --require-hashes --only-binary=:all: --find-links /tmp/denken-v25-wheels -r requirements.lock -r requirements-v25.lock
+python -m pip check
 python -m playwright install chromium
 python -m pytest -q tests tools --ignore=tools/ocr
 (cd online && npm install --no-audit --no-fund && npm test)
 ```
+
+Lcapy 1.26 の上流メタデータは Python 3.12 でも `importlib` パッケージを要求する。上記の準備コマンドは既存W5のピンに従い、標準ライブラリを上書きしないメタデータだけの wheel を別環境で再現・検証する。再利用時は `--fetch` を省略できる。
 
 OCRのテストは numpy 1.26 固定の既存 `tools/ocr/requirements.lock` を使い、別venvで実施する。金銭が発生するAPIや教材データは不要。モバイル試験は合成データのみ、ネットワークを遮断し、360×780 CSS pxで白背景・横はみ出しを計測する。
 
