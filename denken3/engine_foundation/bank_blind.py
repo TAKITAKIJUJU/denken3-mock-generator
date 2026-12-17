@@ -220,3 +220,77 @@ def solve_blind(problem) -> str:
     if len(hits)!=1:
         _hold("no_unique_displayed_choice")
     return hits[0]
+
+
+def solve_learner_blind(problem) -> str:
+    """Independently solve the *visible* Japanese stem and five option labels.
+
+    The interface intentionally has no place for OCR/debug conditions, an
+    answer, a netlist, a solution, or a generator family ID. Independent
+    simultaneous equations below are shared only with the historical blind
+    solver, not the author. The codec specifies how the exam rounds an answer.
+    """
+    from .bank_learner import read_learner
+    from .bank_engineering import format_choice, parse_choice, too_close
+
+    if type(problem) is not dict or set(problem) != {"stem", "choices"}:
+        _hold("learner_contract")
+    stem = problem["stem"]
+    if type(stem) is not str or not 1 <= len(stem) <= 4096:
+        _hold("stem")
+    try:
+        case = read_learner(stem)
+    except (ArithmeticError, TypeError, ValueError, KeyError):
+        _hold("unrecognized_or_incomplete_stem")
+    kind, target, raw = (case[k] for k in ("kind", "target", "params"))
+    if kind not in _SPEC:
+        _hold("unsupported_topology")
+    keys, targets = _SPEC[kind]
+    if target not in targets.split() or set(raw) != set(keys.split()):
+        _hold("missing_or_unsupported_visible_condition")
+    # Use exact, bounded decimal/rational literals; never evaluate prose/code.
+    values = {}
+    for k, v in raw.items():
+        if type(v) is not str or len(v) > 60 or not re.fullmatch(_GIVEN_NUM, v, re.ASCII):
+            _hold("invalid_visible_number")
+        n = Fraction(v)
+        if k != "vin" and n <= 0:
+            _hold("nonpositive_parameter")
+        values[k] = s.Rational(n.numerator, n.denominator)
+
+    choices = problem["choices"]
+    if type(choices) is not list or len(choices) != 5:
+        _hold("five_choices_required")
+    presented = {}
+    for row in choices:
+        if type(row) is not dict or set(row) != {"id", "text"}:
+            _hold("choice_contract")
+        key, label = row["id"], row["text"]
+        if (type(key) is not str or not 1 <= len(key) <= 80 or key in presented
+                or type(label) is not str or not 1 <= len(label) <= 160):
+            _hold("choice_contract")
+        try:
+            number = parse_choice(label, target)
+            # The student-facing answer must be in the same stated exam format;
+            # reject noncanonical units, superseded precision or hidden text.
+            if format_choice(number, target) != label:
+                _hold("noncanonical_display")
+            if any(too_close(label, previous, target) for previous, _ in presented.values()):
+                _hold("equivalent_or_too_close")
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            if str(exc).startswith("BLIND_HOLD:"):
+                raise
+            _hold("invalid_displayed_quantity")
+        presented[key] = (label, number)
+
+    method = _ac if kind in {"parallel_rlc", "series_rl_parallel_c",
+                             "series_rc_parallel_l", "parallel_resonance"} else _dc
+    exact = method(kind, target, values)
+    try:
+        rounded = parse_choice(format_choice(exact, target), target)
+    except (ValueError, TypeError, ArithmeticError):
+        _hold("uncertified_answer_rounding")
+    hits = [key for key, (_, n) in presented.items() if n == rounded]
+    if len(hits) != 1:
+        _hold("no_unique_displayed_choice")
+    return hits[0]

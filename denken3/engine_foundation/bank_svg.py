@@ -182,3 +182,91 @@ def render_preview(problem, svg):
        '</style><main><header>理論　／　オリジナル候補</header><h1>'+escape(TITLES[problem['kind']])+
        '</h1><p class="stem">'+escape(str(problem["stem"]))+'</p><figure>'+svg+'</figure><fieldset><legend>求める量　'+
        _target_math(problem['target'])+'</legend>'+choices+'</fieldset></main></html>')
+
+
+def render_learner_svg(case):
+    """Render a symbol-only schematic: numerical givens live once, in the stem.
+
+    Retain the proven circuit geometry but not the audit-only SI attributes or
+    the second copy of all the givens. No generated code or external resources
+    are accepted as an SVG input.
+    """
+    kind = case["kind"]
+    if kind not in REQUIRED or set(case["params"]) != set(REQUIRED[kind].split()):
+        raise ValueError("HOLD: incomplete schematic inputs")
+    topology = ET.fromstring(_topology(kind))
+    x, y, w, h = map(float, topology.attrib["viewBox"].split())
+    scale = min(312 / w, (305 if kind.startswith("npn") else 240) / h)
+    height = h * scale
+    root = ET.Element(_tag("svg"), {
+        "viewBox": f"0 0 320 {height:.4f}", "width": "320", "height": f"{height:.4f}",
+        "role": "img", "aria-label": TITLES[kind], "lang": "ja",
+    })
+    ET.SubElement(root, _tag("title")).text = TITLES[kind]
+    group = ET.SubElement(root, _tag("g"), {
+        "transform": f"translate({(320 - scale*w)/2:.8f} 0) scale({scale:.10f}) translate({-x:.10f} {-y:.10f})"
+    })
+    for child in topology:
+        if child.tag != _tag("title"):
+            group.append(child)
+    return ET.tostring(root, encoding="unicode")
+
+
+def _learner_stem_html(stem):
+    """Inline semantic MathML for stock circuit designators; escape all prose."""
+    import re
+    # The input never becomes markup. Restrict substitution to exact symbol
+    # tokens, not characters inside prose, units or identifiers like RLC.
+    from .bank_learner import SYMBOLS
+    symbols = set(SYMBOLS.values()) | {"Vout", "VCE", "IB", "IC", "IL", "IZ", "IS", "PZ", "Iin", "Irms", "Z", "Q", "P", "f0"}
+    names = "|".join(sorted(map(re.escape, symbols), key=len, reverse=True))
+    unit = r"(?:[yzafpnµmkMGTPEZY]?(?:Ω|V|A|H|F|W|Hz)|rad/s)"
+    numeric = r"[±-]?[0-9]+(?:[./][0-9]+)?(?: "+unit+r")?"
+    tokens = re.compile(r"(?<![A-Za-z0-9_])(?:(?P<symbol>"+names+r")(?:＝(?P<value>"+numeric+r"))?|(?P<alone>"+numeric+r"))(?![A-Za-z0-9_])")
+    def math(s):
+        if len(s) > 1 and s[0] in "RVIPf":
+            return ('<math aria-label="'+escape(s)+'"><msub><mi>'+s[0]+'</mi><mtext>'+
+                    escape(s[1:])+'</mtext></msub></math>')
+        return '<math aria-label="'+escape(s)+'"><mi>'+escape(s)+'</mi></math>'
+    out = []
+    last = 0
+    for match in tokens.finditer(stem):
+        out.append(escape(stem[last:match.start()]))
+        symbol, value, standalone = match.groups()
+        run = (math(symbol) + ("＝"+escape(value) if value else "")) if symbol else escape(standalone)
+        out.append('<span class="quantity">'+run+'</span>' if value or standalone else run)
+        last = match.end()
+    return "".join(out)+escape(stem[last:])
+
+
+def render_learner_preview(problem, svg):
+    """Standalone public-face preview; no answer keys or private audit metadata."""
+    from .bank_learner import render_learner
+    if svg != render_learner_svg(problem) or problem["stem"] != render_learner(problem):
+        raise ValueError("HOLD: learner drawing or stem differs from the accepted projection")
+    opts = problem["choices"]
+    if len(opts) != 5:
+        raise ValueError("HOLD: preview requires five choices")
+    labels = [c["text"] if isinstance(c,dict) else c for c in opts]
+    if not all(isinstance(x,str) and x.strip() for x in labels) or len(set(labels))!=5:
+        raise ValueError("HOLD: invalid learner alternatives")
+    choices = "".join(
+        '<label class="option"><input type="radio" name="q" value="'+str(i)+'"><span class="num">('+
+        str(i)+')</span><span class="answer">'+escape(label)+'</span></label>'
+        for i,label in enumerate(labels,1)
+    )
+    return ('''<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>理論｜分野別演習</title><style>
+*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#fff;color:#192c3b;font:16px/1.55 system-ui,sans-serif}
+main{max-width:37rem;margin:auto;padding:10px 16px 16px}header{color:#435571;font-size:13px;font-weight:650}
+p{margin:7px 0 6px;white-space:pre-line;overflow-wrap:anywhere}math{font-size:1.05em}.quantity{white-space:nowrap}
+figure{margin:0 0 5px}svg{display:block;width:100%;height:auto}
+fieldset{padding:0;border:0;margin:0;min-width:0}legend{padding:0 0 3px;color:#425578;font-size:13px}
+.option{display:flex;align-items:center;gap:.6em;min-height:44px;padding:6px 4px;border-top:1px solid #d9dfe7;cursor:pointer}
+.option:last-child{border-bottom:1px solid #d9dfe7}.option:has(:checked){background:#eef2ff;color:#11287b}
+input{flex:none;margin:0;width:18px;height:18px;accent-color:#2849b9}.num{color:#42516a;font-variant-numeric:tabular-nums}
+.answer{min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.option:focus-within{outline:2px solid #2448b8;outline-offset:-2px}
+</style></head><body><main><header>理論　／　分野別演習</header><p class="stem">'''
+        + _learner_stem_html(problem["stem"]) + '</p><figure>'+svg+
+        '</figure><fieldset><legend>解答を一つ選択</legend>'+choices+'</fieldset></main></body></html>')
