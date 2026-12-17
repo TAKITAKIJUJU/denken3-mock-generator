@@ -234,7 +234,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   if (!permitted(catalog,plan,auth)) throw new RangeError();
   const fixedC=plan.generated?.kind==="fixed-c",
     retired=auth?.formalModes&&isRetiredMode(studyMode(plan))||withdrawn(catalog,plan,auth);
-  if(fixedC||retired){
+  if(fixedC||retired||plan.archive){
     const fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();
     if(fixedReplay?.plan===row.frozen)return {row:fixedReplay};

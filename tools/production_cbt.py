@@ -85,17 +85,79 @@ def validate(records):
                 validate_slot(item)
 
 
-def build(records=()):
-    from denken3.personal_web import _page
+def prepare_compatibility(records, previous):
+    """Keep offer indexes stable and retired, hash-pinned papers readable."""
+    previous = list(previous)
+    records = list(records)
     validate(records)
+    if not previous:
+        return records, []
+    if any(not r.get("archive") or r.get("kind") != "past" for r in previous):
+        raise ValueError("previous manifest must contain only owner past archives")
+    validate(previous)
+    pins = {r["catalog"] for r in records if r.get("archive")}
+    if not pins or not {r["catalog"] for r in previous} <= pins:
+        raise ValueError("previous archive catalog mismatch")
+
+    def by_key(rows, key):
+        result = {}
+        for r in rows:
+            k = key(r)
+            if k in result:
+                raise ValueError("ambiguous past edition")
+            result[k] = r
+        return result
+
+    def coordinate(r):
+        return r["catalog"], r["subject"], r["year"], r["term"]
+
+    def digest(r):
+        return r["catalog"], r["archive"]
+
+    old_coords = by_key(previous, coordinate)
+    old_archives = by_key(previous, digest)
+    active_archives = [r for r in records if r.get("archive")]
+    by_key(active_archives, coordinate)
+    new_archives = by_key(active_archives, digest)
+    for k in new_archives.keys() & old_archives.keys():
+        old, new = old_archives[k], new_archives[k]
+        # A body digest alone does not pin supplemental MathML or selection rules.
+        # Differences in the current list title/index are presentation-only.
+        def part_counts(r):
+            # Match owner-past.planPaper's fallback for oldest frozen editions.
+            return r.get("partCounts", [2 if int(n) > (10 if r["subject"] == "law" else 14)
+                                        else 1 for n in r["numbers"]])
+        if part_counts(old) != part_counts(new):
+            raise ValueError("shared archive part counts changed")
+        for field in ("subject", "year", "term", "kind", "choices", "numbers",
+                      "renderedMath", "count", "listed", "graded",
+                      "maximum", "seconds", "optional"):
+            if old.get(field) != new.get(field):
+                raise ValueError("shared archive metadata changed")
+
+    next_index = max(r["index"] for r in [*records, *previous]) + 1
+    active = []
+    for r in records:
+        if r.get("archive"):
+            old = old_coords.get(coordinate(r))
+            r = dict(r, index=old["index"] if old else next_index)
+            next_index += old is None
+        active.append(r)
+    validate(active)
+    return active, [r for r in previous if digest(r) not in new_archives]
+
+
+def build(records=(), previous=()):
+    from denken3.personal_web import _page
+    records, resume_only = prepare_compatibility(records, previous)
     page, policy = _page(public_online=True, unified_entry=True, production=True)
     entry = '''import {guestHandler} from "./guest-entry.mjs";
 import {hasPrivateSession} from "./personal-entry.mjs";
 import {unifiedHandler} from "./unified-entry.mjs";
 import {publication} from "./publication.mjs";
-const [page,csp,records]=''' + json.dumps([page.decode(), policy, records], ensure_ascii=False) + ''';
+const [page,csp,records,resumeOnly]=''' + json.dumps([page.decode(), policy, records, resume_only], ensure_ascii=False) + ''';
 export default unifiedHandler(guestHandler(page,csp,{
-    retireSource:false,retireAuthored:false,release:publication(records)
+    retireSource:false,retireAuthored:false,release:publication(records,undefined,resumeOnly)
 }),hasPrivateSession);
 '''
     modules = {"entry.mjs": entry}
@@ -111,9 +173,11 @@ export default unifiedHandler(guestHandler(page,csp,{
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=Path)
+    parser.add_argument("--resume-manifest", type=Path, help="previous owner archive records only; private input")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [])
+    bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
+                   json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [])
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

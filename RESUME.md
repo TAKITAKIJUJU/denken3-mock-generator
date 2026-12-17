@@ -171,3 +171,15 @@ python3 -m tools.owner_past "$IMPORT_WORK" "$ORIGINAL_PDF" "$LAW_LINKS" --law-re
 ```
 
 候補は `all31-reviewed.json`。両範囲の `holds-reviewed.json`／`holds31extra-reviewed.json`、版・配点・表示・解説・開始済み受験の互換性を検査すること。117は原典ID数で、採用大問数ではない。レビューは現行法の範囲で、受験基準日への適合・公開承認・本番配信は意味しない。既存の法規注意表示も維持。モック回帰と実ZIP／原典対応表の照合まで実施し、実教材の再生成と配信は未実施。
+
+## 法規候補への切替準備：旧受験の互換
+隔離の次期一覧105回と、切替直前の旧Workerから採取した archive 付き旧版100回を分けて渡す。旧版自体は書き換えず、明示した旧索引から再開専用版を選ぶ。現役と同じ版は重複登録せず、索引の年度・期・科目を固定し、追加枠に未使用番号を割り当てる。旧版は新規一覧・新規開始の対象外。開始済みの同一要求の再試行、途中再開、提出後の答え合わせは、本人所有の凍結プランにある catalog・archive・問題位置を使用する。別セッションの受験は開かない。
+
+```sh
+python3 -m tools.production_cbt --manifest "$CANDIDATE/all31-reviewed.json" \
+  --resume-manifest "$PRIVATE_COMPAT/live-old-archives.json" --output "$STAGING/worker-modules.json"
+python3 -B -m unittest discover -s tests -p 'test_past_archive_compat.py' -v
+DENKEN_PAST_COMPAT_FIXTURE="$PRIVATE_FIXTURE" node --test online/past-archive-compat.test.mjs
+```
+
+オプションの実データ試験は、私有環境に `compat-active.json`、`compat-resume.json`、`live-old-archives.json`、`live-bank.json`、`frozen-live/<SHA>.gz`、`import/owner/<SHA>.gz`、`runtime-law-math.gz` を配置した時だけ実行。コミット対象外。次回切替時は直前の本番バージョンと索引を改めて照合し、それまでの再開専用版も失効の承認がない限り保持すること。旧版R2を削除・上書きしない。ここでは本番D1/R2/Workerへの書き込み、正式切替、Android実機操作は行っていない。

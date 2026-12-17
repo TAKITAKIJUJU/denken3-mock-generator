@@ -446,7 +446,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
-        ...(release ? {label:release.title(plan,offers)} : {}),
+        ...(release ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
@@ -486,8 +486,10 @@ async function api(request, env, path, extension, verifyRelease) {
     return response;
   }
   let row, prepared;
-  const load = async plan => {
-    const record=release?.match(plan,offers);
+  // Retired archives are only readable after D1 returned a started attempt.
+  // startPlan's pre-insert loader is intentionally confined to active offers.
+  const load = async (plan,started=false) => {
+    const record=started ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
     if(release && path==="/api/start" && !record) throw new RangeError("supply retired");
     if(plan.archive){
       if(!record || !auth.papers?.has(plan.archive)) throw new RangeError("unavailable");
@@ -503,7 +505,7 @@ async function api(request, env, path, extension, verifyRelease) {
     }
     const data=projection(plan,plan.generated && personal ?
       await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
-    if(release) data.view.label=release.title(plan,offers);
+    if(release) data.view.label=release.title(plan,offers,auth);
     if(record) release.enrich(data,record);
     return data;
   };
@@ -550,7 +552,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const {view,keys} = compactSave ? {view:{questions:plan.entries.map((e,i)=>({
     number:plan.archive||plan.generated?.kind==="bank-practice"?e.binding.slot:String(i+1),optional:plan.choices.includes(i),
     parts:e.order.map((_,j)=>({slot:(i+1)+"."+(j+1)})),
-  }))}} : prepared ?? await load(plan);
+  }))}} : prepared ?? await load(plan,true);
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;
   let result = JSON.parse(row.result);
   if (change && Object.keys(doc).length!==5) throw new RangeError();

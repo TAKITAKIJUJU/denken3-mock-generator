@@ -1,7 +1,7 @@
 import {ownerPapers,planPaper,readPaper} from "./owner-past.mjs";
 // An additional allow-list, never a substitute for the catalog's authorization.
 // The immutable catalog digest pins the course positions as well as the members.
-export function publication(records = [], clock = () => new Date()) {
+export function publication(records = [], clock = () => new Date(), resumeOnly = []) {
   const modes={past:"A",annual:"C",original:"D",topic:"E"};
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
   function offers(pin,catalog,auth) {
@@ -30,9 +30,16 @@ export function publication(records = [], clock = () => new Date()) {
     return allowed.find(r=>!r.archive && r.catalog===plan.catalog && same(r.keys,plan.keys) &&
       plan.edition?.mode===modes[r.kind]);
   }
-  function title(plan,allowed) {
+  function matchStarted(plan,allowed,auth) {
+    if(!plan.archive) return match(plan,allowed);
+    if(!auth?.ok || auth.mode!=="owner-personal" ||
+       plan.authorization!==auth.mode || plan.generated || plan.assembly) return;
+    const record=auth.papers?.get(plan.archive);
+    if(record?.catalog===plan.catalog) return record;
+  }
+  function title(plan,allowed,auth) {
     const subject={theory:"理論",power:"電力",law:"法規"}[plan.edition?.rules?.profile?.subject];
-    return match(plan,allowed)?.title ?? (subject ? subject+" · " : "")+"過去の受験";
+    return matchStarted(plan,allowed,auth)?.title ?? (subject ? subject+" · " : "")+"過去の受験";
   }
   function enrich({keys},record) {
     if(Object.keys(keys).length!==Object.keys(record.slots).length) throw new RangeError("coverage");
@@ -49,5 +56,5 @@ export function publication(records = [], clock = () => new Date()) {
       if(record.subject==="law") key.legal={basis:item.basis||"現行法令未確認（改正注意）",day:record.referenceDay||"未確認",...(record.unverified_law?{unverified:true}:{})};
     }
   }
-  return {offers,match,title,enrich,readPaper,planPaper,registry:(pin,auth)=>ownerPapers(records,pin,auth)};
+  return {offers,match,matchStarted,title,enrich,readPaper,planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }
