@@ -105,8 +105,8 @@ def diagram(f,d):
         path='M25 32H90a16 16 0 1 0 32 0a16 16 0 1 0 -32 0M122 32H251M25 80H251M25 128H90a16 16 0 1 0 32 0a16 16 0 1 0 -32 0M122 128H251M106 48V112M251 16H320V144H251Z'
         labels=[(106,36,'W₁'),(106,133,'W₂'),(180,23,f'{d[0]} kW'),(180,150,f'{d[1]} kW'),(285,85,'三相負荷')]
     elif f=='dispatch':
-        path='M53 22V128H271L53 22M53 69L271 128M53 117H64V128'
-        labels=[(163,150,f'P = {d[1]} kW'),(23,57,'Qc'),(183,45,f'改善前 {d[2]}%'),(116,112,'改善後'),(270,92,f'定格 {d[0]} kVA')]
+        path='M53 16V134H295L53 16M53 76L295 134M53 123H64V134M32 16H53M32 76H53M36 16V76M32 24L36 16L40 24M32 68L36 76L40 68M227 93L207 113'
+        labels=[(175,153,f'P = {d[1]} kW'),(16,51,'Qc'),(183,43,f'改善前 {d[2]}%'),(106,117,'改善後'),(268,88,f'定格 {d[0]} kVA')]
     elif f=='line':
         path='M20 73H85V65H141V81H85V73M141 73H179'+'a10 10 0 0 1 20 0'*3+'H310'
         labels=[(34,54,'送電端'),(113,50,f'{d[3]} Ω'),(209,50,f'j{d[4]} Ω'),(292,54,'受電端'),(170,116,f'{d[0]} kW　{d[1]} kV　力率 {d[2]}%')]
@@ -170,14 +170,17 @@ def surface(page,js):
     js=js.replace('const tools = element("div", undefined, examContent);','const tools = element("div", undefined, header.querySelector("#unanswered").parentElement);',1)
     css=Path(__file__).with_name('r5c.css').read_text()
     page=re.sub(r'figure math \{ display: block;[^}]*}', '',page).replace('</style>',css+'</style>')
-    js=js.replace('safeMarkup(q.figure, article, "問題図");','if(q.figure) article.insertAdjacentHTML("beforeend",q.figure);')
+    js=js.replace('element("p", q.stem, article);',
+        'element("p", q.parts.length===1 ? q.stem+q.parts[0].prompt : q.stem, article);')
+    js=js.replace('if (p.prompt) element(', 'if (q.parts.length>1 && p.prompt) element(')
+    js=js.replace('partBlocks.push(label);','if(q.parts.length===1) target.classList.add("single"); partBlocks.push(label);')
     js=js.replace('wrapper.innerHTML = text;', 'wrapper.innerHTML = text; groupMathRow(wrapper.firstElementChild);').replace('box.append(math);','groupMathRow(math); box.append(math);')
     js=js.replace('clock.setAttribute("role", "timer");','''clock.setAttribute("role", "timer");
     const pace=element("progress",undefined,header);
-    pace.id="pace"; pace.max=20; pace.setAttribute("aria-label","解答ペース");''')
+    pace.id="pace";  pace.setAttribute("aria-label","解答ペース");''')
     js=js.replace('function updateProgress() {','''function updateProgress() {
   const bar=document.querySelector("#pace");
-  if(bar) bar.value=progress().answered;''')
+  if(bar){const p=progress(); bar.max=Math.max(1,p.total); bar.value=p.answered;}''')
     js=js.replace('element("span", p.columns.length ? radio.value : radio.value + "　" + entry.text, body);','''element("span",radio.value,body).className="choice-index";
     if(entry.text) element("span",entry.text,body).className="choice-text";''')
     return page,js+'\n'+MATH_ROW

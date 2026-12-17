@@ -31,10 +31,20 @@ def run(browser,html,c,route,miss):
             assert page.evaluate("""()=> !document.querySelector('article table.conditions') &&
                 getComputedStyle(document.querySelector('.choice input')).clipPath!=='none' &&
                 [...document.querySelectorAll('article,article p,article svg,.choice-body')].every(e=>e.scrollWidth<=e.clientWidth+1)""")
+            if len(row['parts'])==1:
+                assert page.locator('article fieldset.single').count()==1
+                expect(page.locator('article>p').first).to_have_text(row['stem']+row['parts'][0]['prompt'])
             if row['figure']:
+                assert button('問題図を拡大').count()==1
+                if n in (7,18):
+                    click('問題図を拡大')
+                    expect(page.locator('dialog svg').first).to_be_visible()
+                    page.locator('dialog').get_by_role('button',name='拡大',exact=True).click()
+                    page.keyboard.press('Escape')
+                    expect(page.locator('article .media-frame svg')).to_have_count(1)
                 assert not page.locator('article table.conditions').count()
-                assert page.locator('article>svg').count()==int('<svg' in row['figure'])
-                assert page.evaluate('''()=>[...document.querySelectorAll('.conditions, article>svg')].every(e=>{
+                assert page.locator('article .media-frame svg').count()==int('<svg' in row['figure'])
+                assert page.evaluate('''()=>[...document.querySelectorAll('.conditions, article .media-frame svg')].every(e=>{
                     const r=e.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth+1 && r.height>0})''')
             assert page.locator('#pace').count()==1
             for i,q in enumerate(row['parts']):
@@ -57,9 +67,10 @@ def run(browser,html,c,route,miss):
                 if n==1 or n==route and i==0:
                     page.reload()
                     expect(radio).to_be_checked()
-                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>x.startsWith('isolated.r5d.')).length===1 &&
+                    assert page.evaluate("""()=>Object.keys(localStorage).filter(x=>x.startsWith('isolated.r5e.')).length===1 &&
                         !Object.values(localStorage).some(x=>/"(correct|lines|rationales|packed)":/.test(x))""")
             if n<len(c.questions):button('次へ').evaluate('(b)=>b.click()')
+        assert page.locator('#pace').evaluate('b=>b.max===20 && b.position===1')
         click('問題一覧')
         page.get_by_role('dialog',name='問題一覧').get_by_role('button',name='終了確認へ').click()
         click('提出して採点')

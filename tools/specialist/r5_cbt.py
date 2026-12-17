@@ -1,4 +1,5 @@
 """Private offline course projection. No production registration or learner state."""
+from .japanese import check_question
 from .r5_visual import presentation,surface
 import base64,json,re,sys,zipfile
 from html import escape
@@ -12,7 +13,12 @@ from .release5 import view
 def quantity(label):
     number,unit=label.split(' ',1)
     assert re.fullmatch(r'-?\d+(\.\d+)?',number)
-    xml=f'<math xmlns="{MATH}"><mrow><mn>{number}</mn><mspace width="0.3em"/><mtext>{escape(unit)}</mtext></mrow></math>'
+    digits=number.lstrip('-')
+    value=f'<mn>{number}</mn>'
+    if digits.isdigit() and len(digits)>=6:
+        coefficient=(number[:1] if number.startswith('-') else '')+digits[0]+('.'+digits[1:]).rstrip('0').rstrip('.')
+        value=f'<mn>{coefficient}</mn><mo>×</mo><msup><mn>10</mn><mn>{len(digits)-1}</mn></msup>'
+    xml=f'<math xmlns="{MATH}"><mrow>{value}<mspace width="0.3em"/><mtext>{escape(unit)}</mtext></mrow></math>'
     validate_markup(xml,MATH,'math')
     return xml
 
@@ -25,14 +31,15 @@ def course(p,index):
         parts=[]
         for i,q in enumerate(row['parts']):
             calc=q['kind']!='knowledge'
-            choices=[dict(text='' if calc else t,math=quantity(t) if calc else '',cells=[]) for t in q['choices']]
+            choices=[dict(text='' if calc else t.replace('事したがって','事故に'),math=quantity(t) if calc else '',cells=[]) for t in q['choices']]
             parts.append(dict(number=('(a)','(b)')[i] if len(row['parts'])==2 else '',
                 prompt=q['stem'],columns=[],choices=choices,points=q['marks'],correct=q['answer'],
                 lines=[q['explanation']],rationales=q['reasons'],formula=choices[q['answer']-1]['math']))
         stem,figure=presentation(row,parts)
         questions.append(dict(number='Q'+str(row['number']),stem=stem,figure=figure,solution_figure='',parts=parts))
+    for question in questions:check_question(question)
     note='隔離確認用・90分。端末内に保存。'+('問17・18はいずれか一方を選択。' if optional else '全問必須。')
-    c=Course(f'R5d {subject} {kind} 第{index}回',note,5400,tuple(questions),optional)
+    c=Course(f'R5e {subject} {kind} 第{index}回',note,5400,tuple(questions),optional)
     assert c.maximum==100 and len(questions)==17+bool(optional)
     return c
 
@@ -66,12 +73,12 @@ def build(src,dest):
         item['packed']=b64(json.dumps(item.pop('keys'),ensure_ascii=False).encode())
     page=page[:block.start(1)]+json.dumps(payload,ensure_ascii=False).replace('<',r'\u003c')+page[block.end(1):]
     original=page.split('<script>')[-1].split('</script>')[0]
-    script=original.replace('denken3.cbt-position.', 'isolated.r5d-position.').replace('denken3.personal.', 'isolated.r5d.').replace(
+    script=original.replace('denken3.cbt-position.', 'isolated.r5e-position.').replace('denken3.personal.', 'isolated.r5e.').replace(
         'const key = base.keys[part.slot];',
         'const key = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base.packed), c=>c.charCodeAt(0))))[part.slot];')
     page,script=surface(page,script)
     pin=lambda s:b64(bytes.fromhex(digest(s.encode())))
-    assert pin(original) in page and 'base.keys' not in script and 'isolated.r5d.' in script
+    assert pin(original) in page and 'base.keys' not in script and 'isolated.r5e.' in script
     page=page.replace(original,script).replace(pin(original),pin(script))
     assert 'connect-src' in page and '"correct":' not in page
     Path(dest).write_text(page)

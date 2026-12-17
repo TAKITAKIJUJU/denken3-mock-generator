@@ -62,3 +62,6 @@ article>svg{width:100%;max-width:100%;height:auto;display:block;margin:8px auto}
 .cbt-head .exam-tools{margin:0;display:flex;flex:none}
 .cbt-head .exam-tools button{min-height:34px;font-size:.85rem;padding:2px 8px}
 .workspace-scroll{padding-bottom:calc(5rem + env(safe-area-inset-bottom,0px));scroll-padding-bottom:5rem}
+article fieldset.single{border:0;padding:0;margin-inline:0;min-width:0}
+.single>legend{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+.media-frame figure>svg{width:100%;height:auto}
