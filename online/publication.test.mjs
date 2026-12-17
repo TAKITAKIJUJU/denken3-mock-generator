@@ -155,3 +155,15 @@ test("online launch, resume, score and review on all four grading routes",async(
     }
   }finally{await instance.dispose();}
 });
+
+test("official fallback preserves source explanations and cannot enter practice or bypass law checks",()=>{
+  const gate=publication(), key={correct:2,lines:["確認"]};
+  const record={subject:"power",kind:"past",slots:{a:{fallback:"official",correct:2}}};
+  const apply=r=>gate.enrich({keys:{a:key}},r);
+  apply(record);
+  assert.deepEqual(key,{correct:2,lines:["確認"]});
+  assert.throws(()=>apply({...record,kind:"topic"}));
+  assert.throws(()=>apply({...record,subject:"law"}));
+  key.correct=1;
+  assert.throws(()=>apply(record));
+});

@@ -56,7 +56,12 @@ def validate(records):
         for item in r["slots"].values():
             if law and not item["basis"].strip():
                 raise ValueError("missing legal basis")
-            validate_slot(item)
+            if item.get("fallback") == "official":
+                if (law or r["kind"] != "past" or set(item) != {"correct", "fallback"}
+                        or type(item["correct"]) is not int or not 1 <= item["correct"] <= 5):
+                    raise ValueError("invalid official fallback")
+            else:
+                validate_slot(item)
 
 
 def build(records=()):

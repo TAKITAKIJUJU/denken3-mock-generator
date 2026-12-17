@@ -10,7 +10,7 @@ export function publication(records = [], clock = () => new Date()) {
       const c=catalog.courses[r.index], p=c?.rules?.profile;
       if(!p || r.subject!==p.subject || !same(c.keys,r.keys) ||
          c.mode!==modes[r.kind]) return false;
-      if(r.kind==="past" && r.year!==c.rules.year) return false;
+      if(r.kind==="past" && (r.year!==c.rules.year || (r.term && r.term!==c.rules.term))) return false;
       if(r.subject==="law" && !(r.referenceDay===p.legal_reference_day && r.referenceDay<=day && day<=r.validThrough && r.current===true)) return false;
       if(r.kind==="topic") return Boolean(r.topic);
       const law=p.subject==="law", theory=p.subject==="theory";
@@ -35,6 +35,11 @@ export function publication(records = [], clock = () => new Date()) {
     if(Object.keys(keys).length!==Object.keys(record.slots).length) throw new RangeError("coverage");
     for(const [slot,key] of Object.entries(keys)){
       const item=record.slots[slot];
+      if(item?.fallback==="official"){
+        if(record.kind!=="past" || record.subject==="law" || item.correct!==key.correct ||
+           !key.lines?.length) throw new RangeError("official fallback");
+        continue;
+      }
       if(!item || item.correct!==key.correct || !!item.formula!==!!key.formula ||
           !same(item.rationales,key.rationales)) throw new RangeError("review mismatch");
       key.tabs=item.tabs;
