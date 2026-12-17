@@ -35,6 +35,16 @@ def validate(records):
     titles = set()
     for r in records:
         identity = r["catalog"], r["index"]
+        if "archive" in r:
+            if (identity in seen or r["index"] < 10000 or r["kind"] != "past"
+                    or not re.fullmatch("[a-f0-9]{64}",r["archive"])
+                    or not re.fullmatch("[a-f0-9]{64}",r["catalog"])
+                    or len(set(r["numbers"])) != r["count"] or not 0 < r["maximum"] <= 100
+                    or r["title"] in titles or r["subject"] not in ("law","power","theory")):
+                raise ValueError("invalid owner edition")
+            seen.add(identity)
+            titles.add(r["title"])
+            continue
         if (identity in seen or not re.fullmatch("[a-f0-9]{64}", r["catalog"])
                 or type(r["index"]) is not int or r["index"] < 0
                 or r["status"] != "approved" or r["hold"] is not False

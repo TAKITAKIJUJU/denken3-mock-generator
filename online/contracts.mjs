@@ -445,6 +445,12 @@ export function permitted(catalog,plan,auth) {
   // Pre-audit plans carried audit records only on the signed path.
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
   if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
+  if(plan.archive){
+    const r=resolved.papers?.get(plan.archive);
+    return mode==="owner-personal" && !!r && r.catalog===plan.catalog && r.kind==="past" &&
+      plan.edition.mode==="A" && !plan.generated && !plan.assembly && same(plan.choices,r.choices) &&
+      same(plan.entries.map(e=>e.binding.slot),r.numbers);
+  }
   if (mode==="owner-hold" && (plan.assembly || plan.edition.mode!=="D" ||
       !resolved.admission || plan.admission!==resolved.admission ||
       plan.catalog!==resolved.admittedPin)) return false;

@@ -417,12 +417,16 @@ async function api(request, env, path, extension, verifyRelease) {
     if (!existing) response.headers.set("Set-Cookie",cookie(code));
     return response;
   }
-  const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog) : [];
+  if(release && auth?.ok && auth.mode==="owner-personal")
+    auth.papers=release.registry(catalogPin,auth);
+  const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog,auth) : [];
   if (path === "/api/plans") {
     if(release && !offers.some(r=>r.index===doc.index)) throw new RangeError("supply retired");
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
-    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth,null,extension?.retireSource));
+    const paper=offers.find(r=>r.archive && r.index===doc.index);
+    return reply(200,await createPlan(db,catalog,catalogPin,owner,doc,objectLoader,auth,null,extension?.retireSource,
+      paper ? release.planPaper(paper,auth) : null));
   }
   if (request.method === "GET" && ["/api/courses","/api/history"].includes(path)) {
     const cursor = new URL(request.url).searchParams.get("before");
@@ -459,6 +463,8 @@ async function api(request, env, path, extension, verifyRelease) {
         const r=offers.find(r=>r.index===c.courseIndex);
         return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,topic:r.topic}] : [];
       });
+      for(const r of offers)if(r.archive)visible.push({...pick(r,exposed),label:r.title,kind:"past",subject:r.subject,
+        year:r.year,courseIndex:r.index,versioned:true,available:true});
       const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
       if(!existing) response.headers.set("Set-Cookie",cookie(code));
       return response;
@@ -483,6 +489,18 @@ async function api(request, env, path, extension, verifyRelease) {
   const load = async plan => {
     const record=release?.match(plan,offers);
     if(release && path==="/api/start" && !record) throw new RangeError("supply retired");
+    if(plan.archive){
+      if(!record || !auth.papers?.has(plan.archive)) throw new RangeError("unavailable");
+      const rows=await release.readPaper(env,record);
+      const data=projection(plan,rows);
+      rows.forEach((q,i)=>q.parts.forEach((part,j)=>{
+        const key=data.keys[(i+1)+"."+(j+1)];
+        if(part.imported)key.tabs={imported:part.imported,conclusion:part.conclusion};
+        if(record.subject==="law")key.legal={basis:"現行法令未確認（改正注意）",day:part.day||"未確認"};
+      }));
+      if(data.view.maximum!==record.maximum) throw new RangeError("points");
+      return data;
+    }
     const data=projection(plan,plan.generated && personal ?
       await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
     if(release) data.view.label=release.title(plan,offers);
@@ -530,7 +548,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const compactSave=personal && path==="/api/save" && row.plan_id &&
     !row.result && now<row.deadline && plan.entries.every(e=>Array.isArray(e.order)&&e.order.length>0);
   const {view,keys} = compactSave ? {view:{questions:plan.entries.map((e,i)=>({
-    number:plan.generated?.kind==="bank-practice"?e.binding.slot:String(i+1),optional:plan.choices.includes(i),
+    number:plan.archive||plan.generated?.kind==="bank-practice"?e.binding.slot:String(i+1),optional:plan.choices.includes(i),
     parts:e.order.map((_,j)=>({slot:(i+1)+"."+(j+1)})),
   }))}} : prepared ?? await load(plan);
   let answers = JSON.parse(row.answers), flags = JSON.parse(row.flags), selected = row.selected;

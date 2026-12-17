@@ -167,3 +167,20 @@ test("official fallback preserves source explanations and cannot enter practice 
   key.correct=1;
   assert.throws(()=>apply(record));
 });
+
+test("past archives require an owner session, catalog pin and exact saved membership", async()=>{
+  const {permitted}=await import("./contracts.mjs");
+  const r={kind:"past",catalog:"test",archive:"b".repeat(64),year:2024,term:"second",
+    subject:"theory",numbers:["2","16","17","18"],choices:[2,3],maximum:25,seconds:5400,title:"収録分"};
+  const gate=publication([r]);
+  const auth={mode:"owner-personal",ok:true};
+  assert.equal(gate.registry("test",{ok:true,mode:"guest"}).size,0);
+  assert.equal(gate.registry("other",auth).size,0);
+  auth.papers=gate.registry("test",auth);
+  const plan=gate.planPaper(r,auth);
+  assert.equal(permitted({schema:2},plan,auth),true);
+  assert.equal(permitted({schema:2},{...plan,choices:[]},auth),false);
+  assert.equal(permitted({schema:2},plan,{...auth,papers:new Map()}),false);
+  assert.equal(gate.registry("test",{...auth,ok:false}).size,0);
+  assert.equal(publication([{...r,kind:"topic"}]).registry("test",auth).size,0);
+});

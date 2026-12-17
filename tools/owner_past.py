@@ -1,0 +1,170 @@
+"""Private input directory only. No generated material in the checkout."""
+import base64, collections, gzip, hashlib, io, json, re, sys
+from pathlib import Path
+from html import escape
+from functools import lru_cache
+import pymupdf
+from PIL import Image
+from tools.specialist.japanese import normalize_reason, lint_knowledge
+
+root=Path(sys.argv[1])
+pdfdir=Path(sys.argv[2])
+out=root/'owner'
+out.mkdir(exist_ok=True)
+def read(n):
+    return json.loads(gzip.decompress((root/(n+'.json.gz')).read_bytes()))
+def flatten(x):
+    if isinstance(x,str):return [normalize_reason(x.strip())] if x.strip() else []
+    if isinstance(x,dict):return flatten(list(x.values()))
+    if isinstance(x,list):return [t for y in x for t in flatten(y)]
+    return []
+@lru_cache(4)
+def pdf(name):
+    return pymupdf.open(pdfdir/name)
+def image(r):
+    if not r['has_figure'] and not re.search('図|表[にのを]|回路は',str(r['choices'])+r['stem']):return ''
+    page=pdf(r['source_pdf'])[r['source_pages'][0]-1]
+    im=page.get_pixmap(matrix=pymupdf.Matrix(1.8,1.8),colorspace=pymupdf.csGRAY).pil_image()
+    im.thumbnail((920,1350))
+    buf=io.BytesIO()
+    im.save(buf,'WEBP',quality=68,method=2)
+    return 'data:image/webp;base64,'+base64.b64encode(buf.getvalue()).decode()
+
+def paras(v):
+    return ''.join('<p>'+escape(s)+'</p>' for s in flatten(v))
+figs=read('law_svg_figures')
+def lawtabs(p,blocks):
+    a=paras([p.get(k) for k in ('goal','originalHint','prerequisites')])
+    for group in ['B','A']:
+        for step in p['tabs'][group]:
+            a+=paras(step.get('title'))
+            for id in step.get('block_ids',[]):
+                block=blocks[id]
+                s=block['content']
+                if block['kind']=='math':a+=math_block(s)
+                elif block['kind']=='text':a+=paras(s)
+                else:a+=figs.get(s,{}).get('svg','')
+    a+=paras([p.get(k) for k in ('choice_reason','result','checks','law')])
+    c=p.get('combat') or {}
+    b=''
+    for label,keys in [('最初に見るところ',['strategy_name','first_glance_cues','minimal_knowledge']),
+        ('最短手順',['what_you_can_ignore','combat_steps','skipped_calculations','option_elimination']),
+        ('成立条件と落とし穴',['conditions_and_risks','fallback_if_blocked']),
+        ('初見の類題に使う',['transfer_to_unseen','tactics'])]:
+        b+='<h3>'+label+'</h3>'+paras([c.get(k) for k in keys])
+    for name in p.get('figures',[]):a+=figs.get(name,{}).get('svg','')
+    aid=c.get('aid') or {}
+    if isinstance(aid,dict):b+=figs.get(aid.get('figure'),{}).get('svg','')
+    return [a,b]
+
+def index(data):
+    ret=collections.defaultdict(list)
+    for x in data['problems']:
+        for e,n,t,section,q in re.findall(r'([HR])(\d+)([上下]?)-([AB])(\d+)',x['year'] or ''):
+            k=(int(n)+(1988 if e=='H' else 2018),{'上':'first','下':'second','':'annual'}[t],int(q))
+            if x not in ret[k]:ret[k].append(x)
+    return ret
+
+def match(x,law):
+    if law:return [p.get('key') for p in x['subquestions']]
+    return [v[0] if len(v)==1 else None for _,v in x['answers']]
+
+def math_block(s):
+    if re.fullmatch(r'<div class="math-display" data-m="\d+"></div>',s):
+        return '<small>数式データ未収録（元の解説も参照）</small>'
+    return s
+
+active=json.loads((root/'active.json').read_text())
+pin=active[0]['pin']
+manifest=json.loads((root/'launch.json').read_text())
+links=list(map(json.loads,Path(sys.argv[3]).open()))
+protected={r['source_id'] for r in links if 'I' in r['instrument_refs']}
+if len(protected)!=119 or len(links)!=253:
+    raise ValueError('law registry mismatch')
+holds=[]
+stats=collections.Counter()
+for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
+    law=sub=='law'
+    data=read(sub+'_explanations')
+    rich=index(data)
+    db=collections.defaultdict(list)
+    for r in map(json.loads,open('data/past_exams/'+sub+'.jsonl')):
+        y,t,n=r['year'],r['period'],r['question_no']
+        if 2012<=(y or 0)<=2026 and t!='unknown':
+            db[y,t,n].append(r)
+    courses=collections.defaultdict(list)
+    for k,rows in sorted(db.items()):
+        y,t,n=k
+        if law and any(r['catalog_source_id'] in protected for r in rows):
+            holds.append([sub,*k,'METI']);continue
+        if sub=='power' and k==(2023,'first',8):rows=[r for r in rows if r['answer']==3]
+        if len(rows)!=1:
+            holds.append([sub,*k,'duplicate']);continue
+        r=rows[0]
+        official=r.get('official')
+        if official and not law:continue
+        src=next((v for v in active if v['p']['subject']==sub and v['year']==y and v['term']==t),None)
+        keys=src['answers'][n-1] if official else [p['answer'] for p in r['parts']]
+        if not all(type(a)==int and a in range(1,6) for a in keys):
+            holds.append([sub,*k,'multi']);continue
+        options=rich[k]
+        if len(options)>1:
+            holds.append([sub,*k,'ambiguous']);continue
+        x=options[0] if options else None
+        valid=set()
+        if x:
+            given=match(x,law)
+            if len(keys)==1 and len(given)>1 and len(set(given))==1:given=given[:1]
+            if len(keys)==2 and not law and len(given)==1 and x['answers'][0][0] in ('a','b'):
+                given=given+[None] if x['answers'][0][0]=='a' else [None]+given
+            if len(given)!=len(keys) or any(v is not None and v!=keys[i] for i,v in enumerate(given)):
+                holds.append([sub,*k,'mismatch']);continue
+            valid={i for i,v in enumerate(given) if v==keys[i]}
+            if not valid:x=None
+        if law and x and any(not p.get('allowed') or p.get('hold') for p in x['subquestions']):
+            holds.append([sub,*k,'hold']);continue
+        if official:
+            label='公式筆記'
+            q=json.loads((root/(str(official['day'])+'-law.json')).read_text())['questions'][n-1]
+            lesson=json.load(open('online/official-lessons.json'))[str(official['day'])+'-law'][n-1]
+            parts=[dict(prompt='',choices=['原図の（'+str(i)+'）' for i in range(1,6)],explanation=lesson[2+j]) for j in range(len(keys))]
+            stem='電気技術者試験センター　'+str(y)+'年度'+('上期' if t=='first' else '下期')+' 筆記 法規 問'+str(n)
+            figure=q['figure']
+        else:
+            label='DB原典（公式PDF未照合）'
+            parts=r['parts'];stem=r['stem'];figure=image(r)
+        if law:label+='　現行法令未確認（改正注意）'
+        assert len(keys)==len(parts) and len(figure)<=500000
+        body=[]
+        for j,(key,p) in enumerate(zip(keys,parts)):
+            lines=flatten(p['explanation']) or flatten(p.get('reasons'))
+            if not lines:lines=['DB収録解説なし']
+            tabs=None
+            if x and j in valid:
+                tabs=lawtabs(x['subquestions'][j],data['common_blocks']) if law else [x['tabs'][a+'_html'] for a in ['easy','tactical']]
+                assert all(tabs)
+            points=([6] if n<=10 else [6,7] if n<13 else [7,7])[j] if law else 5
+            conclusion='正答は'+chr(0x245f+key)+'です。'
+            lint_knowledge(key,conclusion,[])
+            assert len(p['choices'])==5 and all(p['choices'])
+            body.append(dict(number=('(a)','(b)')[j] if len(keys)>1 else '',correct=key,points=points,
+                choices=[dict(text=s,cells=[],math='') for s in p['choices']],columns=[],prompt=p['prompt'] or '',
+                lines=lines,formula='',rationales=[],imported=tabs,conclusion=conclusion,**({"day":src["p"]["legal_reference_day"]} if official else {})))
+        stats[sub,bool(x)]+=1
+        courses[y,t].append(dict(number=str(n),stem=label+'　'+stem,figure=figure,solution_figure='',parts=body))
+    for (year,term),rows in courses.items():
+        choices=[i for i,q in enumerate(rows) if sub=='theory' and int(q['number'])>=17]
+        if len(choices)<2:choices=[]
+        listed=sum(len(q['parts']) for q in rows)
+        maximum=sum(p['points'] for q in rows for p in q['parts'])-(10 if choices else 0)
+        title=ja+' '+str(year)+'年度'+{'annual':'','first':'上期','second':'下期'}[term]
+        if maximum!=100:title+='（収録分）'
+        blob=gzip.compress(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode(),mtime=0)
+        digest=hashlib.sha256(blob).hexdigest()
+        (out/(digest+'.gz')).write_bytes(blob)
+        manifest.append(dict(index=10000+len(manifest),catalog=pin,subject=sub,year=year,term=term,title=title,kind='past',
+            archive=digest,choices=choices,maximum=maximum,count=len(rows),listed=listed,graded=listed-(2 if choices else 0),
+            seconds=3900 if law else 5400,optional=len(choices),numbers=[r['number'] for r in rows]))
+(root/'papers.json').write_text(json.dumps(manifest,ensure_ascii=False))
+(root/'holds.json').write_text(json.dumps(holds))
+print(stats,collections.Counter((x[0],x[-1])for x in holds))

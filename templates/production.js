@@ -74,3 +74,46 @@ function productionCourses(){
   }
   refresh();
 }
+
+// Treat imported study markup as untrusted, even on a private account.
+// Rebuild only inert typography, math and geometry. Never activate URLs.
+function importedReview(panels,review){
+  const allowed=new Set(("p br b strong em small i sup sub span h2 h3 h4 h5 div section article aside figure figcaption ul ol li details summary table thead tbody tr th td caption pre code blockquote dl dt dd hr " +
+    "math semantics mrow mi mn mo ms mtext msup msub msubsup mfrac msqrt mroot mspace mtable mtr mtd mover munder munderover mfenced menclose mstyle mpadded " +
+    "svg g line path circle ellipse polygon polyline rect text tspan title desc").split(" "));
+  const attrs=new Set("viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points text-anchor transform font-size font-weight fill stroke stroke-width stroke-dasharray display mathvariant stretchy colspan rowspan".split(" "));
+  function append(node,parent){
+    if(node.nodeType===3){parent.append(node.data);return;}
+    if(node.nodeType!==1 || ["script","style","annotation","iframe","object","template"].includes(node.localName))return;
+    let dest=parent;
+    if(allowed.has(node.localName)){
+      dest=document.createElementNS(node.namespaceURI,node.localName);
+      for(const attr of node.attributes){
+        if(!attrs.has(attr.name))continue;
+        if(["fill","stroke"].includes(attr.name)&&!/^#[0-9a-f]{3,8}$|^[a-z]+$|^rgba?\([\d., %]+\)$/i.test(attr.value))continue;
+        dest.setAttribute(attr.name,attr.value);
+      }
+      parent.append(dest);
+    }
+    for(const child of node.childNodes)append(child,dest);
+  }
+  for(const [i,source] of review.tabs.imported.entries()){
+    const template=document.createElement("template");
+    template.innerHTML=source;
+    const box=element("div",undefined,panels[i]);
+    box.className="imported-review";
+    for(const node of template.content.childNodes)append(node,box);
+    for(const svg of box.querySelectorAll("svg")){
+      const wrapper=document.createElement("figure");
+      svg.replaceWith(wrapper);
+      wrapper.append(svg);
+      const host=document.createElement("div");
+      wrapper.replaceWith(host);
+      wrapMedia(wrapper,host,"解説図");
+    }
+  }
+  element("p",review.tabs.conclusion,panels[0]).className="pilot-check";
+  const original=element("details",undefined,panels[0]);
+  element("summary","元の解説と補足",original);
+  return original;
+}

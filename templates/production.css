@@ -11,3 +11,8 @@ html,body,main {background:white;color:#16264a}
 .review-details {overflow-wrap:anywhere;min-width:0}
 .review-summary[data-correct=true] {color:#075d42;background:#e9faf2}
 .review-summary[data-correct=false] {color:#952413;background:#fff2ed}
+.imported-review,.imported-review :is(div,section,article,figure,aside,pre,math,table){max-width:100%;min-width:0;overflow-x:auto}
+.imported-review :is(math[display=block],table){display:block}
+.imported-review :is(th,td){padding:.3em;border:1px solid #d7dfef}
+.imported-review svg{max-width:100%;height:auto}
+.imported-review figure{margin-inline:0}

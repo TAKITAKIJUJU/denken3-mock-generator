@@ -1,11 +1,13 @@
+import {ownerPapers,planPaper,readPaper} from "./owner-past.mjs";
 // An additional allow-list, never a substitute for the catalog's authorization.
 // The immutable catalog digest pins the course positions as well as the members.
 export function publication(records = [], clock = () => new Date()) {
   const modes={past:"A",annual:"C",original:"D",topic:"E"};
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
-  function offers(pin,catalog) {
+  function offers(pin,catalog,auth) {
     const day = new Date(+clock()+9*3600000).toISOString().slice(0,10);
     return records.filter(r=>{
+      if(r.archive)return auth?.papers?.get(r.archive)===r;
       if(r.catalog!==pin || r.status!=="approved" || r.hold!==false) return false;
       const c=catalog.courses[r.index], p=c?.rules?.profile;
       if(!p || r.subject!==p.subject || !same(c.keys,r.keys) ||
@@ -24,7 +26,8 @@ export function publication(records = [], clock = () => new Date()) {
   }
   function match(plan,allowed) {
     if(plan.generated || plan.assembly) return;
-    return allowed.find(r=>r.catalog===plan.catalog && same(r.keys,plan.keys) &&
+    if(plan.archive)return allowed.find(r=>r.archive===plan.archive && r.catalog===plan.catalog);
+    return allowed.find(r=>!r.archive && r.catalog===plan.catalog && same(r.keys,plan.keys) &&
       plan.edition?.mode===modes[r.kind]);
   }
   function title(plan,allowed) {
@@ -46,5 +49,5 @@ export function publication(records = [], clock = () => new Date()) {
       if(record.subject==="law") key.legal={basis:item.basis,day:record.referenceDay};
     }
   }
-  return {offers,match,title,enrich};
+  return {offers,match,title,enrich,readPaper,planPaper,registry:(pin,auth)=>ownerPapers(records,pin,auth)};
 }

@@ -131,7 +131,7 @@ function planSummaryResponse(plan) {
   };
 }
 
-export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=null, retireSource=false) {
+export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=null, retireSource=false, paper=null) {
   if (Object.hasOwn(doc,"index")) {
     const {index,request} = doc;
     if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
@@ -144,8 +144,8 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     if (!row) {
       const now = seconds();
       await checkJobQuota(db,owner,now);
-      const course = catalog.courses[index];
-      const plan = await prepare(catalog,course,hash,load,auth);
+      const course = paper?.edition ?? catalog.courses[index];
+      const plan = paper ?? await prepare(catalog,course,hash,load,auth);
       if (auth?.admission) plan.admission=auth.admission;
       const kind = course.mode==="A" ? "source" : course.mode==="C" ? "variant" : "assembly";
       await storeReadyPlan(db,owner,request,index,plan,kind,seconds());
@@ -155,6 +155,10 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     const plan = JSON.parse(row.frozen);
     requireCurrent(catalog,plan,auth);
     if (!currentPin(plan,hash,auth) || !permitted(catalog,plan,auth)) throw new RangeError();
+    if(paper){
+      if(plan.archive!==paper.archive)throw new RangeError();
+      return {planId:row.id,jobId:row.job,stage:"ready"};
+    }
     return {planId:row.id,jobId:row.job,stage:"ready",...summary(plan.edition)};
   }
 

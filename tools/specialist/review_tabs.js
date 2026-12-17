@@ -35,6 +35,7 @@ function pilotPanels(container, review) {
     };
   });
   select(0,false);
+  if(review.tabs.imported) return importedReview(panels,review);
   if(!Array.isArray(review.tabs.easy))return structuredReview(panels,review);
   for(const line of review.tabs.easy){
     const step=element("p",line,panels[0]);
