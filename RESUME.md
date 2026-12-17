@@ -136,3 +136,16 @@ Worker 309b3519-6249-49f1-9852-32919cff1d0f 100%、直前 fe7e1b44-64f1-4797-9c1
 
 ## 12/18 パッチ回帰チェックポイント
 22eed18 に v4_1218_ready.patch 適用。過去問の採点応答は正答・本人選択・answerOnly のみ。採点前は従来通り非開示。元データ不変。法規固定教材は公開Gitに含めず、Driveの denken3_v4_1218_codex_patch_20261217.zip を data/private_1218.zip としてローカル配置。参照v2.4は data/private_v24/ に展開（いずれもGit対象外）。専門97、Node全体、Miniflare実104回保存再開・採点・履歴、360px 104回1490採点枠通過。次は代表3問のみ、本番は解説OFFのみ反映。
+
+## 12/18 本番反映・12/19再開
+- 44582d2 を先行push後、代表3問のみ非公開ドライラン。validate_slot / validate_all_topics_parity、360px両タブ、v2.4 strict G01–G13 全通過。小数の番号誤検出対策は物理量記号付き表示。量産・新問公開なし。
+- 本番 denken3-cbt 2cd4dd67-b199-4ef9-ba85-c1db3879085e 100%。切戻し先 26e52e09-669e-4694-8827-aa233c92c3e8。18 bindings同一、104回1290問、ゲスト0件。D1/R2書換えなし。Node147、専門97、法規119 HOLD維持。
+- 12/19 は非公開ZIPを上記配置し、リポジトリ直下で次を実行。公開Gitへの参照資産・ドライラン結果の追加禁止。
+```sh
+source ../launch/venv/bin/activate
+export P="$(cd ../launch && pwd)" PYTHONPATH="$PWD"
+(cd data/private_v24 && python3 verify_bundle.py)
+python3 -m pytest -q tools/specialist
+python3 "$P/test3.py" && python3 data/private_v24/scripts/validate_v4_explanations.py "$P/dryrun.json" --strict
+```
+- 最終行は同じ非公開作業環境の three.json を再検査。量産は data/private_v24/02_CODEX_PROMPT_1219_MASS_PROD.md を参照し電力から。tools.specialist.reference_v24.Reference("data/private_v24") の routes と records で対応を確認、audit に表示後の両パネルHTMLを渡し strict を実行。法規は unverified_law と改正注意を維持。過去問そのままへの解説再付与禁止。

@@ -244,7 +244,7 @@ def _private_templates():
     return ast.literal_eval("[" + body + "]")
 
 
-def generate_law_batch(seed: int = 20270227, calc_count: int = 3, knowledge_count: int = 3) -> list[dict]:
+def generate_law_batch(seed: int = 20270227, calc_count: int = 3, knowledge_count: int = 3, *, knowledge_start: int = 0) -> list[dict]:
     """Generate a balanced Law batch covering BOTH calculation and knowledge/memorization problems."""
     rng = random.Random(seed)
     calc_gens = [_gen_demand_diversity, _gen_power_factor_capacitor, _gen_b_grounding_resistance]
@@ -256,7 +256,7 @@ def generate_law_batch(seed: int = 20270227, calc_count: int = 3, knowledge_coun
 
     bank = _private_templates() if knowledge_count else []
     for i in range(knowledge_count):
-        tpl = bank[i % len(bank)]
+        tpl = bank[(knowledge_start + i) % len(bank)]
         items = list(tpl['choices_raw'])
         rng.shuffle(items)
         choices = [{'text': txt, 'math': ''} for txt, _, _ in items]
