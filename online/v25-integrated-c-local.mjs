@@ -5,8 +5,9 @@ import {readFile,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
+import {isDeepStrictEqual} from "node:util";
 import {canonicalBytes,fingerprint,versions,validCIndex} from "./contracts.mjs";
-import {catalogFor as theory} from "./v25-theory-practice-local.mjs";
+import {catalogFor as theory,expandedCatalogFor,expansionDomains} from "./v25-theory-practice-local.mjs";
 import {catalogFor as sector} from "./v25-sector-local.mjs";
 import {setupLocalB} from "./v25-formal-b-local.mjs";
 import {privateRuntime} from "./personal-test-runtime.mjs";
@@ -14,11 +15,60 @@ const policy="local-practice-never-approved-v1";
 const hex=b=>createHash("sha256").update(b).digest("hex");
 const topic={
   electronics:"theory:電子回路",ac:"theory:単相交流",
+  electrostatics:"theory:静電気",magnetism:"theory:電磁気",dc:"theory:直流回路",transient:"theory:過渡現象",
+  three_phase:"theory:三相交流",measurement:"theory:電気計測",
   distribution:"power:配電",facility_management:"law:電気施設管理"
 };
 
-export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[],exam=null,allowFixture=true,supply="on"}){
+// Operator supplies the independently recorded byte pin, not a checksum field within the fixture.
+// Compare both parsed runtime documents AND their original byte pins. Old B/C material is never replaced.
+export function readExpandedTheory(input,exam,practice){
+  const {bytes,sha256,mockBytes,practiceBytes}=input??{}, hold=m=>"HOLD: "+m;
+  const isBytes=b=>b instanceof Uint8Array;
+  assert(isBytes(bytes)&&isBytes(mockBytes)&&isBytes(practiceBytes)&&typeof sha256==="string"&&hex(bytes)===sha256,
+    hold("expansion input bytes or pin"));
+  const parse=b=>JSON.parse(Buffer.from(b).toString("utf8"));
+  const d=parse(bytes);
+  assert(isDeepStrictEqual(parse(mockBytes),exam),hold("mounted theory B differs from snapshot"));
+  assert(isDeepStrictEqual(parse(practiceBytes),practice),hold("mounted theory C differs from snapshot"));
+  const T="77f8a47e190e983c10f0c98cce54e82d723f0422518bcfb4ed2d0cc0466e5440",P="0fd2a7a68256c1b609bb8ab86123f71852851ab324c395601bbb45d087ada353";
+  assert.deepEqual(d.comparators,{exam:hex(mockBytes),practice:hex(practiceBytes),theory:T,power:P},hold("source pin"));
+  assert(d.schema_version==="local-theory-expanded-c/1"&&d.productionEligible===false&&d.presentation==="learner"&&
+    d.subject==="theory"&&d.mode==="practice"&&d.compilation?.status==="PASS"&&d.audit?.status==="PASS"&&
+    d.audit.scope==="local_only_no_registration"&&d.audit.eligible===25&&Array.isArray(d.items)&&d.items.length===25,hold("bundle contract"));
+  const domains=Object.keys(expansionDomains).sort();
+  assert.deepEqual(Object.keys(d.compilation.sets).sort(),domains,hold("incomplete drill map"));
+  assert.deepEqual(Object.keys(d.audit.domains).sort(),domains,hold("incomplete domain evidence"));
+  assert(exam?.schema==="v25-theory-elective-exam/1"&&exam.evidence?.corpus_sha256===T&&exam.items?.length===18&&
+    practice?.schema_version==="denken3-theory-bank-review/1"&&practice.corpus_sha256===T&&practice.items?.length===10,
+    hold("missing complete comparators"));
+  const old=exam.items.flatMap(g=>g.parts).concat(practice.items);
+  assert(old.length===32&&new Set(old.map(x=>x.id)).size===32,hold("old inventory"));
+  const ids=new Set(old.map(x=>x.id)), fps=new Set(old.map(x=>x.case_fingerprint)), families=new Set(old.map(x=>x.kind));
+  const chosen=new Map(d.items.map(i=>[i.id,i]));
+  for(const domain of domains){
+    const a=d.audit.domains[domain], set=d.compilation.sets[domain];
+    assert(a.status==="PASS"&&a.count===5&&Array.isArray(set)&&set.length===5,hold("incomplete domain"));
+    for(const [k,n] of [["against_mock",110],["against_existing_practice",50]]){
+      const g=a[k];
+      assert(g?.status==="PASS"&&g.pairs===n&&Number.isFinite(g.max_similarity)&&g.max_similarity>=0&&g.max_similarity<92,
+        hold("cross-mode evidence"));
+      assert.deepEqual(g.identity_overlap,{id:0,fingerprint:0,exact_normalized_stem:0},hold("cross-mode identity"));
+    }
+    for(const id of set){
+      const i=chosen.get(id);
+      assert(i?.domain===domain&&i.presentation==="learner"&&i.status==="candidate"&&i.gates_passed===true&&
+        [id,i.kind,i.case_fingerprint].every(x=>typeof x==="string"&&x.length)&&
+        !ids.has(id)&&!families.has(i.kind)&&!fps.has(i.case_fingerprint),hold("duplicate or ineligible candidate"));
+      ids.add(id);fps.add(i.case_fingerprint);families.add(i.kind);
+    }
+  }
+  return d;
+}
+
+export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[],exam=null,allowFixture=true,supply="on",theoryExpansion=null}){
   assert(modules?.["entry.mjs"]?.includes("import {integratedHandler}"),"requires integrated bundle");
+  assert(!theoryExpansion||docs.filter(d=>(d.subject??"theory")==="theory").length===1,"HOLD: expansion needs mounted theory practice");
   const ownerPin=hex(ownerBytes),owner=JSON.parse(ownerBytes);
   assert.equal(owner.personal?.purpose,"denken3-owner-only-v1");
   const objects=new Map([[ownerPin,ownerBytes],...archiveObjects]);
@@ -31,10 +81,15 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
       assert(!releases[subject] && ["theory","power","law"].includes(subject));
       assert(subject==="theory"||d.mode==="practice");
       const members=Object.values((await (subject==="theory"?theory:sector)(d,scope)).members);
+      const expanded=subject==="theory"&&theoryExpansion!==null;
+      if(expanded){
+        const bundle=readExpandedTheory(theoryExpansion,exam,d);
+        members.push(...Object.values((await expandedCatalogFor(bundle,scope)).members));
+      }
       const rel=releases[subject]={rules:{profile:{subject,minutes:subject==="law"?65:90,maximum:100,legal_reference_day:day,session:day},
         slots:members.map((m,n)=>({number:String(n+1),points:[subject==="law"?6:5],section:"A",group:null}))},
         until,practice:[],admission:put({policy,subject,productionEligible:false}),tieWeights:{}};
-      assert.equal(members.length,subject==="theory"?10:5);
+      assert.equal(members.length,subject==="theory"?(expanded?35:10):5);
       for(const [i,{binding:{object,meta:old}}] of members.entries()){
         const raw=await readFile(join(scope,"objects",object));
         assert.equal(hex(raw),object);

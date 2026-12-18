@@ -12,7 +12,11 @@ import {put} from "./synthetic.mjs";
 const repo=fileURLToPath(new URL("../",import.meta.url));
 const domains={electronics:"電子回路",ac:"単相交流"};
 export const localOrigin="https://v25-cbt-isolated.test";
-export async function catalogFor(input,dir){
+export const expansionDomains=Object.freeze({electrostatics:"静電気",magnetism:"電磁気",dc:"直流回路・過渡現象",three_phase:"三相交流",measurement:"電気計測"});
+export function catalogFor(input,dir){return projectTheory(input,dir,domains,false);}
+// Local presentation only. The integrated adapter must first verify the private receipt.
+export function expandedCatalogFor(input,dir){return projectTheory(input,dir,expansionDomains,true);}
+async function projectTheory(input,dir,labelsByDomain,expanded){
   assert.equal(input.presentation,"learner","expected private learner projection (never the audit bank)");
   const sets=input.compilation?.sets;
   assert.equal(input.compilation?.status,"PASS");
@@ -21,7 +25,7 @@ export async function catalogFor(input,dir){
   const members={},keys=[],seen=new Set();
   const memberRules={schema:"pool-member-v1",subject:"theory",legal_reference_day:null};
   const catalog={schema:2,members,courses:[],pools:[],enemies:[],retained:[]};
-  for(const [domain,label] of Object.entries(domains)){
+  for(const [domain,label] of Object.entries(labelsByDomain)){
     const ids=sets[domain];assert(Array.isArray(ids)&&ids.length===5,"expected exactly five selected items");
     const subset=ids.map(id=>{const i=items.get(id);assert(!seen.has(id)&&i?.domain===domain&&i.gates_passed===true&&i.status==="candidate","not an eligible unique candidate");seen.add(id);return i;});
     const projected=JSON.parse(execFileSync(process.env.PYTHON||"python3",[join(repo,"tools","v25_theory_cbt_svg.py")],{input:JSON.stringify(subset.map(i=>i.svg)),encoding:"utf8",maxBuffer:4194304}));
@@ -38,7 +42,10 @@ export async function catalogFor(input,dir){
       assert(p.lines.length&&p.lines.every(s=>typeof s==="string"&&s.trim())&&p.rationales.every(s=>typeof s==="string"&&s.trim()));
       const row={number:"",stem:i.stem,figure:projected[n],solution_figure:"",parts:[p]};
       requireDisplay(row,"original",{mode:"synthetic"});
-      const meta={id:i.id,family:i.kind+":"+i.target,origin:{kind:"original"},topic:domain,day:null,legal:false,revision:1,secondary:[]};
+      // The authoring group "dc" contains three static circuits and two genuine transients;
+      // give each item its real one-of-22 field, not the combined tool label.
+      const primary=expanded&&domain==="dc"&&["rc_transient_v","rl_transient_current"].includes(i.kind)?"transient":domain;
+      const meta={id:i.id,family:i.kind+":"+i.target,origin:{kind:"original"},topic:primary,day:null,legal:false,revision:1,secondary:[]};
       const binding={meta,object:await put(dir,row),rules:await fingerprint(memberRules),slot:"A:5"};
       const key=await fingerprint(binding);keys.push(key);
       const m=members[key]={binding,versions:await versions(row,memberRules),state:"synthetic-ready"};
@@ -48,7 +55,7 @@ export async function catalogFor(input,dir){
   catalog.pools.push({id:"theory-isolated",contractVersion:1,active:true,synthetic:true,subject:"theory",label:"理論・隔離分野別演習",
     note:"隔離スモークテスト（承認・配信なし）",mode:"E",kind:"topic_drill",memberRules,keys,
     rules:{schema:"topic-drill-v1",subject:"theory",legal_reference_day:null,maxQuestions:5,revision:1,minSeconds:120,secondsPerQuestion:150},
-    topics:Object.entries(domains).map(([id,label])=>({id,label}))});
+    topics:Object.entries(labelsByDomain).map(([id,label])=>({id,label}))});
   return catalog;
 }
 export async function setup(input){
