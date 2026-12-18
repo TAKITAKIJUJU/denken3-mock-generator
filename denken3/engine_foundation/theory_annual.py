@@ -56,6 +56,22 @@ def _num(value):
     return val
 
 
+def _source_choice_supported(solved, printed):
+    """Require exact agreement or strict interior of printed decimal rounding bin.
+
+    SI tokens in the pinned operator mapping must preserve the precision of
+    the primary option. Integers and explicit fractions claim no tolerance.
+    A tie at half of the last place needs a separate explicit rounding policy.
+    """
+    encoded = _num(printed)
+    if solved == encoded:
+        return True
+    token = str(printed)
+    if "." not in token:
+        return False
+    return abs(solved - encoded) < s.Rational(1, 2 * 10 ** len(token.split(".")[1]))
+
+
 def _dec(x):
     if x<0: return "-"+_dec(-x)
     q=int(x.q)
@@ -170,9 +186,7 @@ def _svg(f):
     return ET.tostring(n,encoding="unicode")
 
 
-def _mutate(f,p,rng):
-    factors=tuple(map(s.Rational,("1.25","1.5","2","2.5","3","4")))
-    a,b=rng.sample(factors,2)
+def _mutate(f,p,a,b):
     if f=="coil":
         n,i,phi=p
         return (s.Integer(n*2),i*a,phi*b)
@@ -183,14 +197,34 @@ def _mutate(f,p,rng):
     return (v*a,i*b,r*a/b,j*b)
 
 
+def _given_digits(value):
+    """Significant non-placeholding coefficient digits, independent of SI prefix."""
+    digits=_dec(value).replace(".","").lstrip("0").rstrip("0")
+    return max(1,len(digits))
+
+
+def _given_workload(source, proposed):
+    # Avoid replacing clean source givens by long calculator input; do not
+    # simplify all operands away either. Not an empirical difficulty claim.
+    before=tuple(map(_given_digits,source))
+    after=tuple(map(_given_digits,proposed))
+    return (len(before)==len(after) and all(n<=m for m,n in zip(before,after))
+            and sum(before)-sum(after)<=2)
+
+
 def make_part(kind,source,seed,ref,corpus,peers):
     original=_solve(kind,source)
     rng=random.Random(int(_hash(_pack([kind,source_as_text(source),seed,ref]))[:16],16))
-    for _ in range(48):
+    # Search each admissible scale pair once. Halving permits exact simple
+    # givens even when every input is a one-significant-digit integer.
+    factors=tuple(map(s.Rational,("0.5","1","1.25","1.5","2","2.5","3","4")))
+    pairs=[(x,y) for x in factors for y in factors if x!=y]
+    rng.shuffle(pairs)
+    for a,b in pairs:
         try:
-            p=_mutate(kind,source,rng)
+            p=_mutate(kind,source,a,b)
             answer=_solve(kind,p)
-            if source==p or answer==original or not _forward(kind,p,answer): continue
+            if sum(x!=y for x,y in zip(p,source,strict=True)) < 2 or answer==original or not _given_workload(source,p) or not _forward(kind,p,answer): continue
             stem,wrong,steps=_content(kind,p,answer)
             target=KINDS[kind][1]
             choices,idx,why,_removed=_format_learner_five(answer,wrong,rng,target)
@@ -246,7 +280,7 @@ def build(mapping,corpus,frame,question_pdf,key_pdf,*,mapping_sha,seed):
         opts=[_num(z) for z in slot["source_choices_si"]]
         if len(opts)!=5 or len(set(opts))!=5: raise ValueError("HOLD: invalid source alternatives")
         dist=[abs(o-base) for o in opts]; nearest=[k+1 for k,z in enumerate(dist) if z==min(dist)]
-        if nearest!=[row["parts"][0]["correct"]]:
+        if nearest!=[row["parts"][0]["correct"]] or not _source_choice_supported(base,slot["source_choices_si"][nearest[0]-1]):
             raise ValueError("HOLD: mapped source answer mismatch")
         try: part=make_part(f,src,seed,"annual-"+_hash(_pack([ref,seed]))[:16],bank,peers)
         except ValueError as exc:

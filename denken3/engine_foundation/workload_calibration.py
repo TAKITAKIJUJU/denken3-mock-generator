@@ -86,6 +86,7 @@ TARGETS = {
     "parallel_resonance":{"f0_hz":"C1","z_ohm":"K1","i_rms_a":"C2"},
 }
 B_CODES = {
+    "shunt_regulator_load_transition":"C3/K2",
     "opamp_inv":"C1/C1","opamp_noninv":"C1/C1","npn_fixed":"C2/C2","npn_divider":"C3/C2",
     "parallel_rlc":"C3/C1","series_rl_parallel_c":"C3/C1","series_rc_parallel_l":"C3/C1",
     "pw_turbine_pair":"C2/C1","pw_heat_pair":"C2/C1","pw_feeder_pair":"C3/C2",
@@ -110,6 +111,7 @@ def _expected_targets(kind, section):
                 "bucket_turbine","movable_runner"}:
         return (kind,)
     if section=="B":
+        if kind=="shunt_regulator_load_transition": return ("additional_load_limit","regulation_after_load")
         if kind.startswith("opamp"): return ("gain","vout")
         if kind.startswith("npn"): return ("ib","vce")
         if kind in B_CODES: return ("z_ohm","i_rms_a")
