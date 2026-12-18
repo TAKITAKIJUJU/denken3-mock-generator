@@ -57,6 +57,11 @@ A_CODES = {
     "millman_node_voltage":"C2","bridge_input_res":"C2","rc_transient_v":"C2",
     "star_rl_active_power":"C2","delta_rl_line_current":"C2","star_reactive_power":"C2",
     "bridge_balance_rx":"C2","two_wattmeter_pf":"C2","voltmeter_true_res":"C2",
+    "coulomb_equilibrium_dist":"C2","plate_cap_voltage_pull":"C2",
+    "parallel_wires_current":"C2","mutual_inductance_emf":"C2",
+    "thevenin_load_current":"C2","rl_transient_current":"C2",
+    "delta_rl_active_power":"C2","star_apparent_power":"C2",
+    "ammeter_true_res":"C2","ac_bridge_inductance":"C2",
     "pw_water_net":"C2","pw_hydro_pump":"C2","pw_hydro_cf":"C1","pw_steam_input":"C2",
     "pw_cycle":"C2","pw_sub_copper":"C2","pw_sub_ct":"C1","pw_sub_parallel":"C2",
     "pw_sub_tap":"C1","pw_line_loss":"C1","pw_dist_dc":"C2","pw_dist_demand":"C1",
@@ -120,7 +125,12 @@ def _expected_targets(kind, section):
             "rc_transient_v":("vout",),"star_rl_active_power":("p_w",),
             "delta_rl_line_current":("i_rms_a",),"star_reactive_power":("q_var",),
             "bridge_balance_rx":("z_ohm",),"two_wattmeter_pf":("pf",),
-            "voltmeter_true_res":("z_ohm",)}.get(kind,())
+            "voltmeter_true_res":("z_ohm",),
+            "coulomb_equilibrium_dist":("length_m",),"plate_cap_voltage_pull":("vout",),
+            "parallel_wires_current":("i_rms_a",),"mutual_inductance_emf":("vout",),
+            "thevenin_load_current":("i_rms_a",),"rl_transient_current":("i_rms_a",),
+            "delta_rl_active_power":("p_w",),"star_apparent_power":("s_va",),
+            "ammeter_true_res":("z_ohm",),"ac_bridge_inductance":("inductance_h",)}.get(kind,())
 
 
 def _fail(msg):

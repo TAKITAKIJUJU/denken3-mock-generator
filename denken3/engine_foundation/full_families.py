@@ -43,6 +43,16 @@ SPEC={
  'bridge_balance_rx':('measurement','z_ohm',((10,20,40),(15,25,35),(60,80,120))),
  'two_wattmeter_pf':('measurement','pf',((600,900,1200),(200,300,400))),
  'voltmeter_true_res':('measurement','z_ohm',((10,20,25),(20,30,40),(12,16,20))),
+ 'coulomb_equilibrium_dist':('electrostatics','length_m',((2,3,4),(2,3,4),(15,20,30))),
+ 'plate_cap_voltage_pull':('electrostatics','vout',((40,60,80),(2,3),(6,9,12),(2,3,4))),
+ 'parallel_wires_current':('magnetism','i_rms_a',((4,8,10),(10,20,40))),
+ 'mutual_inductance_emf':('magnetism','vout',((4,9),(16,25),(50,60,80),(6,8,10),(4,5,8))),
+ 'thevenin_load_current':('dc','i_rms_a',((18,24,36),(4,6),(6,12),(2,3),(4,6,8))),
+ 'rl_transient_current':('dc','i_rms_a',((12,24,36),(4,6,8),(8,12,24))),
+ 'delta_rl_active_power':('three_phase','p_w',((100,200,220),(6,12,18),(8,16,24))),
+ 'star_apparent_power':('three_phase','s_va',((100,200,220),(6,12,18),(8,16,24))),
+ 'ammeter_true_res':('measurement','z_ohm',((20,30,50),(12,18,24),(10,15,20))),
+ 'ac_bridge_inductance':('measurement','inductance_h',((200,300,400),(150,250,350),(1,2,4))),
 }
 TEXT={
  'cap_series_voltage':'無充電のコンデンサ C1＝{} µF、C2＝{} µF を直列にし、両端に直流 {} V を加えた。定常状態で C1 の端子電圧の大きさはいくらか。',
@@ -70,6 +80,16 @@ TEXT={
  'bridge_balance_rx':'直流ホイートストンブリッジで、電源の＋側につなぐ上辺を R1＝{} Ω・R2＝{} Ω、−側につなぐ下辺を R3＝{} Ω・未知抵抗 Rx としたところ、R1 と R3 の接続点と R2 と Rx の接続点間の検流計電流が 0 になった。Rx はいくらか。',
  'two_wattmeter_pf':'平衡三相遅れ負荷の電力を二電力計法で測定したところ、指示値は W1＝{} W、W2＝{} W（いずれも正の指示）であった。この負荷の力率はいくらか。',
  'voltmeter_true_res':'未知抵抗 Rx に内部抵抗 Rv＝{} kΩ の電圧計を直接並列に接続し、その電源側に電流計を置いて測定したところ、電圧計は {} V、電流計は {} mA を示した。電圧計の消費電流を補正した Rx の真の値はいくらか。',
+ 'coulomb_equilibrium_dist':'真空中の一直線上に正の点電荷 q1＝{} µC と q2＝{} µC を距離 d＝{} cm 離して固定した。他に電荷が存在しないとき、2 電荷を結ぶ線分上で電界の大きさが 0 となる点は q1 からどれだけの距離にあるか。',
+ 'plate_cap_voltage_pull':'極板間隔 d1＝{} mm の空気平行平板コンデンサを直流 {} V に充電した後、電源を切り離して電荷を一定に保った。空気の比誘電率は 1 とし、端効果と漏れ電流を無視し、極板間隔を d2＝{} mm に広げて極板間全体を比誘電率 εr＝{} の一様誘電体で隙間なく満たしたとき、端子電圧はいくらか。',
+ 'parallel_wires_current':'真空中に十分に長い 2 本の平行直線導体を間隔 r＝{} cm で配置し、同じ向きに等しい大きさの直流電流 I を流したところ、単位長さあたり {} mN/m の吸引力が働いた。電流 I はいくらか。ただし真空の透磁率は μ0＝4π×10⁻⁷ H/m とする。',
+ 'mutual_inductance_emf':'自己インダクタンス L1＝{} mH、L2＝{} mH の二つのコイルが結合係数 {} ％ で磁気結合している。二次側を開放した状態で一次電流を 0 から {} A まで {} ms の間に一定の割合で増加させたとき、二次コイルに誘起される起電力の大きさはいくらか。',
+ 'thevenin_load_current':'直流電源 E＝{} V に抵抗 R1＝{} Ω と R2＝{} Ω を直列につなぎ、R2 の両端から直列抵抗 R3＝{} Ω を介して負荷抵抗 RL＝{} Ω を接続した。負荷抵抗 RL に流れる電流はいくらか。',
+ 'rl_transient_current':'起電力 E＝{} V の直流電源に抵抗 R＝{} Ω と初期電流 0 の理想インダクタ L＝{} mH を直列接続し、時刻 t＝0 でスイッチを閉じた。時定数に等しい時刻における回路電流はいくらか。',
+ 'delta_rl_active_power':'各辺に抵抗 R＝{} Ω と誘導性リアクタンス XL＝{} Ω を直列につないだ平衡 Δ 負荷へ、線間実効電圧 {} V の対称三相電源を供給した。負荷全体が消費する有効電力はいくらか。',
+ 'star_apparent_power':'1 相あたり抵抗 R＝{} Ω と誘導性リアクタンス XL＝{} Ω の直列インピーダンスを平衡星形（Y）結線し、線間実効電圧 {} V の三相交流電源に接続した。三相合計の皮相電力はいくらか。',
+ 'ammeter_true_res':'内部抵抗 Ra＝{} Ω の電流計を未知抵抗 Rx と直接直列に接続し、その両端（電流計と Rx の直列部全体）に内部抵抗が十分大きく消費電流を無視できる電圧計をつないだ。電圧計が {} V、電流計が {} mA を示したとき、Rx の真の値はいくらか。',
+ 'ac_bridge_inductance':'交流マクスウェルブリッジで、上辺の左に未知コイル（直列抵抗 Rx・自己インダクタンス Lx）、上辺の右に既知抵抗 R2＝{} Ω、下辺の左に既知抵抗 R3＝{} Ω、下辺の右に抵抗 R4 と静電容量 C4＝{} µF の並列枝を接続した。上下の頂点間に交流電源、左右の中点間に零位検出器を接続し、正の周波数で平衡した。未知インダクタンス Lx はいくらか。',
 }
 KINDS=tuple(SPEC)
 
@@ -81,6 +101,9 @@ def _stem(kind,p):
     elif kind=='bridge_input_res': a=(p[0],p[1],int(p[2])*int(p[0]),int(p[2])*int(p[1]),p[3])
     elif kind=='rc_transient_v': a=(p[0],p[1],p[2],int(p[1])*int(p[2]))
     elif kind in ('delta_rl_line_current','star_reactive_power'): a=(p[1],p[2],p[0])
+    elif kind=='coulomb_equilibrium_dist': a=(p[0],int(p[0])*int(p[1])**2,p[2])
+    elif kind=='plate_cap_voltage_pull': a=(p[1],p[0],p[2],p[3])
+    elif kind in ('delta_rl_active_power','star_apparent_power'): a=(p[1],p[2],p[0])
     else: a=p
     return TEXT[kind].format(*a)
 
@@ -269,6 +292,111 @@ def _author(k,p):
                ('W1/(W1+W2) を力率とする',w1/(w1+w2)),('半分にする',ans/2)]
         steps=['二電力計法では有効電力 P＝W1＋W2、無効電力 Q＝√3(W1−W2) である。',
                'tanθ＝√3(W1−W2)/(W1＋W2) より、cosθ＝(W1＋W2)/(2√(W1²−W1W2＋W2²))。']
+    elif k=='coulomb_equilibrium_dist':
+        q1,km,d_cm=v; q2=q1*km**2; d=_quantity(d_cm,'cm')
+        ans=_si(d/(1+km),'m')
+        wrong=[('q2 からの距離を選んでしまう',_si(d*km/(1+km),'m')),
+               ('電荷比の平方根をとらずに内分してしまう',_si(d/(1+km**2),'m')),
+               ('中点を平衡点と誤認',_si(d/2,'m')),
+               ('外分点の距離を採ってしまう',_si(d/(km-1),'m')),
+               ('cm を m に換算し忘れる',ans*100),('2倍にしてしまう',2*ans)]
+        steps=['線分上で両電荷による電界の大きさが等しくなる条件は q1/x²＝q2/(d−x)²。',
+               '平方根をとると (d−x)/x＝√(q2/q1) より x＝d/(1＋√(q2/q1))。']
+    elif k=='plate_cap_voltage_pull':
+        v0,d1,d2,er=v; V0=_quantity(v0,'V')
+        ans=_si(V0*d2/(er*d1),'V')
+        wrong=[('誘電率 εr を分子に掛けてしまう',_si(V0*er*d2/d1,'V')),
+               ('極板間隔の比を逆にしてしまう',_si(V0*d1/(er*d2),'V')),
+               ('比誘電率の変化を無視する',_si(V0*d2/d1,'V')),
+               ('極板間隔の変化を無視する',_si(V0/er,'V')),
+               ('初期電圧のまま変わらないとする',v0),('2倍にしてしまう',2*ans)]
+        steps=['電源を切り離しているので電荷 Q＝C1 V0 は一定。',
+               '容量は C2＝C1・εr(d1/d2) となるため、電圧は V2＝Q/C2＝V0・d2/(εr d1)。']
+    elif k=='parallel_wires_current':
+        r_cm,f_mn=v
+        r=r_cm/100; f=f_mn/1000
+        ans=S.sqrt(f*r/(2*S.Rational(10)**(-7)))
+        wrong=[('係数 2×10⁻⁷ の 2 を落とす',ans*S.sqrt(2)),
+               ('平方根をとり忘れる',ans**2),
+               ('平方根の中で 2π を余分に掛けてしまう',ans*S.sqrt(2*S.pi)),
+               ('間隔 r を cm のまま代入する',ans*10),
+               ('電流を半分にしてしまう',ans/2),('電流を2倍にしてしまう',2*ans)]
+        steps=['平行導体の単位長さあたり電磁力は F/ℓ＝μ0 I²/(2π r)＝2×10⁻⁷ I²/r。',
+               'したがって I＝√((F/ℓ)・r/(2×10⁻⁷)) で求められる。']
+    elif k=='mutual_inductance_emf':
+        l1,l2,kp,i_a,dt_ms=v
+        M=_quantity(kp/100*S.sqrt(l1*l2),'mH')
+        ans=_si(M*_quantity(i_a,'A')/_quantity(dt_ms,'ms'),'V')
+        wrong=[('結合係数 k を掛け忘れる',ans*100/kp),
+               ('相互インダクタンスに 2 を掛けてしまう',2*ans),
+               ('L1 だけの自己誘導起電力と取り違える',_si(_quantity(l1,'mH')*_quantity(i_a,'A')/_quantity(dt_ms,'ms'),'V')),
+               ('L2 だけの値を使ってしまう',_si(_quantity(l2,'mH')*_quantity(i_a,'A')/_quantity(dt_ms,'ms'),'V')),
+               ('平均電流とみなして半分にする',ans/2),('ms の換算を誤る',ans/1000)]
+        steps=['相互インダクタンスは M＝k√(L1 L2) である。',
+               '二次開放の誘導起電力の大きさは e2＝M ΔI/Δt（mH÷ms＝H÷s なのでそのまま V）。']
+    elif k=='thevenin_load_current':
+        e,r1,r2,r3,rl=v
+        vth=e*r2/(r1+r2); rth=r1*r2/(r1+r2)
+        ans=vth/(rth+r3+rl)
+        wrong=[('テブナン等価抵抗 Rth を入れ忘れる',vth/(r3+rl)),
+               ('分圧せず電源電圧 E をそのまま使う',e/(rth+r3+rl)),
+               ('R3 を無視して負荷電流を求める',vth/(rth+rl)),
+               ('R1・R2 を並列ではなく直列和で Rth とする',vth/(r1+r2+r3+rl)),
+               ('全4抵抗の直列電流とみなす',e/(r1+r2+r3+rl)),('2倍にしてしまう',2*ans)]
+        steps=['R2 の両端から電源側を見たテブナン等価電圧は Vth＝E R2/(R1＋R2)、等価抵抗は Rth＝R1 R2/(R1＋R2)。',
+               '負荷電流は IL＝Vth/(Rth＋R3＋RL) で求められる。']
+    elif k=='rl_transient_current':
+        e,r,l_mh=v
+        ans=(e/r)*(1-S.exp(-1))
+        wrong=[('定常電流 E/R をそのまま選ぶ',e/r),
+               ('減衰項 E/R・e⁻¹ と取り違える',(e/r)*S.exp(-1)),
+               ('時定数でちょうど半分になると誤認',e/(2*r)),
+               ('時定数2倍の電流 (E/R)(1−e⁻²) を選ぶ',(e/r)*(1-S.exp(-2))),
+               ('1/3 として概算',e/(3*r)),('2/3 として概算',2*e/(3*r))]
+        steps=['RL 直列回路のステップ応答は i(t)＝(E/R)(1−e^(−Rt/L)) である。',
+               '時定数 τ＝L/R に等しい時刻では i(τ)＝(E/R)(1−e⁻¹)≈0.632(E/R)。']
+    elif k=='delta_rl_active_power':
+        e,r,xl=v; z2=r**2+xl**2
+        ans=3*e**2*r/z2
+        wrong=[('Y結線と取り違えて 1/3 にする',ans/3),
+               ('無効電力を求めてしまう',3*e**2*xl/z2),
+               ('皮相電力を求めてしまう',3*e**2/S.sqrt(z2)),
+               ('リアクタンスを無視して 3V²/R とする',3*e**2/r),
+               ('Z＝R＋XL と誤認',3*e**2*r/(r+xl)**2),
+               ('三相の係数 3 と √3 を取り違える',S.sqrt(3)*e**2*r/z2)]
+        steps=['Δ結線では各相に線間電圧 V が加わるため、相電流は Ip＝V/√(R²＋XL²)。',
+               '三相合計の有効電力は P＝3 Ip² R＝3 V² R/(R²＋XL²) となる。']
+    elif k=='star_apparent_power':
+        e,r,xl=v; z=S.sqrt(r**2+xl**2)
+        ans=e**2/z
+        wrong=[('Δ結線と取り違えて3倍する',3*ans),
+               ('有効電力 P を答えてしまう',e**2*r/(r**2+xl**2)),
+               ('無効電力 Q を答えてしまう',e**2*xl/(r**2+xl**2)),
+               ('1相分のみ計算する',ans/3),
+               ('Z＝R＋XL と誤認',e**2/(r+xl)),
+               ('√3 倍してしまう',S.sqrt(3)*ans)]
+        steps=['Y結線の相電圧は V/√3、相電流は I＝V/(√3 √(R²＋XL²)) である。',
+               '三相合計の皮相電力は S＝√3 V I＝V²/√(R²＋XL²) となる。']
+    elif k=='ammeter_true_res':
+        ra,e,i_m=v
+        V=_quantity(e,'V'); I=_quantity(i_m,'mA'); Ra=_quantity(ra,'ohm')
+        ans=_si(V/I-Ra,'ohm')
+        wrong=[('内部抵抗 Ra を引き忘れる',_si(V/I,'ohm')),
+               ('内部抵抗 Ra を足してしまう',_si(V/I+Ra,'ohm')),
+               ('Ra を二重に引いてしまう',_si(V/I-2*Ra,'ohm')),
+               ('並列補正と取り違える',_si((V/I)*Ra/(V/I+Ra),'ohm')),
+               ('半分にする',ans/2),('2倍にする',2*ans)]
+        steps=['電圧計は電流計と Rx の直列全体の電圧降下を測っているため、見かけの抵抗 V/I は Ra＋Rx に等しい。',
+               'したがって真の抵抗は Rx＝V/I−Ra で求められる。']
+    elif k=='ac_bridge_inductance':
+        r2,r3,c4_u=v
+        ans=_si(_quantity(r2,'ohm')*_quantity(r3,'ohm')*_quantity(c4_u,'uF'),'H')
+        wrong=[('R2 と R3 の和を使ってしまう',(r2+r3)*c4_u/10**6),
+               ('比 R2/R3 に C4 を掛けてしまう',(r2/r3)*c4_u/10**6),
+               ('半分にする',ans/2),('2倍にする',2*ans),
+               ('µF の単位換算を10倍誤る',ans*10),('1/10 にしてしまう',ans/10)]
+        steps=['マクスウェルブリッジの平衡条件は (Rx＋jωLx)＝R2 R3 (1/R4＋jωC4) である。',
+               '虚部を比較すると ω が消え、周波数に依存せず Lx＝R2 R3 C4 となる。']
     elif k=='voltmeter_true_res':
         rv_k,e,i_m=v
         rv=_quantity(rv_k,'kohm'); V=_quantity(e,'V'); I=_quantity(i_m,'mA')
@@ -403,6 +531,48 @@ def _reference(k,params):
     if k=='two_wattmeter_pf':
         w1,w2=p; tan_t=S.sqrt(3)*(w1-w2)/(w1+w2)
         return S.simplify(1/S.sqrt(1+tan_t**2)),tag
+    if k=='coulomb_equilibrium_dist':
+        q1,km,d_cm=p; q2=q1*km**2; d=d_cm/100; x=S.symbols('x',positive=True)
+        sol=[z for z in S.solve(S.Eq(q1/x**2,q2/(d-x)**2),x) if 0<z<d]
+        return sol[0],tag
+    if k=='plate_cap_voltage_pull':
+        v0,d1,d2,er=p; eps0,A=S.symbols('eps0 A',positive=True)
+        Q=(eps0*A/(d1/1000))*v0; C2=eps0*er*A/(d2/1000)
+        return S.simplify(Q/C2),tag
+    if k=='parallel_wires_current':
+        r_cm,f_mn=p; I=S.symbols('I',positive=True); mu0=4*S.pi*S.Rational(10)**(-7)
+        B=mu0*I/(2*S.pi*(r_cm/100))
+        return S.solve(S.Eq(I*B,f_mn/1000),I)[0],tag
+    if k=='mutual_inductance_emf':
+        l1,l2,kp,i_a,dt_ms=p; t=S.symbols('t')
+        M=(kp/100)*S.sqrt((l1/1000)*(l2/1000)); flux_link=M*(i_a*t/(dt_ms/1000))
+        return abs(S.diff(flux_link,t)),tag
+    if k=='thevenin_load_current':
+        e,r1,r2,r3,rl=p
+        c=Circuit(f'V1 1 0 dc {e}\nR1 1 2 {r1}\nR2 2 0 {r2}\nR3 2 3 {r3}\nRL 3 0 {rl}')
+        return c.RL.I.dc.sympy,'lcapy_mna'
+    if k=='rl_transient_current':
+        e,r,l_mh=p; t=S.symbols('t',real=True); ii=S.Function('ii')
+        tau=(l_mh/1000)/r
+        sol=S.dsolve(S.Eq((l_mh/1000)*ii(t).diff(t)+r*ii(t),e),ics={ii(0):0})
+        return S.simplify(sol.rhs.subs(t,tau)),tag
+    if k=='delta_rl_active_power':
+        u,r,xl=p; z=r+S.I*xl; ip=u/z; S3=3*u*S.conjugate(ip)
+        return S.simplify(S.re(S3)),tag
+    if k=='star_apparent_power':
+        u,r,xl=p; vp=u/S.sqrt(3); z=r+S.I*xl; ip=vp/z; S3=3*vp*S.conjugate(ip)
+        return S.simplify(abs(S3)),tag
+    if k=='ammeter_true_res':
+        ra,e,i_m=p
+        c=Circuit(f'V1 1 0 dc {e}\nRa 1 2 {ra}\nRx 2 0 {{Xload}}')
+        itot=c.Ra.I.dc.sympy; xx,=itot.free_symbols
+        good=[y for y in S.solve(S.Eq(itot,i_m/1000),xx) if y>0]
+        if len(good)!=1:raise ValueError('unresolved ammeter true res')
+        return good[0],'lcapy_meter_inverse'
+    if k=='ac_bridge_inductance':
+        r2,r3,c4_u=p; w,lx,rx,r4=S.symbols('w lx rx r4',positive=True)
+        z_eq=S.Eq(rx+S.I*w*lx, r2*r3*(1/r4+S.I*w*(c4_u/10**6)))
+        return S.solve(S.Eq(S.im(z_eq.lhs),S.im(z_eq.rhs)),lx)[0],tag
     if k=='voltmeter_true_res':
         rv_k,e,i_m=p
         c=Circuit(f'V1 1 0 dc {e}\nRv 1 0 {rv_k*1000}\nRx 1 0 {{Xload}}')

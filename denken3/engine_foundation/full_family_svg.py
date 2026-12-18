@@ -8,7 +8,7 @@ NS = 'http://www.w3.org/2000/svg'
 ET.register_namespace('', NS)
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=64)
 def sketch(kind):
     d=Drawing(canvas='svg', show=False)
     d.config(unit=2, inches_per_unit=.39, fontsize=10, font='sans-serif',
@@ -149,6 +149,82 @@ def sketch(kind):
         meter(e.MeterV,(2.1,1.8),(5.3,1.8));text((3.7,2.5),'Rv')
         line((2.1,1.8),(2.1,0));res((2.1,0),(5.3,0));text((3.7,-.6),'Rx')
         line((5.3,1.8),(5.3,0));dot((5.3,0));line((5.3,0),(6.1,0));pin((6.1,0))
+    elif kind=='coulomb_equilibrium_dist':
+        # A geometric axis, not a conductor. P's position is schematic, not to scale.
+        d.add(e.Line().at((0,0)).to((5,0)).linestyle('--').color('#68758a'))
+        dot((0,0));dot((5,0));pin((1.7,0))
+        text((0,.55),'q1 (+)');text((5,.55),'q2 (+)');text((1.7,.55),'P')
+        for h,end,label in ((-.65,1.7,'x'),(-1.35,5,'d')):
+            d.add(e.Line(arrow='<->').at((0,h)).to((end,h)))
+            text((end/2,h-.29),label)
+        text((4.2,-.68),'模式図')
+    elif kind=='plate_cap_voltage_pull':
+        line((0,2.2),(3.6,2.2));line((0,0),(3.6,0))
+        line((1.8,2.2),(1.8,2.9));pin((1.8,2.9));text((2.2,2.9),'+')
+        line((1.8,0),(1.8,-.7));pin((1.8,-.7));text((2.2,-.7),'−')
+        text((1.8,1.1),'d1→d2, εr')
+    elif kind=='parallel_wires_current':
+        for x in (.8,3.4):
+            line((x,-.2),(x,2.9));arrow((x,1.65),(x,2.65))
+        text((.3,2.2),'I');text((3.9,2.2),'I')
+        d.add(e.Line(arrow='<->').at((.88,.65)).to((3.32,.65)))
+        text((2.1,1.02),'r')
+    elif kind=='mutual_inductance_emf':
+        # The primary is driven; only the secondary is open circuit.
+        d.add(e.SourceI().up().at((-1.65,0)).length(2.6))
+        line((-1.65,2.6),(0,2.6));line((-1.65,0),(0,0))
+        ind((0,2.6),(0,0));ind((2.8,2.6),(2.8,0))
+        pin((2.8,2.6));pin((2.8,0))
+        text((-.78,1.95),'L1');text((3.5,1.95),'L2')
+        text((1.38,1.25),'M (k)');text((3.55,.75),'|e2|')
+    elif kind=='thevenin_load_current':
+        d.add(e.BatteryCell().at((0,2.6)).to((0,0)));text((-.6,1.3),'E')
+        res((0,2.6),(2.4,2.6));text((1.2,3.2),'R1');dot((2.4,2.6));dot((2.4,0))
+        res((2.4,2.6),(2.4,0));text((1.75,1.3),'R2')
+        res((2.4,2.6),(4.8,2.6));text((3.6,3.2),'R3')
+        res((4.8,2.6),(4.8,0));text((5.4,1.3),'RL');line((4.8,0),(0,0))
+    elif kind=='rl_transient_current':
+        d.add(e.BatteryCell().at((0,2.4)).to((0,0)));text((-.6,1.2),'E')
+        line((0,2.4),(.9,2.4));line((.9,2.4),(1.55,2.8));pin((1.55,2.4));text((1.25,3.1),'S')
+        res((1.55,2.4),(3.8,2.4));text((2.65,3.0),'R')
+        ind((3.8,2.4),(3.8,0));text((4.5,1.2),'L');line((3.8,0),(0,0))
+    elif kind in ('delta_rl_active_power','star_apparent_power'):
+        # Explicit R and L in every branch (not resistor-only symbols labelled as Z).
+        def series_rl(a,b):
+            mid=((a[0]+b[0])/2,(a[1]+b[1])/2)
+            res(a,mid);ind(mid,b)
+        if kind=='delta_rl_active_power':
+            u,v,w=(3.1,4.4),(0,0),(6.2,0)
+            for a,b in ((u,v),(v,w),(w,u)): series_rl(a,b)
+            for pt,offset,name in ((u,(3.1,5.0),'U'),(v,(-.4,-.35),'V'),(w,(6.65,-.35),'W')):
+                pin(pt);text(offset,name)
+            text((1.55,-.65),'R');text((4.65,-.65),'XL')
+        else:
+            n=(3.7,1.7);u,v,w=(0,1.7),(7.4,1.7),(3.7,-2.1)
+            for pt,offset,name in ((u,(-.45,1.7),'U'),(v,(7.88,1.7),'V'),(w,(3.7,-2.65),'W')):
+                series_rl(pt,n);pin(pt);text(offset,name)
+            dot(n);text((.95,2.35),'R');text((2.75,2.35),'XL')
+    elif kind=='ammeter_true_res':
+        pin((0,2.4));pin((0,0));dot((1.2,2.4));dot((1.2,0))
+        line((0,2.4),(2.2,2.4));line((0,0),(4.8,0))
+        d.add(e.MeterV().down().at((1.2,2.4)).length(2.4))
+        meter(e.MeterA,(2.2,2.4),(4.8,2.4));text((3.5,3.3),'Ra')
+        res((4.8,2.4),(4.8,0));text((5.45,1.2),'Rx')
+    elif kind=='ac_bridge_inductance':
+        # Bridge in ladder projection: the AC source spans top/bottom rails;
+        # the null detector spans the separate midpoints with no bypass.
+        d.add(e.SourceSin().up().at((-2.0,0)).length(5.7))
+        line((-2.0,5.7),(0,5.7));line((0,5.7),(3.4,5.7))
+        line((-2.0,0),(0,0));line((0,0),(3.4,0))
+        res((0,5.7),(0,4.1));ind((0,4.1),(0,2.5))
+        text((.62,4.9),'Rx');text((.62,3.65),'Lx')
+        res((3.4,5.7),(3.4,2.5));text((4.02,4.1),'R2')
+        meter(e.Source,(0,2.5),(3.4,2.5));text((1.7,2.5),'G')
+        res((0,2.5),(0,0));text((.62,1.2),'R3')
+        res((3.4,2.5),(3.4,0));text((2.8,1.2),'R4')
+        line((3.4,2.5),(5.15,2.5));cap((5.15,2.5),(5.15,0))
+        line((3.4,0),(5.15,0));text((5.72,1.2),'C4')
+        for pt in ((0,0),(0,2.5),(0,5.7),(3.4,2.5),(3.4,0)): dot(pt)
     else: raise ValueError('unknown sketch')
     root=ET.fromstring(d.get_imagedata('svg'))
     # Native SVG, fixed mobile width; preserve geometrical ratio and actual labels.
@@ -168,7 +244,12 @@ def sketch(kind):
            'star_reactive_power':'星形結線の無効電力',
            'ammeter_shunt':'分流器','voltmeter_multiplier':'倍率器',
            'bridge_balance_rx':'ホイートストンブリッジ','two_wattmeter_pf':'二電力計法',
-           'voltmeter_true_res':'電圧計電流補正の抵抗測定'}
+           'voltmeter_true_res':'電圧計電流補正の抵抗測定',
+           'coulomb_equilibrium_dist':'2点電荷の電界零点','plate_cap_voltage_pull':'平行平板コンデンサの極板移動と誘電体',
+           'parallel_wires_current':'平行直線導体の電磁力','mutual_inductance_emf':'相互誘導起電力',
+           'thevenin_load_current':'テブナンの定理と負荷電流','rl_transient_current':'RL直列過渡回路',
+           'delta_rl_active_power':'三角結線RL負荷の有効電力','star_apparent_power':'星形結線RL負荷の皮相電力',
+           'ammeter_true_res':'電流計内側接続の抵抗測定','ac_bridge_inductance':'交流マクスウェルブリッジ'}
     root.attrib.pop('{http://www.w3.org/XML/1998/namespace}lang', None)
     root.set('aria-label',names[kind])
     return ET.tostring(root,encoding='unicode')

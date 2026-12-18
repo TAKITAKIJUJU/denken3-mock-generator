@@ -158,7 +158,13 @@ def test_theory_new_c_five_domain_expansion():
             assert len(item["distractor_reasons"]) == 4
             assert solve_visible({"stem": item["stem"], "choices": item["choices"]}) == item["answer_id"]
 
-    # Fail-closed cross-mode guard: if a New B item uses one of the 5 families, it is rejected.
-    used_item = ff.make_extension("cap_series_voltage", 20261218, THEORY_MOCK_CORPUS)
+    # Cross-mode guard with 7 electrostatics families: 1 excluded still assembles 5 distinct non-overlapping families,
+    # while excluding 3 families (leaving only 4 < 5) triggers fail-closed HOLD.
+    used_items = tuple(
+        ff.make_extension(k, 20261218, THEORY_MOCK_CORPUS)
+        for k in ("cap_series_voltage", "cap_share_voltage", "cap_dielectric_voltage")
+    )
+    ok_drill = assemble_theory_domain_drill("electrostatics", THEORY_MOCK_CORPUS, exclude_parts=(used_items[0],))
+    assert "cap_series_voltage" not in {item["kind"] for item in ok_drill["items"]}
     with pytest.raises(ValueError, match="HOLD"):
-        assemble_theory_domain_drill("electrostatics", THEORY_MOCK_CORPUS, exclude_parts=(used_item,))
+        assemble_theory_domain_drill("electrostatics", THEORY_MOCK_CORPUS, exclude_parts=used_items)

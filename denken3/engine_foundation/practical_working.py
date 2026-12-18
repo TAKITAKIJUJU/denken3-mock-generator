@@ -155,6 +155,31 @@ def theory_working(k,raw,answer):
     elif k=='bridge_balance_rx': op=b*c/a; u,note='Ω','対辺の積が等しい平衡条件 Rx＝R2 R3/R1'
     elif k=='two_wattmeter_pf':
         op=(a+b)/(T(2)*(a.sq()-a*b+b.sq()).root()); u,note='','二電力計法の力率公式に W のまま代入'
+    elif k=='coulomb_equilibrium_dist':
+        op=T(c.value/100)/(T(1)+b); u,note='m','d は m に直し、1＋√(q2/q1) で割る'
+    elif k=='plate_cap_voltage_pull':
+        op=a*c/(v[3]*b); u,note='V','間隔比 d2/d1 は mm のまま、εr で割る'
+    elif k=='parallel_wires_current':
+        op=(T(a.value/100)*T(b.value/1000)/Term(2*s.Rational(10)**(-7),'2×10⁻⁷',2)).root()
+        u,note='A','r は m、F/ℓ は N/m に直して 2×10⁻⁷ で割り平方根をとる'
+    elif k=='mutual_inductance_emf':
+        m=T(c.value/100)*(a*b).root(); op=m*v[3]/v[4]
+        u,note='V','mH ÷ ms は H ÷ s と同じなのでそのまま V になる'
+    elif k=='thevenin_load_current':
+        vth=a*c/(b+c); rth=b*c/(b+c); op=vth/(rth+v[3]+v[4])
+        u,note='A','テブナン等価電圧 Vth と等価抵抗 Rth を求めて負荷電流を出す'
+    elif k=='rl_transient_current':
+        factor=Term(1-s.exp(-1),'(1 − e⁻¹)')
+        op=(a/b)*factor; u,note='A','時定数 τ＝L/R の時刻では定常電流 E/R の (1−e⁻¹) 倍'
+    elif k=='delta_rl_active_power':
+        op=T(3)*a.sq()*b/(b.sq()+c.sq()); u,note='W','Δ結線の三相有効電力 P＝3 V² R/(R²＋XL²)'
+    elif k=='star_apparent_power':
+        op=a.sq()/(b.sq()+c.sq()).root(); u,note='VA','Y結線の三相皮相電力 S＝V²/√(R²＋XL²)'
+    elif k=='ammeter_true_res':
+        op=b/T(c.value/1000)-a; u,note='Ω','V÷A の見かけの抵抗から電流計内部抵抗 Ra を引く'
+    elif k=='ac_bridge_inductance':
+        op=a*b*T(c.value/1000)
+        return render(op,s.Rational(1,1000),'mH',answer,'Ω×Ω×µF は µH なので 1000 で割って mH にする')
     elif k=='voltmeter_true_res':
         op=b/(c-b/a); return render(op,1000,'kΩ',answer,'V÷kΩ は mA なので mA のまま真の電流を引く')
     else: raise ValueError('unknown theory family')
