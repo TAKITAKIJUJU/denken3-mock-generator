@@ -58,7 +58,7 @@ def _counts(vals):
 
 
 def _valid_sig(sig, domains):
-    return (type(sig.sparse_verified) is bool and sig.section in {"A", "B"} and sig.kind in TYPES and sig.domain in domains
+    return (type(sig.sparse_verified) is bool and (not sig.sparse_verified or sig.kind != "K") and sig.section in {"A", "B"} and sig.kind in TYPES and sig.domain in domains
             and type(sig.field_positions) is tuple
             and len(sig.field_positions) == (1 if sig.section == "A" else 2)
             and all(type(x) is int and 1 <= x <= 5 for x in sig.field_positions))
@@ -156,7 +156,7 @@ def _make_model(subject, stock, targets, conflicts, extra_signatures=None, cap=N
     facet_vals = (TYPES, domains, tuple(range(1,6)), tuple(range(1,6)))
 
     for j, target in enumerate(targets):
-        slots = []
+        slots, free_assumptions, actual_sparse = [], [], []
         for n in range(nslots):
             features = defaultdict(list)
             physical = []
@@ -168,6 +168,7 @@ def _make_model(subject, stock, targets, conflicts, extra_signatures=None, cap=N
                 item_uses[item.key].append(x)
                 if item.sparse_verified:
                     features["sparse", True].append(x)
+                    actual_sparse.append(x)
                 physical.append((idx, x))
                 for name, value in zip(facet_names, (item.kind, item.domain, *item.field_positions)):
                     features[name, value].append(x)
@@ -195,6 +196,10 @@ def _make_model(subject, stock, targets, conflicts, extra_signatures=None, cap=N
                 if require_power_sparse:
                     sparse = model.new_bool_var(f"extra_{j}_{n}_sparse")
                     model.add(sparse <= extra)
+                    if ("kind", "K") in candidate_facets:
+                        model.add(sparse + candidate_facets["kind", "K"] <= 1)
+                    if allowed is None:
+                        free_assumptions.append(sparse)
                     features["sparse", True].append(sparse)
                 if allowed is not None:
                     matches = []
@@ -213,6 +218,12 @@ def _make_model(subject, stock, targets, conflicts, extra_signatures=None, cap=N
         fslots.append(slots)
         if require_power_sparse:
             model.add(sum(v for _, _, fs in slots for v in fs["sparse", True]) >= 1)
+            if free_assumptions:
+                # The unrestricted diagnostic needs only one extra certificate,
+                # and none when the selected actual stock already contains one.
+                model.add_at_most_one(free_assumptions)
+                for v in actual_sparse:
+                    model.add(sum(free_assumptions) + v <= 1)
 
         for section, expect in (("A", target.a), ("B", target.b)):
             indices = range(14) if section == "A" else range(14, nslots)

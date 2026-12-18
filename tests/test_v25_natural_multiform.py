@@ -105,3 +105,11 @@ def test_sparse_lu_is_a_per_form_constraint_not_a_claim_about_hypotheticals():
     explicit=shortfall("power",b,[target()], extras_cap=1, require_power_sparse=True,
                        signatures=[Signature("A","C","hydro",(1,))])
     assert explicit["state"] == "INFEASIBLE_WITHIN_BOUND"
+
+def test_hypothetical_sparse_lu_is_never_assigned_to_knowledge_only():
+    stock=synthetic("power","x")
+    result=shortfall("power",stock,[target()],extras_cap=2,require_power_sparse=True)
+    assert result["state"]=="MINIMUM_PROVED"
+    sparse=[r for form in result["hypothetical_plan"] for r in form["extra_signatures"] if r["assumes_sparse_lu"]]
+    assert sum(r["count"] for r in sparse)==1
+    assert all(r["kind"] in {"C","M"} for r in sparse)
