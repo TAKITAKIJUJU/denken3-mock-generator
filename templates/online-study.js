@@ -165,7 +165,11 @@ function renderStudy(data) {
         element("li", `${studyModeName(code)}：${status}`, modes);
       }
     }
-    if (!data.hold && (!guest || courseList.length)) fixedCourses();
+    if (!data.hold && (!guest || courseList.length)) {
+      if (formalModes && courseList.length && courseList.every(c=>c.kind==="past")) {
+        if (path==="/mock") studyPastArchive();
+      } else fixedCourses();
+    }
     if (data.jobs && path === "/mock") studyJobs(true);
     if (path === "/mock") {
       for (const pool of data.variableMocks) studyPool(pool);
@@ -212,6 +216,39 @@ function renderStudy(data) {
     if (path === "/history" && data.jobs) studyJobs(false);
     if (path === "/history" && data.completionStudy) studyMistakes(data);
   }
+}
+
+// The preserved source archive is neither formal A (modified) nor formal B.
+function studyPastArchive() {
+  const section=studyPanel("その他の模試 · 過去問そのまま");
+  const subjects=[...studySubjects].filter(([id])=>courseList.some(c=>c.subject===id));
+  const preferred=new URLSearchParams(location.search).get("subject");
+  const subject=studySelect(section,"過去問の科目",subjects,subjects.some(([id])=>id===preferred)?preferred:subjects[0][0]);
+  const year=studySelect(section,"過去問の年度",[],"");
+  const results=element("div",undefined,section);
+  results.setAttribute("aria-live","polite");
+  studyNote(section,pastReviewNotice);
+  const chosen=()=>courseList.map((c,i)=>({...c,i})).filter(c=>c.subject===subject.value);
+  const render=()=>{
+    results.replaceChildren();
+    const term={second:2,first:1,annual:0};
+    const rows=chosen().filter(c=>!year.value||c.year===Number(year.value))
+      .sort((a,b)=>b.year-a.year||(term[b.term]??0)-(term[a.term]??0));
+    element("p",rows.length+"件",results);
+    for(const row of rows){
+      const line=element("div",undefined,results);line.className="course-row";
+      const summary=element("div",undefined,line);
+      element("p",row.label,summary);studyNote(summary,courseFacts(row));
+      button(line,"開始",()=>startConfirmation(row.i),true).setAttribute("aria-label",row.label+" 開始");
+    }
+  };
+  const reset=()=>{
+    year.replaceChildren();element("option","全年度",year).value="";
+    const years=[...new Set(chosen().map(c=>c.year))].sort((a,b)=>b-a);
+    for(const y of years)element("option",y+"年度",year).value=String(y);
+    render();
+  };
+  subject.addEventListener("change",reset);year.addEventListener("change",render);reset();
 }
 
 function studyPool(pool, initialTopic = "all") {

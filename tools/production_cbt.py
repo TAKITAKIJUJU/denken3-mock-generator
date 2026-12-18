@@ -147,11 +147,23 @@ def prepare_compatibility(records, previous):
     return active, [r for r in previous if digest(r) not in new_archives]
 
 
-def build(records=(), previous=()):
+def build(records=(), previous=(), *, integrated=False):
     from denken3.personal_web import _page
+    previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
     page, policy = _page(public_online=True, unified_entry=True, production=True)
-    entry = '''import {guestHandler} from "./guest-entry.mjs";
+    if integrated:
+        if not any(record.get("archive") for record in records) or not previous:
+            raise ValueError("integrated owner build requires current and previous owner archive inputs")
+        owner_page, owner_policy = _page(public_online=True, unified_entry=True, formal_modes=True)
+        entry = '''import {integratedHandler} from "./integrated-entry.mjs";
+import {publication} from "./publication.mjs";
+const [page,csp,ownerPage,ownerCsp,records,resumeOnly]=''' + json.dumps(
+            [page.decode(), policy, owner_page.decode(), owner_policy, records, resume_only], ensure_ascii=False) + ''';
+export default integratedHandler({page,csp,ownerPage,ownerCsp,release:publication(records,undefined,resumeOnly)});
+'''
+    else:
+        entry = '''import {guestHandler} from "./guest-entry.mjs";
 import {hasPrivateSession} from "./personal-entry.mjs";
 import {unifiedHandler} from "./unified-entry.mjs";
 import {publication} from "./publication.mjs";
@@ -174,10 +186,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--resume-manifest", type=Path, help="previous owner archive records only; private input")
+    parser.add_argument("--integrated-owner", action="store_true",
+                        help="build the explicit formal owner shell plus unchanged guest shell, offline only")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.integrated_owner and not (args.manifest and args.resume_manifest):
+        parser.error("--integrated-owner requires --manifest and --resume-manifest")
     bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
-                   json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [])
+                   json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
+                   integrated=args.integrated_owner)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

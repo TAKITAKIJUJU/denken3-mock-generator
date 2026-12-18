@@ -244,7 +244,10 @@ async function api(request, env, path, extension, verifyRelease) {
   const life=extension?.personal && env.ISOLATED==="yes" ? extension.life : null;
   const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   const release=extension?.release;
-  if(release && ![...reads,...writes].includes(path)) return reply(404,{error:"対象外"});
+  const integrated=Boolean(release&&personal&&extension.integratedOwner);
+  // Keep Stage 1 exact by default. The integrated private entry extends only
+  // these explicit capabilities and never changes the guest/legacy path.
+  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:[])].includes(path)) return reply(404,{error:"対象外"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
@@ -345,6 +348,10 @@ async function api(request, env, path, extension, verifyRelease) {
   // pre-cutover Miniflare fixtures opt out. Preserve all trust pins for review.
   if(personal && auth?.ok && catalog.personal)auth.retireAuthored=extension.retireAuthored!==false;
   if(formal&&auth?.ok)auth.formalModes=true;
+  if(integrated&&auth?.ok){
+    auth.integratedOwner=true;
+    auth.v25SupplyEnabled=env.OWNER_V25_SUPPLY==="on";
+  }
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
@@ -393,6 +400,9 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if (personal && path === "/api/instant") {
     if (!auth?.ok) throw new RangeError("HOLD");
+    if(integrated&&(!modern||!auth.v25SupplyEnabled||
+        !((doc.mode==="D"&&doc.variant==="original-mock-v1")||(doc.mode==="E"&&doc.variant==="bank-practice"&&auth.studyHead))))
+      return reply(200,{stage:"hold",planId:null,reasonCode:"supply_retired",error:"新B・新Cの教材は現在開始できません。開始済みの受験は履歴から開けます。"});
     if(formal&&doc.mode==="D"&&doc.variant!=="original-mock-v1")
       return reply(200,{stage:"hold",reasonCode:"supply_retired",error:"完全オリジナル模試は教材の供給準備中です。"});
     return reply(200,await extension.instant.createInstant(db,catalog,catalogPin,owner,doc,auth,env.BANK,k=>object(env,k)));
@@ -420,8 +430,15 @@ async function api(request, env, path, extension, verifyRelease) {
   if(release && auth?.ok && auth.mode==="owner-personal")
     auth.papers=release.registry(catalogPin,auth);
   const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog,auth) : [];
+  if(integrated&&auth?.ok){
+    // The legacy Past index is still an exact allow-listed route. It is not
+    // the formal mode A wire ID and cannot be invoked by a renamed mode.
+    const past=offers.filter(r=>r.kind==="past");
+    auth.publishedPast=item=>Boolean(item&&(item.edition?
+      release.match(item,past):past.some(r=>!r.archive&&catalog.courses[r.index]===item)));
+  }
   if (path === "/api/plans") {
-    if(release && !offers.some(r=>r.index===doc.index)) throw new RangeError("supply retired");
+    if(release && !offers.some(r=>r.index===doc.index&&(!integrated||r.kind==="past"))) throw new RangeError("supply retired");
     if (!versioned) throw new RangeError();
     if (!auth.ok) throw new RangeError("HOLD");
     const paper=offers.find(r=>r.archive && r.index===doc.index);
@@ -446,7 +463,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
-        ...(release ? {label:release.title(plan,offers,auth)} : {}),
+        ...(release&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
@@ -454,30 +471,39 @@ async function api(request, env, path, extension, verifyRelease) {
     });
     const packet = {history,before:rows.length>page.length ? page.at(-1).id : null};
     if (path === "/api/history") return reply(200,packet);
-    const courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (formal&&isRetiredMode(c.mode)) || (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((release || extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
+    let courses = auth && !auth.ok ? [] : catalog.courses.flatMap((c,index) => (formal&&isRetiredMode(c.mode)&&!(integrated&&auth.publishedPast(c))) || (extension?.retireSource && c.mode === "A") || withdrawn(catalog,c,auth) ? [] : [{...pick(c,exposed),versioned,...((release || extension?.retireSource || auth?.retireAuthored) ? {courseIndex:index} : {}),...(versioned ? {mode:c.mode,format:"fixed",...(extension ? {subject:c.rules?.profile?.subject} : {}),
         available: Array.isArray(c.keys) && c.keys.length>0 &&
           (auth.mode!=="signed" || auth.multi || c.mode==="D") &&
           c.keys.every(k=>allowedMember(catalog.members[k],k,auth))} : {})}]);
     if(release){
       const visible=courses.flatMap(c=>{
-        const r=offers.find(r=>r.index===c.courseIndex);
+        const r=offers.find(r=>r.index===c.courseIndex&&(!integrated||r.kind==="past"));
         return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,term:r.term,topic:r.topic}] : [];
       });
       for(const r of offers)if(r.archive)visible.push({...pick(r,exposed),label:r.title,kind:"past",subject:r.subject,
         year:r.year,term:r.term,courseIndex:r.index,versioned:true,available:true});
-      const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
-      if(!existing) response.headers.set("Set-Cookie",cookie(code));
-      return response;
+      if(!integrated||!modern){
+        // Open tabs with the Stage 1 page must retain their archive screen
+        // and protocol, not be asked to load the new UI on a stale script.
+        const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
+        if(!existing) response.headers.set("Set-Cookie",cookie(code));
+        return response;
+      }
+      courses=visible;
     }
     const ready = personal && auth?.ok && new URL(request.url).pathname==="/api/courses" ?
-      await extension.instant.readyPlans(db,owner,auth) : [];
+      await extension.instant.readyPlans(db,owner,auth,catalog) : [];
     // Keep the full catalog and trust decisions intact for started attempts.
     // Suppress withdrawn offers, not their immutable records.
-    const supply=formal||auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!(formal&&isRetiredMode(p.mode))&&!withdrawn(catalog,p,auth))}:catalog;
+    const supply=integrated?{...catalog,pools:[]}:formal||auth?.retireAuthored?{...catalog,pools:catalog.pools.filter(p=>!(formal&&isRetiredMode(p.mode))&&!withdrawn(catalog,p,auth))}:catalog;
     let instant=personal&&auth?.ok?extension.instant.offerings(catalog,auth):[];
     if(auth?.retireAuthored)instant=instant.map(({empirical,bankTopics,bankF,bankSets,...rest})=>({...rest,D:formal&&Boolean(rest.originalMock),F:false,
       ...(auth.studyHead&&bankTopics?{bankTopics}:{}),...(auth.studyHead&&bankF?{bankF}:{}),
       ...(auth.studyHead&&bankSets?{bankSets}:{})}));
+    if(integrated)instant=instant.map(({subject,label,D,originalMock,bankTopics})=>({subject,label,C:false,F:false,
+      D:Boolean(auth.v25SupplyEnabled&&originalMock&&D),
+      ...(auth.v25SupplyEnabled&&originalMock&&D?{originalMock:true}:{}),
+      ...(auth.v25SupplyEnabled&&auth.studyHead&&bankTopics?.length?{bankTopics}:{})}));
     const authoredSupply=auth?.retireAuthored?{authoredSupply:{status:"preparing",modes:auth.studyHead?["D"]:["D","E","F"]}}:{};
     const response = reply(200,{...packet,...authoredSupply,courses,...(personal?{ready:formal?ready.filter(x=>!isRetiredMode(x.mode)):ready}:{}),
       ...(versioned ? {...describePools(supply,auth),study:true,hold:!auth.ok,...(personal ? {personal:true,instant} : {}),...(jobs && !extension?.ownerHold ? {jobs:true} : {}),...(study ? {completionStudy:true} : {})} : {}),
@@ -490,7 +516,7 @@ async function api(request, env, path, extension, verifyRelease) {
   // startPlan's pre-insert loader is intentionally confined to active offers.
   const load = async (plan,started=false) => {
     const record=started ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
-    if(release && path==="/api/start" && !record) throw new RangeError("supply retired");
+    if(release && path==="/api/start" && !record && !(integrated&&plan.generated)) throw new RangeError("supply retired");
     if(plan.archive){
       if(!record || !auth.papers?.has(plan.archive)) throw new RangeError("unavailable");
       const rows=await release.readPaper(env,record);
@@ -505,12 +531,12 @@ async function api(request, env, path, extension, verifyRelease) {
     }
     const data=projection(plan,plan.generated && personal ?
       await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
-    if(release) data.view.label=release.title(plan,offers,auth);
+    if(release&&(!integrated||!plan.generated)) data.view.label=release.title(plan,offers,auth);
     if(record) release.enrich(data,record);
     return data;
   };
   if (path === "/api/start") {
-    if(release && !offers.length) throw new RangeError("supply retired");
+    if(release && !integrated && !offers.length) throw new RangeError("supply retired");
     const checkFixedPacket=personal?async plan=>{
       const e=auth.cEditions?.find(e=>e.key===plan.generated.edition);
       try{

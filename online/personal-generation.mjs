@@ -6,6 +6,7 @@ export {releaseFor,originalMockReleases,empiricalSummary} from "./empirical-runt
 import {analysis,nativeTopic,weakSupply} from "./analysis.mjs";
 import {evidence} from "./completion-study.mjs";
 import {startableC,empiricalIdentity,empiricalPlanPin,practiceGrants,fingerprint,requireDisplay,versions,summary,provenance,allowedMember,validCIndex,validCPacket} from "./contracts.mjs";
+import {retiredForStart} from "./plans.mjs";
 import {putBody,registerLife,dropUnused,reapExpired} from "./material-life.mjs";
 const subjects=["theory","power","law"];
 const second=()=>Math.floor(Date.now()/1000);
@@ -155,7 +156,7 @@ function result(row){
     graded:p.graded,optional:p.choices.length,select:p.choices.length?1:0,
     generated:p.generated.generated,kind:p.generated.kind,topic:p.generated.topic??null};
 }
-export async function readyPlans(db,owner,auth){
+export async function readyPlans(db,owner,auth,catalog){
   const original=auth?.formalModes?" OR json_extract(p.frozen,'$.generated.empirical.originalMock')=1":"";
   const admitted=auth?.studyHead?" OR json_extract(p.frozen,'$.generated.study')='personal_study_approved'":"";
   const {results}=await db.prepare(`SELECT p.id,p.frozen FROM plans p JOIN material_life l
@@ -169,6 +170,7 @@ export async function readyPlans(db,owner,auth){
     ORDER BY p.created DESC,p.rowid DESC LIMIT 12`).bind(owner).all();
   return results.filter(row=>{
     const plan=JSON.parse(row.frozen);
+    if(auth?.integratedOwner&&retiredForStart(catalog,plan,auth))return false;
     if(!startableC(auth,plan)||plan.generated?.empirical?.items?.some(k=>auth.studyBlocked?.has(k)))return false;
     if(!plan.generated?.empirical&&!["empirical","bank-practice"].includes(plan.generated?.kind))return true;
     return Boolean(empiricalPlanPin(auth,plan));

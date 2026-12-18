@@ -104,8 +104,24 @@ export function withdrawn(catalog,item,auth) {
     return origin?.kind!=="source"||origin.status!=="official-written";
   });
 }
+// Integrated supply uses only the native original-mock B and approved
+// personal practice C contracts. Older generated runs remain readable via
+// permitted(), but cannot expand this *new-start* allow-list.
+function integratedCandidate(item) {
+  const g=item?.generated, mode=item?.edition?.mode;
+  return (mode==="D"&&g?.kind==="empirical"&&g.empirical?.originalMock===true) ||
+    (mode==="E"&&g?.kind==="bank-practice"&&g.study==="personal_study_approved");
+}
+
+export function retiredForStart(catalog,item,auth){
+  if(auth?.integratedOwner){
+    if(auth.publishedPast?.(item))return false;
+    if(!auth.v25SupplyEnabled||!integratedCandidate(item))return true;
+  }
+  return (auth?.formalModes&&isRetiredMode((item?studyMode(item):null)??item?.mode))||withdrawn(catalog,item,auth);
+}
 const requireCurrent=(catalog,item,auth)=>{
-  if((auth?.formalModes&&isRetiredMode(item?.edition?.mode??item?.mode))||withdrawn(catalog,item,auth))throw new RangeError("supply retired");
+  if(retiredForStart(catalog,item,auth))throw new RangeError("supply retired");
 };
 
 const currentPin = (plan,hash,auth) => !auth?.admission ||
@@ -137,7 +153,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     if (!Number.isInteger(index) || index < 0 || !nonce(request) || Object.keys(doc).length!==2)
       throw new RangeError();
     if (retireSource && catalog.courses[index]?.mode === "A") throw new RangeError("source course retired");
-    requireCurrent(catalog,catalog.courses[index],auth);
+    requireCurrent(catalog,paper??catalog.courses[index],auth);
     const find = ()=>db.prepare(`SELECT p.*,j.id job FROM plans p JOIN generation_jobs j
       ON j.owner=p.owner AND j.plan_id=p.id WHERE p.owner=? AND p.nonce=?`).bind(owner,request).first();
     let row = await find();
@@ -233,7 +249,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   const plan = JSON.parse(row.frozen);
   if (!permitted(catalog,plan,auth)) throw new RangeError();
   const fixedC=plan.generated?.kind==="fixed-c",
-    retired=auth?.formalModes&&isRetiredMode(studyMode(plan))||withdrawn(catalog,plan,auth);
+    retired=retiredForStart(catalog,plan,auth);
   if(fixedC||retired||plan.archive){
     const fixedReplay=await db.prepare("SELECT * FROM attempts WHERE owner=? AND plan_id=? AND nonce=?")
       .bind(owner,planId,request).first();

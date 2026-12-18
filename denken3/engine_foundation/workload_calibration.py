@@ -7,6 +7,10 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+from .theory_judgment import WORK_CODES as THEORY_WORK_CODES
+from .law_judgment import WORK_CODES as LAW_WORK_CODES
+from .power_judgment import KINDS as POWER_JUDGMENTS
+
 POLICY = "https://www.shiken.or.jp/ecee-overview/news/upload/R08denkenpolicy.pdf"
 # Metadata only: K = decisions about concepts/standards/qualitative behaviour;
 # C = a numerical result or derived mathematical expression is required.
@@ -42,6 +46,9 @@ def reference_a_knowledge_floor(subject):
 # Reviewed synthetic family targets. Values describe learner operations, NOT the
 # number of lines in a generated explanation or the size of a solver trace.
 A_CODES = {
+    **THEORY_WORK_CODES,
+    **{k: code for k, (_,code) in POWER_JUDGMENTS.items()},
+    **LAW_WORK_CODES,
     "cap_share_voltage":"C2","cap_series_voltage":"C2","motional_emf":"C1",
     "star_line_current":"C2","flux_ramp_emf":"C1","voltmeter_multiplier":"C2",
     "ammeter_shunt":"C2","loaded_divider":"C2","match_power":"C2","delta_active_power":"C2",
@@ -78,6 +85,7 @@ B_CODES = {
 
 def _expected_targets(kind, section):
     # Refuse a changed learner question masquerading as the reviewed task.
+    if kind in THEORY_WORK_CODES or kind in LAW_WORK_CODES or kind in POWER_JUDGMENTS: return (kind,)
     if kind.startswith("pw_"):
         from .power_blueprints import F
         frame = F.get(kind[3:])

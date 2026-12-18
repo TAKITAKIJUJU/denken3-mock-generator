@@ -83,6 +83,10 @@ def test_objective_reduces_direct_substitutions_with_identical_other_constraints
     model.add(vs[1]+vs[2]==1)
     model.minimize(w.workload_penalty_terms(model,groups,vs,"power",20))
     solver=cp.CpSolver()
+    # Match the bounded, deterministic production assembler; the default
+    # worker fan-out is unnecessary for three Boolean variables.
+    solver.parameters.num_search_workers=1
+    solver.parameters.random_seed=0
     assert solver.solve(model)==cp.OPTIMAL
     assert solver.value(vs[1])==1
 

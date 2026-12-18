@@ -59,7 +59,7 @@ def _sparse(group):
     return any(certified(p) for p in group["parts"])
 
 
-def _choose(groups, conflicts, subject, mode, domain=None):
+def _choose(groups, conflicts, subject, mode, domain=None, *, reserve_knowledge=False):
     """Exact original key-position histogram in the *rendered* order, no swaps."""
     a, b, _, domains = FRAME[subject]
     full = mode == "original"
@@ -122,7 +122,8 @@ def _choose(groups, conflicts, subject, mode, domain=None):
     if not full:
         model.add(sum(preferred) >= 3)
     # Tie-break by stable input ranks without weakening mandatory constraints.
-    model.maximize((len(z) + 1) ** 2 * ((len(preferred) + 1) * ((2*nf+1)*mix_score - workload_penalty) + sum(preferred)) - sum((i + 1) * v for i,v in enumerate(z)))
+    drill_calc_credit = sum(v for g,v in zip(groups,z) if g.get("source_type")=="calculation") if reserve_knowledge and not full else 0
+    model.maximize((len(z) + 1) ** 2 * ((len(preferred) + 1) * (((2*nf+1)*mix_score - workload_penalty)+drill_calc_credit) + sum(preferred)) - sum((i + 1) * v for i,v in enumerate(z)))
     for _ in range(8):
         status = solver.solve(model)
         if status not in (cp.OPTIMAL, cp.FEASIBLE):
@@ -210,9 +211,9 @@ def prepare(groups, corpus, subject, blind):
     return kept, conflicts, skip
 
 
-def assemble(prepared, subject, mode, domain=None):
+def assemble(prepared, subject, mode, domain=None, *, reserve_knowledge=False):
     groups, conflicts, skipped = prepared
-    major, status = _choose(groups, conflicts, subject, mode, domain)
+    major, status = _choose(groups, conflicts, subject, mode, domain, reserve_knowledge=reserve_knowledge)
     a,b,minutes,_ = FRAME[subject]
     weights = [[p] for p in a] + [list(pair) for pair in b] if mode=="original" else [[a[0]] for _ in range(5)]
     flat = [p for g in major for p in g["parts"]]
@@ -272,26 +273,28 @@ def _content_identity(g):
 def _distinct_drill_pool(prepared, exam):
     """Do not reuse an examined physical instance or literally equivalent stem in a drill.
 
-    Deliberately keep related instructional families eligible. The normalized
-    text retains numerical values: changing only option IDs/order cannot evade
-    the exclusion. Other gates still apply, including full numeric-neutral
-    RapidFuzz *within* the new drill and against past exams.
+    Retain separate skill variants only below the same numeric-neutral
+    threshold used within a route. IDs/cases/exact normalized stems always
+    block admission, even if a future threshold changes.
     """
     groups, conflicts, skipped = prepared
     def text(p):
         return "".join(unicodedata.normalize("NFKC",p["stem"]).split())
     taken=[p for g in exam["items"] for p in g["parts"]]
+    ids={p["id"] for p in taken}
     keys={p["case_fingerprint"] for p in taken}
+    exam_stems=tuple(p["stem"] for p in taken)
     bodies={text(p) for p in taken}
     remaining=[i for i,g in enumerate(groups)
-               if all(p["case_fingerprint"] not in keys and text(p) not in bodies for p in g["parts"])]
+               if all(p["id"] not in ids and p["case_fingerprint"] not in keys and text(p) not in bodies
+                      and max_similarity(p["stem"],exam_stems)<PEER_THRESHOLD for p in g["parts"])]
     remap={i:j for j,i in enumerate(remaining)}
     return ([groups[i] for i in remaining],
             [(remap[i],remap[j]) for i,j in conflicts if i in remap and j in remap], skipped)
 
 
 def build(subject, corpus_path, assets, seed, draws, meti_pdf=None):
-    from . import pl_knowledge
+    from . import pl_knowledge, power_judgment, law_judgment
     if subject=="power":
         from . import power_calc as calc
     else:
@@ -308,7 +311,9 @@ def build(subject, corpus_path, assets, seed, draws, meti_pdf=None):
         else:
             calcrows,h=calc.candidates(s,corpus,meti_pdf=meti_pdf)
         knowledge,k=pl_knowledge.groups(subject,corpus,s,assets)
-        holds.extend(h); holds.extend(k)
+        supplemental, rejected = (power_judgment if subject=="power" else law_judgment).groups(corpus,s,assets)
+        knowledge.extend(supplemental)
+        holds.extend(h); holds.extend(k); holds.extend(rejected)
         for typ,batch in (("calculation",calcrows),("knowledge",knowledge)):
             for g in batch:
                 val={**g,"source_type":typ}
@@ -320,26 +325,56 @@ def build(subject, corpus_path, assets, seed, draws, meti_pdf=None):
                 projections.add(variant)
                 allrows.append(val);seen[g["id"]]=val
     def blind(typ, visible):
-        return pl_knowledge.solve_blind(visible,assets) if typ=="knowledge" else calc.solve_blind(visible)
+        if typ!="knowledge":
+            return calc.solve_blind(visible)
+        if subject=="power" and power_judgment.handles(visible["stem"]):
+            return power_judgment.solve_blind(visible,assets)
+        if subject=="law" and law_judgment.applies(visible["stem"]):
+            return law_judgment.solve_blind(visible,assets)
+        return pl_knowledge.solve_blind(visible,assets)
     prepared=prepare(allrows,corpus,subject,blind)
     drill="distribution" if subject=="power" else "facility_management"
-    frames={}
-    errors={}
+    frames,errors={},{}
+    pools={}
+    order="exam_then_practice"
     for key,mode,domain in (("exam","original",None),("practice","practice",drill)):
         try:
             pool=_distinct_drill_pool(prepared,frames["exam"]) if key=="practice" and "exam" in frames else prepared
-            frame=assemble(pool,subject,mode,domain)
-            if key=="practice":
-                frame["evidence"]["cross_mode"]={"exam_available":"exam" in frames,
-                    "excluded_projections":len(prepared[0])-len(pool[0]),
-                    "shared_exact_cases":0 if "exam" in frames else None,
-                    "shared_displayed_stems":0 if "exam" in frames else None,
-                    "related_skills_allowed":True}
-            frame["evidence"].update(seed=seed,draws=draws,proposed_groups=len(seen),candidate_projections=len(allrows),
-                unchanged_case_duplicates=duplicates,upstream_hold_count=len(holds),upstream_holds=_summarise_holds(holds))
-            frames[key]=frame
+            frames[key]=assemble(pool,subject,mode,domain)
+            pools[key]=pool
         except ValueError as e:
             errors[key]=str(e)
+    if "exam" in frames and "practice" in errors:
+        # A strong stand-alone exam may exhaust the topical drill's eligible
+        # *families* even when variants remain. One reversed selection attempt
+        # preserves every gate rather than supplying near-duplicates.
+        try:
+            reserved=assemble(prepared,subject,"practice",drill,reserve_knowledge=True)
+            exam_pool=_distinct_drill_pool(prepared,reserved)
+            replacement=assemble(exam_pool,subject,"original",None)
+            frames={"exam":replacement,"practice":reserved}
+            pools={"exam":exam_pool,"practice":_distinct_drill_pool(prepared,replacement)}
+            del errors["practice"]
+            order="practice_reserved_then_exam"
+        except ValueError:
+            pass  # leave the exam intact and surface the original HOLD for the drill
+    for key,frame in frames.items():
+        if key=="practice":
+            exam=frames.get("exam")
+            exam_stems=tuple(p["stem"] for g in exam["items"] for p in g["parts"]) if exam else ()
+            peer=max(max_similarity(p["stem"],exam_stems) for g in frame["items"] for p in g["parts"]) if exam else None
+            _require(peer is None or peer<PEER_THRESHOLD,"cross-mode near match")
+            frame["evidence"]["cross_mode"]={"exam_available":bool(exam),
+                "excluded_projections":len(prepared[0])-len(pools[key][0]),
+                "shared_exact_cases":0 if exam else None,
+                "shared_displayed_stems":0 if exam else None,
+                "same_id_or_near_matches":0 if exam else None,
+                "similarity_threshold":PEER_THRESHOLD,
+                "similarity_max":peer,
+                "related_skills_allowed":True,
+                "selection_order":order}
+        frame["evidence"].update(seed=seed,draws=draws,proposed_groups=len(seen),candidate_projections=len(allrows),
+            unchanged_case_duplicates=duplicates,upstream_hold_count=len(holds),upstream_holds=_summarise_holds(holds))
     return frames,errors
 
 

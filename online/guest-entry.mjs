@@ -35,8 +35,8 @@ export async function authorizeGuest(catalog) {
   return {mode:"owner-personal",ok:true,ownerMembers,enforceDisplay:true};
 }
 
-export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,release,formalModes=false}={}) {
-  const owner=personalHandler(page,csp,{retireSource,retireAuthored,release,formalModes});
+export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,release,formalModes=false,ownerDelegate}={}) {
+  const owner=ownerDelegate??personalHandler(page,csp,{retireSource,retireAuthored,release,formalModes});
   const guestPage=page.replace('<html lang="ja">','<html lang="ja" data-cbt-channel="guest">');
   if(guestPage===page)throw Error("missing guest marker");
   // Allow F only: either public past-question assembly or the independent

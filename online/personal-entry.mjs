@@ -48,8 +48,9 @@ export async function hasPrivateSession(req,env){
   return matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
 }
 
-export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false}={}){
-  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,release,formalModes});
+export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
+  if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
+  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,release,formalModes,integratedOwner});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -107,6 +108,11 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined&&
           typeof env.ORIGINAL_MOCK_RELEASES==="string"&&env.ORIGINAL_MOCK_RELEASES.length<=4096?
           {ORIGINAL_MOCK_RELEASES:env.ORIGINAL_MOCK_RELEASES}:{}),
+        // Independent cutover stop switch. Keep each evidence pin mounted
+        // when supply is OFF so existing frozen attempts still authenticate.
+        ...(integratedOwner&&u.hostname==="cbt.tshr-admin.com"&&env.PERSONAL_V25_SUPPLY==="on"&&
+          browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
+          env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined?{OWNER_V25_SUPPLY:"on"}:{}),
         // Old local addenda stay test-only.
         ...(u.hostname==="denken3-final.test" ? {
           ...(env.LOCAL_STUDY==="yes"&&browserCode(forwarded)===env.PERSONAL_HISTORY_KEY?

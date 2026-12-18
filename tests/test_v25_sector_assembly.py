@@ -94,12 +94,14 @@ def test_visible_blind_mismatch_or_missing_gates_never_eligible():
     assert prepare([row],(row["parts"][0]["stem"],)*310,"law",blind)[2]
 
 
-def test_drill_avoids_exam_case_even_with_new_option_order_or_reformatted_stem():
+def test_drill_rejects_exact_id_case_and_numeric_neutral_match():
     from denken3.engine_foundation.sector_assembly import _distinct_drill_pool
-    q=lambda value,fp:{"parts":[{"stem":value,"case_fingerprint":fp}]}
-    ex={"items":[q("EXAMPLE 42", "same-physics")]}
-    pool=([q("new wording","same-physics"),q("ＥＸＡＭＰＬＥ　４２","other-fingerprint"),
-           q("EXAMPLE 43","new-case"),q("ANOTHER TEXT","other")],[(0,1),(1,2),(2,3)],[])
+    q=lambda value,fp,id:{"parts":[{"stem":value,"case_fingerprint":fp,"id":id}]}
+    ex={"items":[q("EXAMPLE 42", "same-physics","keep-id")]}
+    pool=([q("new wording","same-physics","a"),q("ＥＸＡＭＰＬＥ　４２","other-fingerprint","b"),
+           q("EXAMPLE 43","new-case","c"),q("NOT IN THE EXAM","other","keep-id"),
+           q("CHECK VOLTMETER RESISTANCE","kept1","d"),q("CHOOSE THE FLUX IN THE COIL","kept2","e")],
+           [(0,1),(1,2),(2,3),(4,5)],[])
     left,pairs,skips=_distinct_drill_pool(pool,ex)
     assert len(left)==2 and pairs==[(0,1)] and skips==[]
-    assert [g['parts'][0]['case_fingerprint'] for g in left]==["new-case","other"]
+    assert [g['parts'][0]['case_fingerprint'] for g in left]==["kept1","kept2"]

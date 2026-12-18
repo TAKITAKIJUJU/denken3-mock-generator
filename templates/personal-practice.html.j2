@@ -56,7 +56,10 @@ main.is-cbt { height: 100vh; height: 100dvh; padding-bottom: 0; display: flex; f
 }
 .cbt-head-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; gap: .5rem }
 .cbt-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.cbt-head .exam-menu { flex: 0 0 auto; min-height:44px; padding-inline:.55rem }
+.cbt-head .exam-menu {
+  flex: 0 0 auto; min-height: 44px; padding-inline: .55rem;
+  color: var(--navy); background: var(--surface);
+}
 .cbt-progress { color: #e0ebf5; font-size: .82rem; min-width: 0; line-height: 1.35 }
 #remaining {
   white-space: nowrap; font-variant-numeric: tabular-nums; background: #294761; padding: .07rem .4rem;

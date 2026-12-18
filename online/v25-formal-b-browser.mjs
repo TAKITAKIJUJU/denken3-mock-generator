@@ -7,10 +7,34 @@ import {setupLocalB} from "./v25-formal-b-local.mjs";
 import {reviewWhite} from "./v25-white-review.mjs";
 const env=process.env,sha=x=>createHash("sha256").update(x).digest("hex");
 if(!env.PRIVATE_EXAM||!env.REPORT||!env.PRIVATE_SCREEN_DIR)throw Error("Set private input/report/screenshot paths");
-const raw=await readFile(env.PRIVATE_EXAM),doc=JSON.parse(raw),app=await setupLocalB(doc),s=app.subject;
+const raw=await readFile(env.PRIVATE_EXAM),doc=JSON.parse(raw);
+const integrated=Boolean(env.V25_INTEGRATED_MODULES||env.V25_INTEGRATED_OWNER_BASE);
+if(integrated&&!(env.V25_INTEGRATED_MODULES&&env.V25_INTEGRATED_OWNER_BASE))throw Error("Both owner bundle and immutable owner catalog are required");
+const app=await setupLocalB(doc,integrated?{integrated:true,
+  integratedModules:JSON.parse(await readFile(env.V25_INTEGRATED_MODULES)),
+  ownerBytes:await readFile(env.V25_INTEGRATED_OWNER_BASE)}:undefined),s=app.subject;
+// The app is driven exclusively by intercepted Miniflare requests. Do not
+// navigate any Chromium instance to the production-shaped fixture hostname.
+const origin=integrated?"https://v25-unified-owner.test":app.origin;
+
 const elect=s==="theory"?String(env.B_ROUTE||"17"):null;
+// Optional reviewer capture: select a genuinely new qualitative A item, not
+// a fixed slot (assembly can move it). No extra files or logs unless requested.
+const photographKnowledge=env.V25_PHOTO_KNOWLEDGE==="1";
+const isQualitative=(g)=>
+  g.section==="A" && (g.source_type==="knowledge" || g.knowledge===true ||
+    g.parts.some(p=>p.source_type==="knowledge" || p.knowledge || p.target==="judgment"));
+let knowledgeIndex=-1;
+if(photographKnowledge){
+  if(env.V25_PHOTO_FAMILY!==undefined){
+    if(!/^[a-z][a-z0-9_]{1,63}$/u.test(env.V25_PHOTO_FAMILY))throw Error("Invalid capture family");
+    knowledgeIndex=doc.items.findIndex(g=>g.kind===env.V25_PHOTO_FAMILY&&g.section==="A"&&isQualitative(g));
+  }else knowledgeIndex=doc.items.findIndex(isQualitative);
+  assert(knowledgeIndex>=0,"expected an independently verified qualitative A item");
+
+}
 const log={subject:s,route:elect,mode:"B",variant:"original-mock-v1",viewport:[360,780],formalAdmission:false,
-  fixtureReader:"isolated in-memory only; native production admission rejects fixture",artifactSha256:sha(raw),screenshots:[],
+  fixtureReader:"isolated in-memory only; native production admission rejects fixture",integratedFixture:integrated,artifactSha256:sha(raw),screenshots:[],
   androidRealDevice:false,preSubmitKeys:false,externalRequests:0,errors:[],screenStyle:"light with white canvas review override"};
 let browser,page,stage="startup";
 try{
@@ -18,13 +42,13 @@ try{
   browser=await chromium.launch({headless:true,executablePath:env.CHROMIUM,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
   log.chromium=browser.version();
   const ctx=await browser.newContext({viewport:{width:360,height:780},hasTouch:true,isMobile:true,colorScheme:"light",serviceWorkers:"block"});
-  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:app.origin,secure:true,sameSite:"Strict"}]);
+  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:origin,secure:true,sameSite:"Strict"}]);
   page=await ctx.newPage();page.setDefaultTimeout(10000);
   const seen={};let send;
   page.on("pageerror",e=>log.errors.push(e.message));
   await page.route("**/*",async route=>{
     const req=route.request(),u=new URL(req.url());
-    if(u.origin!==app.origin){log.externalRequests++;await route.abort();return;}
+    if(u.origin!==origin){log.externalRequests++;await route.abort();return;}
     try{
       const h=await req.allHeaders(),payload=req.method()==="POST"?req.postDataJSON():undefined,
         r=await app.request(u.pathname+u.search,payload,{cookie:h.cookie||"",extra:Object.fromEntries(Object.entries(h).filter(([k])=>k.startsWith("x-cbt-")))});
@@ -48,10 +72,12 @@ try{
     const file=[s,elect||"fixed",id].join("-")+".png";
     const png=await page.screenshot({path:join(env.PRIVATE_SCREEN_DIR,file)});log.screenshots.push({file,sha256:sha(png)});
   };
-  stage="pick";await page.goto(app.origin+"/mock?subject="+s);
+  stage="pick";await page.goto(origin+"/mock?subject="+s);
   const prepare=page.getByRole("button",{name:"模試を生成する",exact:true});await prepare.waitFor();
   const panel=page.locator("section").filter({has:prepare}).last();await panel.getByLabel("科目",{exact:true}).selectOption(s);
-  assert(seen.courses.instant.find(x=>x.subject===s)?.B===true);assert((await panel.innerText()).includes("完全オリジナル"));
+  assert(seen.courses.instant.find(x=>x.subject===s)?.B===true);
+  if(integrated)assert.equal(seen.courses.courses.length,105);
+assert((await panel.innerText()).includes("完全オリジナル"));
   log.white=await reviewWhite(page);await shot("offer",prepare);
   await prepare.tap();const dlg=page.getByRole("dialog");await dlg.getByRole("button",{name:"開始する",exact:true}).waitFor();
   assert.match(await dlg.innerText(),/未承認の候補/);assert.equal(seen.instant.mode,"B");assert.equal(seen.instant.kind,"empirical");
@@ -73,6 +99,10 @@ try{
       await tap("このB問題を選ぶ",art);
       if(q.number==="18"){await dlg.getByText(/これまでの選択Bの回答が消えます/).waitFor();await shot("switch-confirm");await tap("回答を消して変更",dlg);log.switchConfirmed=true;}
       if(q.number===elect)await shot("selected-"+q.number,art.locator(".route-panel"));
+    }
+    if(i===knowledgeIndex){
+      await shot("knowledge-question",page.locator("#question-heading"));
+      await shot("knowledge-options",art.locator("fieldset label.choice").first());
     }
     for(const [j,p] of q.parts.entries()){
       const src=item.parts[j],opts=art.locator("fieldset").nth(j).locator("label.choice");
@@ -104,7 +134,7 @@ try{
       if(!await details.evaluate(el=>el.open))await details.locator("summary").tap();
       const body=(await details.innerText()).replace(/\s+/gu," ");
       for(const line of src.steps){assert(body.includes(line.replace(/\s+/gu," ")));checkedSteps++;}
-      if(i===0&&j===0){
+      if((i===0||i===knowledgeIndex)&&j===0){
         const line=details.getByText(src.steps[1]??src.steps[0],{exact:true}).first();
         // Wait for post-render focus/animation, then position the actual equation,
         // not the review <details> which can be taller than the full viewport.
@@ -113,7 +143,7 @@ try{
           e.scrollIntoView({block:"center",behavior:"instant"});
         });
         await page.waitForFunction(e=>{const a=e.getBoundingClientRect();return a.top>=75&&a.bottom<innerHeight-75;},await line.elementHandle(),{timeout:2000});
-        await shot("review");
+        await shot(i===knowledgeIndex ? "knowledge-review" : "review");
       }
     }
   }

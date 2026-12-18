@@ -2,14 +2,15 @@ import {modeVersionHeader,presentModes} from "./contracts.mjs";
 // Single surface over the unchanged guest/owner authority and storage routes.
 // This marker is a stale-tab guard, never an authentication credential.
 export const scopeHeader = "X-CBT-View-Scope";
-export function unifiedHandler(delegate, hasPrivateSession,{formalModes=false}={}) {
+export function unifiedHandler(delegate, hasPrivateSession,{formalModes=false,ownerFormalOnly=false}={}) {
   return {async fetch(request, env) {
     const url = new URL(request.url);
     const sameOrigin = url.origin === "https://" + env.HOST;
     const api = sameOrigin && url.pathname.startsWith("/api/");
     const requested = request.headers.get(scopeHeader);
     const scope = api ? await hasPrivateSession(request, env) ? "entitled" : "public" : null;
-    const version=formalModes&&api?request.headers.get(modeVersionHeader):null;
+    const formalApi=formalModes&&api&&(!ownerFormalOnly||scope==="entitled");
+    const version=formalApi?request.headers.get(modeVersionHeader):null;
     let response;
     if (api && requested !== null && requested !== scope) {
       response = Response.json({reasonCode:"view_scope_changed",
@@ -28,7 +29,7 @@ export function unifiedHandler(delegate, hasPrivateSession,{formalModes=false}={
     const headers = new Headers(response.headers);
     headers.set("Cache-Control","private, no-store");
     const vary = (headers.get("Vary") || "").split(",").map(x=>x.trim()).filter(Boolean);
-    const names = api ? ["Cookie",scopeHeader,...(formalModes?[modeVersionHeader]:[])] : ["Cookie"];
+    const names = api ? ["Cookie",scopeHeader,...(formalApi?[modeVersionHeader]:[])] : ["Cookie"];
     for (const name of names)
       if(!vary.includes("*")&&!vary.some(x=>x.toLowerCase()===name.toLowerCase()))vary.push(name);
     headers.set("Vary", vary.join(", "));

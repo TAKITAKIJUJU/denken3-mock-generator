@@ -49,7 +49,7 @@ export async function originalRows(doc,{courseRules=null,expectedRulesSha=null}=
         assert(clean(prompt)&&p.choices.length===5&&new Set(p.choices.map(c=>c.id)).size===5&&p.choices.every(c=>clean(c.id)&&clean(c.text)));
         assert(Number.isInteger(p.answer_index)&&p.choices[p.answer_index].id===p.answer_id);
         assert(p.steps?.length&&p.steps.every(x=>typeof x==="string"&&x.trim()));
-        const rationales=p.choices.map(c=>c.id===p.answer_id?"表示値を独立に照合済み。":p.distractor_reasons[c.id]);assert(rationales.every(clean));
+        const rationales=p.choices.map(c=>c.id===p.answer_id?"表示された選択肢を独立に照合済み。":p.distractor_reasons[c.id]);assert(rationales.every(clean));
         return {number:b?["(a)","(b)"][j]:"",prompt,points:s.points[j],correct:p.answer_index+1,lines:p.steps,rationales,
           columns:[],formula:"",choices:p.choices.map(({id,text})=>({id,text,cells:[],math:""}))};
       })};
