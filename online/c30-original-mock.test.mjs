@@ -95,3 +95,36 @@ test("formal B local API starts and scores an original-only mock without exposin
   assert.equal(scored.result.maximum,100);
   assert(Object.values(scored.review).length>0);
 });
+
+
+// All cases below use fabricated content and local Miniflare buckets. Nothing
+// is written to a deployed worker, real owner, live binding, or real candidate.
+test("production-shaped new B forwarding requires operator opt-in and stable owner history",async()=>{
+  const {release,bytes}=await setup();
+  const objects=new Map([...bytes].map(([k,v])=>[k.slice(7),v]));
+  objects.set(catalog,canonicalBytes(owner));
+  const originalMock=JSON.stringify({schema:purpose,catalog,releases:{theory:release}});
+  for(const cfg of [
+    {enabled:false}, {enabled:true,localFlag:true}, {enabled:true,wrongHistory:true},
+    {enabled:true,unauthenticated:true}, {enabled:true,malformed:true}, {enabled:true}
+  ]){
+    const app=await privateRuntime({pin:catalog,objects,formalModes:true,ownerProductionFixture:cfg,
+      originalMock:cfg.malformed ? "not-an-admission-envelope" : originalMock});
+    try{
+      const cookie=cfg.unauthenticated?"":cfg.wrongHistory?
+        "__Host-cbt_private="+app.key+"; __Host-cbt_session="+"a".repeat(64):undefined;
+      const opts={extra:{"X-CBT-Mode-Version":"2"},cookie};
+      const courses=await app.request("/api/courses",undefined,opts);
+      if(cfg.unauthenticated){assert.equal(courses.status,404);continue;}
+      assert.equal(courses.status,200);
+      const data=await courses.json();
+      const open=cfg.enabled&&!cfg.localFlag&&!cfg.wrongHistory&&!cfg.malformed;
+      assert.equal(data.instant.some(x=>x.subject==="theory"&&x.B===true&&x.originalMock===true),open);
+      const r=await app.request("/api/instant",{mode:"B",variant:"original-mock-v1",subject:"theory",request:randomUUID()},opts);
+      assert.equal(r.status,200);
+      const result=await r.json();
+      assert.equal(Boolean(result.planId),open);
+      if(!open)assert.equal(result.stage,"insufficient");
+    }finally{await app.close();}
+  }
+});

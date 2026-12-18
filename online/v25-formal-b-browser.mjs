@@ -1,0 +1,124 @@
+// Local-only Chromium, actual Worker/UI formal-mode route. No live origin or learner history.
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {readFile,writeFile,mkdir} from "node:fs/promises";
+import {join} from "node:path";
+import {setupLocalB} from "./v25-formal-b-local.mjs";
+import {reviewWhite} from "./v25-white-review.mjs";
+const env=process.env,sha=x=>createHash("sha256").update(x).digest("hex");
+if(!env.PRIVATE_EXAM||!env.REPORT||!env.PRIVATE_SCREEN_DIR)throw Error("Set private input/report/screenshot paths");
+const raw=await readFile(env.PRIVATE_EXAM),doc=JSON.parse(raw),app=await setupLocalB(doc),s=app.subject;
+const elect=s==="theory"?String(env.B_ROUTE||"17"):null;
+const log={subject:s,route:elect,mode:"B",variant:"original-mock-v1",viewport:[360,780],formalAdmission:false,
+  fixtureReader:"isolated in-memory only; native production admission rejects fixture",artifactSha256:sha(raw),screenshots:[],
+  androidRealDevice:false,preSubmitKeys:false,externalRequests:0,errors:[],screenStyle:"light with white canvas review override"};
+let browser,page,stage="startup";
+try{
+  const {chromium}=await import(env.PLAYWRIGHT_MODULE||"playwright");await mkdir(env.PRIVATE_SCREEN_DIR,{recursive:true,mode:0o700});
+  browser=await chromium.launch({headless:true,executablePath:env.CHROMIUM,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
+  log.chromium=browser.version();
+  const ctx=await browser.newContext({viewport:{width:360,height:780},hasTouch:true,isMobile:true,colorScheme:"light",serviceWorkers:"block"});
+  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:app.origin,secure:true,sameSite:"Strict"}]);
+  page=await ctx.newPage();page.setDefaultTimeout(10000);
+  const seen={};let send;
+  page.on("pageerror",e=>log.errors.push(e.message));
+  await page.route("**/*",async route=>{
+    const req=route.request(),u=new URL(req.url());
+    if(u.origin!==app.origin){log.externalRequests++;await route.abort();return;}
+    try{
+      const h=await req.allHeaders(),payload=req.method()==="POST"?req.postDataJSON():undefined,
+        r=await app.request(u.pathname+u.search,payload,{cookie:h.cookie||"",extra:Object.fromEntries(Object.entries(h).filter(([k])=>k.startsWith("x-cbt-")))});
+      const bytes=Buffer.from(await r.arrayBuffer()),headers=Object.fromEntries(r.headers);
+      for(const k of ["content-length","content-encoding","transfer-encoding","connection"])delete headers[k];
+      if(u.pathname.startsWith("/api/")){
+        const k=u.pathname.slice(5);assert(r.ok,k+" HTTP "+r.status+" "+bytes.toString().slice(0,160));const data=JSON.parse(bytes);
+        if(["courses","instant","start","save","viewed","session"].includes(k)&&!data.result)
+          assert(!/"(?:correct|answer_id|answer_index|steps|rationales|lines|exact_answer|params|audit_stem)"\s*:/.test(bytes),"pre-submit leakage");
+        if(k==="instant"){assert.equal(payload.mode,"B");assert.equal(payload.variant,"original-mock-v1");}
+        if(k==="submit")send=payload;seen[k]=data;
+      }
+      await route.fulfill({status:r.status,body:bytes,headers});
+    }catch(e){log.errors.push(stage+": "+e.message);await route.abort().catch(()=>{});}
+  });
+  const tap=(label,where=page)=>where.getByRole("button",{name:label,exact:true}).tap();
+  const shot=async(id,el)=>{
+    if(el)await el.evaluate(e=>e.scrollIntoView({block:"center",behavior:"instant"}));
+    assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight]),[360,780]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
+    const file=[s,elect||"fixed",id].join("-")+".png";
+    const png=await page.screenshot({path:join(env.PRIVATE_SCREEN_DIR,file)});log.screenshots.push({file,sha256:sha(png)});
+  };
+  stage="pick";await page.goto(app.origin+"/mock?subject="+s);
+  const prepare=page.getByRole("button",{name:"模試を生成する",exact:true});await prepare.waitFor();
+  const panel=page.locator("section").filter({has:prepare}).last();await panel.getByLabel("科目",{exact:true}).selectOption(s);
+  assert(seen.courses.instant.find(x=>x.subject===s)?.B===true);assert((await panel.innerText()).includes("完全オリジナル"));
+  log.white=await reviewWhite(page);await shot("offer",prepare);
+  await prepare.tap();const dlg=page.getByRole("dialog");await dlg.getByRole("button",{name:"開始する",exact:true}).waitFor();
+  assert.match(await dlg.innerText(),/未承認の候補/);assert.equal(seen.instant.mode,"B");assert.equal(seen.instant.kind,"empirical");
+  await tap("開始する",dlg);await page.locator("#question-heading").waitFor();assert.equal(seen.start.mode,"B");assert(!seen.start.historicalMode);
+  const qs=seen.start.view.questions;assert.deepEqual(qs.filter(q=>q.optional).map(q=>q.number),s==="theory"?["17","18"]:[]);
+  assert.equal(qs.length,doc.items.length);assert.equal(seen.start.view.maximum,100);assert.equal(seen.start.view.seconds,doc.duration_minutes*60);
+  let pointsLost=0,attempted=0,checkedSteps=0;
+  stage="answer";
+  if(elect){
+    await tap("メニュー");await tap("終了確認へ",dlg);await dlg.getByText(/選択Bが未選択/).waitFor();
+    assert.equal(await dlg.getByRole("button",{name:"提出して採点"}).count(),0);await tap("受験を続ける",dlg);log.unselectedBlockedInUI=true;
+  }
+  for(const [i,q] of qs.entries()){
+    const item=doc.items[i],art=page.locator("article");if(i)await tap("次へ");
+    assert.equal(q.stem,item.section==="B"?item.shared_stem:item.parts[0].stem);
+    if(q.optional){
+      assert.equal(await art.locator("input[type=radio]:enabled").count(),0);
+      if(q.number==="18"&&elect==="17")continue;
+      await tap("このB問題を選ぶ",art);
+      if(q.number==="18"){await dlg.getByText(/これまでの選択Bの回答が消えます/).waitFor();await shot("switch-confirm");await tap("回答を消して変更",dlg);log.switchConfirmed=true;}
+      if(q.number===elect)await shot("selected-"+q.number,art.locator(".route-panel"));
+    }
+    for(const [j,p] of q.parts.entries()){
+      const src=item.parts[j],opts=art.locator("fieldset").nth(j).locator("label.choice");
+      assert.equal(await opts.count(),5);assert.deepEqual(p.choices.map(c=>c.text),src.choices.map(c=>c.text));
+      assert.equal(await art.locator("fieldset").nth(j).locator("input[type=radio]:enabled").count(),5);
+      const ix=(src.answer_index+(i===0&&j===0?1:0))%5;
+      if(ix!==src.answer_index)pointsLost+=p.points;
+      await opts.nth(ix).tap();attempted++;
+    }
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),360);
+  }
+  stage="submit";await tap("メニュー");await tap("終了確認へ",dlg);await tap("提出して採点",dlg);
+  await page.getByRole("heading",{name:"採点結果",exact:true}).waitFor();await shot("score");
+  assert.equal(seen.submit.mode,"B");assert(!seen.submit.historicalMode);
+  assert.equal(seen.submit.result.score,100-pointsLost);assert.equal(seen.submit.result.maximum,100);assert.equal(seen.submit.result.unanswered,0);
+  assert.equal(seen.submit.selected,elect);assert.equal(send.selected,elect);
+  if(elect){
+    const other=elect==="17"?"18":"17";assert(!Object.keys(send.answers).some(k=>k.startsWith(other+".")));
+    assert(!Object.keys(seen.submit.review).some(k=>k.startsWith(other+".")));assert.equal(Object.keys(send.answers).length,20);
+  }
+  stage="review";await tap("問題別に復習");await page.locator("#question-heading").waitFor();
+  await tap("復習一覧");await page.locator(".jump-grid button").first().tap();
+  for(const [i,q] of qs.entries()){
+    if(i)await tap("次へ");
+    if(q.optional&&q.number!==elect)continue;
+    for(const [j,p] of q.parts.entries()){
+      const src=doc.items[i].parts[j],rev=seen.submit.review[p.slot],details=page.locator("fieldset").nth(j).locator(".review-details").first();
+      assert.deepEqual(rev.lines,src.steps);assert.equal(rev.correct,src.answer_index+1);
+      if(!await details.evaluate(el=>el.open))await details.locator("summary").tap();
+      const body=(await details.innerText()).replace(/\s+/gu," ");
+      for(const line of src.steps){assert(body.includes(line.replace(/\s+/gu," ")));checkedSteps++;}
+      if(i===0&&j===0){
+        const line=details.getByText(src.steps[1]??src.steps[0],{exact:true}).first();
+        // Wait for post-render focus/animation, then position the actual equation,
+        // not the review <details> which can be taller than the full viewport.
+        await line.waitFor();await line.evaluate(async e=>{
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          e.scrollIntoView({block:"center",behavior:"instant"});
+        });
+        await page.waitForFunction(e=>{const a=e.getBoundingClientRect();return a.top>=75&&a.bottom<innerHeight-75;},await line.elementHandle(),{timeout:2000});
+        await shot("review");
+      }
+    }
+  }
+  assert.equal(log.externalRequests,0);assert.deepEqual(log.errors,[]);
+  Object.assign(log,{status:"PASS",offered:qs.length,listed:qs.flatMap(x=>x.parts).length,scoredFields:Object.keys(seen.submit.review).length,
+    score:seen.submit.result.score,maximum:100,intentionalWrong:1,checkedSteps,confirmedTaps:attempted});
+}catch(e){log.stage=stage;log.status="FAIL";log.reason=e.message;if(page)await writeFile(join(env.PRIVATE_SCREEN_DIR,s+"-"+elect+"-fail.txt"),await page.locator("body").innerText().catch(()=>"blank"),{mode:0o600});throw e;}
+finally{if(browser)await browser.close();await app.close();await writeFile(env.REPORT,JSON.stringify(log,null,2),{mode:0o600});}

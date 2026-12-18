@@ -206,8 +206,8 @@ def _dep(k,x,a):
     raise ValueError("missing dependency")
 
 def _num(a):
-    if a.is_Integer:return str(a)
-    return format(float(a),".6g")
+    from .practical_working import number
+    return number(a)
 
 def _working(k,j,x):
     a,*tail=map(_num,x)
@@ -232,7 +232,7 @@ def _working(k,j,x):
     if k=="compensation":
         return f"残留無効電力は {b} − {c} kvar。" if j==0 else f"受電容量は √[{a}² + ({b} − {c})²] kVA。"
     if k=="transformer":
-        return f"負荷時銅損は {b} × ({c}/100)² W。" if j==0 else f"入力は {d} × 1000 + {a} + {b} × ({c}/100)² W。分子の有効出力にも W を使う。"
+        return f"負荷時銅損は {b} × ({c}/100)² W。" if j==0 else f"鉄損と定格銅損を kW にそろえる。効率 = {d} ÷ [{d} + {_num(x[0]/1000)} + {_num(x[1]/1000)} × ({c}/100)²]。"
     raise ValueError("no worked step")
 
 def _one(k,sc,seed,corpus):

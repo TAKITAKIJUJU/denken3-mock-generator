@@ -12,6 +12,8 @@ import re
 import sympy as sp
 
 from . import theory_circuit as tc
+from .bank_engineering import format_given, format_choice
+from .practical_working import number
 
 
 TARGETS = {
@@ -151,8 +153,8 @@ def _resonance_author(p, t):
         wrong = [(name, v/z) for name, z in wrong_impedances] + [
             ("波高値を実効値として答えた", sp.sqrt(2)*v/r)]
     steps = [f"各枝の電圧は等しい。入力アドミタンスは Y=1/R+j(ωC−1/(ωL))。共振では虚部が零になる。",
-             f"ω₀²=1/(LC) に L={_pretty(l)} H, C={_pretty(c)} F を入れると ω₀={_pretty(w0)} rad/s。周波数は f₀=ω₀/(2π)。",
-             {"f0_hz":f"したがって f₀={_pretty(f0)} Hz。並列の抵抗はサセプタンスに寄与しない。",
+             f"ω₀²=1/(LC) に L={format_given(l,'H')}、C={format_given(c,'F')} を入れると ω₀ は約 {float(w0):.4g} rad/s。周波数は f₀=ω₀/(2π)。",
+             {"f0_hz":f"したがって f₀ は約 {format_choice(f0,'f0_hz')}。並列の抵抗はサセプタンスに寄与しない。",
               "z_ohm":f"L枝・C枝の電流は相殺するので Y=1/R。端子から見た Z=R={_pretty(r)} Ω。",
               "i_rms_a":f"内部のLC枝には電流が流れても、その合計は零。電源電流の実効値は V/R={_pretty(v)}/{_pretty(r)}={_pretty(v/r)} A。"}[t]]
     return sp.simplify(answer), _dedup(answer, wrong), steps
@@ -203,13 +205,18 @@ def author(case):
     admittance = {"parallel_rlc":"Y=1/R+j(1/XC−1/XL)",
                   "series_rl_parallel_c":"Y=(R−jXL)/(R²+XL²)+j/XC",
                   "series_rc_parallel_l":"Y=(R+jXC)/(R²+XC²)−j/XL"}[k]
-    steps = [f"正弦波定常状態で XL=ωL={_pretty(xl)} Ω、XC=1/(ωC)={_pretty(xc)} Ω。コイルは+jXL、コンデンサは−jXC。",
-             f"並列では電圧が共通なので枝アドミタンスを加える。{admittance}={_pretty(y)} S。",
-             {"z_ohm":f"Y=G+jB の逆数では共役を掛ける。Z=(G−jB)/(G²+B²)={_pretty(right)} Ω。",
-              "i_rms_a":f"電流フェーザは I=VY={_pretty(v*y)} A。求める実効値は |I|={_pretty(right)} A。",
-              "p_w":f"複素電力は S=V·I*。同相成分が消費する P=V²·Re(Y)={_pretty(v)}²×({_pretty(sp.re(y))})={_pretty(right)} W。",
-              "q_var":f"受動符号の複素電力は S=V·I*。Q=−V²·Im(Y)=−{_pretty(v)}²×({_pretty(sp.im(y))})={_pretty(right)} var。正は誘導性、負は容量性。",
-              "pf":f"皮相電力に占める有効電力の比をとる。PF=P/(V|I|)={_pretty(refs['p_w'])}/({_pretty(v)}×{_pretty(refs['i_rms_a'])})={_pretty(right)}。"}[t]]
+    def milli_admittance(z):
+        g,b=(v*1000 for v in z.as_real_imag())
+        def a(x): return format(float(x),".4g")
+        return f"({a(g)} {'−' if b<0 else '+'} j{a(abs(b))}) mS"
+    steps = [f"コイルは +jXL、コンデンサは −jXC。XL＝ωL＝{number(xl)} Ω、XC＝1/(ωC)＝{number(xc)} Ω。",
+             f"並列の枝はアドミタンスで足す。{admittance}。Y は約 {milli_admittance(y)}。以下は丸め前の値を使う。",
+             {"z_ohm":"Y＝G+jB の逆数は分母の共役を使い、Z＝(G−jB)/(G²+B²)。",
+              "i_rms_a":"電流は I＝VY。実効値は V√(G²+B²)。V と mS を掛ければ mA になる。",
+              "p_w":"複素電力 S＝VI* の実部は P＝V²G。V² と mS の積は mW。",
+              "q_var":"Q＝−V²B。V² と mS の積は mvar。正は誘導性、負は容量性。",
+              "pf":"力率は P/(V|I|)＝G/√(G²+B²)。G と B は同じ単位で入れる。"}[t]
+             +f" 有効数字3桁で {format_choice(right,t)}。"]
     return sp.simplify(right), _dedup(right, wrong), steps
 
 

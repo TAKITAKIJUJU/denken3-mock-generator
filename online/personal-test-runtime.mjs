@@ -11,7 +11,10 @@ export const runtimeModules=[
   "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
-export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock}){
+export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture}){
+  // Production-shaped URL only for synthetic Miniflare bindings. Never a real request.
+  const localHost=ownerProductionFixture ? "cbt.tshr-admin.com" : host;
+  const localOrigin="https://"+localHost;
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
   const options={compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:productionModules ? Object.entries(productionModules).map(([name,contents])=>({
@@ -22,7 +25,9 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
       export default ${formalModes?'unifiedHandler(':''}personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)}${formalModes?', {formalModes:true}), hasPrivateSession, {formalModes:true}':''});`},
       ...(formalModes?[{type:"ESModule",path:resolve(root,"unified-entry.mjs")}]:[]),
       ...runtimeModules.map(n=>({type:"ESModule",path:resolve(root,n+".mjs")}))],
-    bindings:{HOST:host,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(originalMock?{ORIGINAL_MOCK_RELEASES:originalMock}:{}),...((study||originalMock)?{LOCAL_STUDY:"yes"}:{}),...(cPin?{PERSONAL_C_PIN:cPin}:{})},
+    bindings:{HOST:localHost,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(originalMock?{ORIGINAL_MOCK_RELEASES:originalMock}:{}),...((study||originalMock)&&!ownerProductionFixture?{LOCAL_STUDY:"yes"}:{}),...(cPin?{PERSONAL_C_PIN:cPin}:{}),
+      ...(ownerProductionFixture?.enabled?{PERSONAL_ORIGINAL_MOCK_MODE:"owner-v1"}:{}),
+      ...(ownerProductionFixture?.localFlag?{LOCAL_STUDY:"yes"}:{})},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
       START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
     d1Databases:{DB:"one-owner"},r2Buckets:{BANK:"workbooks"},
@@ -44,11 +49,11 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
         generation INTEGER NOT NULL,withdrawals TEXT NOT NULL)`).run();
       await db.prepare("INSERT OR IGNORE INTO private_study_head VALUES(1,?,?,1,'[]')").bind(pin,cPin).run();
     }
-    const request=async(path,doc,{cookie="__Host-cbt_private="+key,site=origin,extra={}}={})=>
-      instance.dispatchFetch(origin+path,{method:doc==null?"GET":"POST",
+    const request=async(path,doc,{cookie="__Host-cbt_private="+key,site=localOrigin,extra={}}={})=>
+      instance.dispatchFetch(localOrigin+path,{method:doc==null?"GET":"POST",
         headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,"Content-Type":"application/json"}),...extra},
         body:doc==null?undefined:JSON.stringify(doc)});
-    return {instance,db,bucket,host,origin,key,history,request,
+    return {instance,db,bucket,host:localHost,origin:localOrigin,key,history,request,
       ...(study?{
         // Operator only; never routed from a request or bundled with the app.
         withdrawStudy:async digest=>{

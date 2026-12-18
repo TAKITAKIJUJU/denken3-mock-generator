@@ -76,8 +76,14 @@ def make_case(kind, rng, index):
 
 def _display(q, unit):
     """Intermediate working values in engineering units (not used for marking)."""
-    x = q.to(unit)
-    return f"{float(x.magnitude):.6g} {unit}".rstrip()
+    from .bank_engineering import format_choice
+    kind = {"mA":("A","iin"),"uA":("A","iin"),"mW":("W","p_w"),
+            "kohm":("ohm","z_ohm"),"V":("V","vout"),"":("","gain")}[unit]
+    exact = sp.Rational(q.to(kind[0]).magnitude)
+    rendered = format_choice(exact,kind[1])
+    from .bank_engineering import parse_choice
+    approx = "" if parse_choice(rendered,kind[1]) == exact else "約 "
+    return approx+rendered
 
 
 def _opamp(k, t, p):

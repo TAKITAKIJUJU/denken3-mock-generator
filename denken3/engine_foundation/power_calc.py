@@ -9,6 +9,7 @@ import sympy as s
 from .bank_corpus import max_similarity
 from .bank_engineering import format_choice
 from .power_blueprints import F
+from .practical_working import power_working
 from .power_calc_blind import solve_blind, _balance, _parse
 from .theory_bank import STAGES,PAST_THRESHOLD,PEER_THRESHOLD,_format_learner_five
 
@@ -201,7 +202,7 @@ def generate_power_groups(seed,corpus,*,holds=None):
                     sem=({'turbine_pair':('generator_terminal_p','net_export_p'),'heat_pair':('steam_shaft_p','generator_terminal_p')}.get(k,[t[0] for t in f.prompts]))[i]
                     parts.append(dict(id='pcalc-'+key[:20],kind='pw_'+k,domain=f.domain,target=sem,unit_target=target,params=dict(zip(map(str,range(len(raw))),map(str,raw))),case_fingerprint=key,**view,
                             answer_id=opts[pos]['id'],answer_index=pos,exact_answer=str(z),steps=[explain,
-                            _substitution(k,i,p,answers),f'単位をそろえ、有効数字3桁で {format_choice(z,target)}。'],
+                            power_working(k,i,raw,answers),f'単位をそろえ、有効数字3桁で {format_choice(z,target)}。'],
                             svg=sketch(f.sketch),past_score=past,peer_score=peer,distractor_reasons=reasons,
                             removed_distractors=removed,status='candidate',gates_passed=True,
                             gates=dict(zip(STAGES,('exact_inverse_balance_and_pint','five_separated_3sf','below_threshold','below_threshold','exactly_one_displayed_choice','schemdraw_generated' if f.sketch else 'not_required_text_only'))),
@@ -217,18 +218,3 @@ def generate_power_groups(seed,corpus,*,holds=None):
             except (ValueError,ArithmeticError,TypeError,RuntimeError) as ex:
                 holds.append({'kind':k,'sample':_finger(raw)[:12],'reason':str(ex)})
     return groups
-
-def _substitution(k,i,p,ans):
-    """Numbers below are explicitly SI base magnitudes, and do not round intermediates."""
-    a,b,*rest=map(str,p);c=rest[0] if rest else '';d=rest[1] if len(rest)>1 else ''
-    text={'water_net':f'1000 × 9.8 × {c} × ({a} − {b})',
-      'hydro_pump':f'1000 × 9.8 × {a} × {b} ÷ ({c})',
-      'hydro_cf':f'{c} ÷ ({a} × {b})','steam_input':f'{a} × {b} × ({c})','cycle':f'({a}) ＋ (1 − {a}) × ({b})',
-      'sub_copper':f'{b} ＋ {a} × ({c})²','sub_ct':f'{c} × {b} ÷ {a}',
-      'sub_parallel':f'{c} × ({b}) ÷ ({a} ＋ {b})','sub_tap':f'{c} × {b} ÷ {a}','line_loss':f'3 × {a} × {b}²',
-      'dist_dc':f'{c} − 2 × {a} × {b}','dist_demand':f'({a} ＋ {b}) ÷ ({c})','qbank':f'{b} − {a} × ({c})',
-      'relay_ratio':f'{c} ÷ ({a} × {b})','dist_bal':f'|{a} − {b}|','dist_daily':f'({a} × {b} ＋ {c} × (86400 − {b})) ÷ (86400 × {a})',
-      'dist_current':f'{a} ÷ (√3 × {c} × ({b}))','turbine_pair':f'{ans[0]} × (1 − {c})' if i else f'{a} × ({b})',
-      'heat_pair':f'{ans[0]} × ({d})' if i else f'{a} × ({b} − {c})',
-      'feeder_pair':f'3 × [{c}/(√3 × {ans[0]})]² × {b}' if i else f'({a} ＋ √({a}² − 4 × {b} × {c}))/2'}[k]
-    return 'SI単位で代入：'+text+'。'

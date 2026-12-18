@@ -11,7 +11,7 @@ import random
 import sympy as S
 
 from .bank_corpus import max_similarity
-from .bank_engineering import format_choice
+from .practical_working import theory_working
 from .theory_bank import _fingerprint, _format_learner_five, PAST_THRESHOLD, PEER_THRESHOLD
 from .theory_electronics import _quantity, _si
 from .full_family_svg import sketch
@@ -122,7 +122,7 @@ def _author(k,p):
                ('mA を µA と読み違える',1000*total-rg)]
             steps=['直列回路では計器と倍率器に同じ Ig が流れる。全体の抵抗は V/Ig。',
                    '必要なのは付加する抵抗だけなので Rm＝V/Ig−Rg。']
-    return ans,wrong,steps+[f'したがって求める値は {format_choice(ans,SPEC[k][1])}。']
+    return ans,wrong,steps+[theory_working(k,p,ans)]
 
 
 def _reference(k,params):

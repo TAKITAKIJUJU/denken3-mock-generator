@@ -1,0 +1,119 @@
+"""Worked substitutions in the units of the question, never an answer oracle.
+
+A small arithmetic *display* tree keeps operands, parentheses, result and the
+exact SI bridge together. No parsed/executable expression or rounded operand.
+"""
+from dataclasses import dataclass
+from fractions import Fraction
+import sympy as s
+
+from .bank_engineering import _rounded, _three
+
+
+def number(x):
+    """Exact short decimal, otherwise an exact fraction (never a float)."""
+    q=Fraction(s.Rational(x))
+    den=q.denominator
+    while den % 2==0: den//=2
+    while den % 5==0: den//=5
+    if den!=1: return str(q)
+    n=0
+    while 10**n % q.denominator: n+=1
+    a=str(abs(q.numerator)*10**n//q.denominator).zfill(n+1)
+    return ('−' if q<0 else '')+(a[:-n]+'.'+a[-n:] if n else a)
+
+
+@dataclass(frozen=True)
+class Term:
+    value: s.Expr
+    text: str
+    precedence: int=4
+
+    def group(self,level):
+        return '('+self.text+')' if self.precedence < level else self.text
+
+    def op(self,r,op,fn,prec,rightlevel):
+        r=T(r)
+        return Term(fn(self.value,r.value),self.group(prec)+' '+op+' '+r.group(rightlevel),prec)
+
+    def __add__(self,r): return self.op(r,'+',lambda a,b:a+b,1,1)
+    def __sub__(self,r): return self.op(r,'−',lambda a,b:a-b,1,2)
+    def __mul__(self,r): return self.op(r,'×',lambda a,b:a*b,2,2)
+    def __truediv__(self,r): return self.op(r,'÷',lambda a,b:a/b,2,3)
+    def sq(self): return Term(self.value**2,self.group(4)+'²',3)
+    def root(self): return Term(s.sqrt(self.value),'√('+self.text+')')
+    def absolute(self): return Term(abs(self.value),'|'+self.text+'|')
+
+
+def T(q):
+    if isinstance(q,Term): return q
+    v=s.Rational(q)
+    return Term(v,number(v),2 if '/' in number(v) else 4)
+
+
+def render(term, scale, unit, exact_si, note):
+    if s.simplify(term.value*scale-exact_si)!=0:
+        raise ValueError('worked substitution and independent SI answer disagree')
+    rounded=_rounded(term.value)
+    mark=' = ' if s.simplify(rounded-term.value)==0 else ' ≈ '
+    return note+'：'+term.text+mark+_three(rounded)+(' '+unit if unit else '')+'。'
+
+
+def power_working(k,i,raw,answers):
+    """Raw values have exactly the units printed by power_blueprints.Frame."""
+    v=list(map(T,raw)); a,b=v[:2]; c=v[2] if len(v)>2 else None
+    pct=lambda t:T(t.value/100)
+    if k=='water_net':
+        return render(T('9.8')*c*(a-b),1000,'kW',answers[i],'水の密度と W→kW の換算をまとめる')
+    if k=='hydro_pump':
+        return render(T('9.8')*a*b/pct(c),1000,'kW',answers[i],'水動力を kW で求め、軸効率で割る')
+    if k=='hydro_cf': op=c/(a*b); scale,u,note=1,'','MW・h・MWh を使う'
+    elif k=='steam_input': op=a*b*pct(c); scale,u,note=10**6,'MW','MJ/s は MW なので'
+    elif k=='cycle': op=pct(a)+(T(1)-pct(a))*pct(b); scale,u,note=1,'','効率は小数で代入'
+    elif k=='sub_copper': op=b+a*pct(c).sq(); scale,u,note=1000,'kW','損失は kW のまま加算'
+    elif k=='sub_ct': op=c*b/a; scale,u,note=1,'A','変流比を一次の実電流に掛ける'
+    elif k=='sub_parallel': op=c*b/(a+b); scale,u,note=1,'A','同じ百分率単位の比を使う'
+    elif k=='sub_tap': op=c*b/a; scale,u,note=1,'V','巻数比を一次電圧に掛ける'
+    elif k=='line_loss': op=T(3)*a*b.sq()/1000; scale,u,note=1000,'kW','三相分の W を kW に換算'
+    elif k=='dist_dc': op=c-T(2)*a*b; scale,u,note=1,'V','往復の電圧降下を差し引く'
+    elif k=='dist_demand': op=(a+b)/c; scale,u,note=1000,'kW','電力は kW のまま計算'
+    elif k=='qbank': op=b-a*c; scale,u,note=1000,'kvar','有効電力を kW、無効電力を kvar で扱う'
+    elif k=='relay_ratio': op=c/(a*b); scale,u,note=1,'','電流を A でそろえる'
+    elif k=='dist_bal': op=(a-b).absolute(); scale,u,note=1,'A','逆相の電流の差を取る'
+    elif k=='dist_daily':
+        hours=T(24-b.value); op=(a*b+c*hours)/(T(24)*a); scale,u,note=1,'',f'残りは 24 − {b.text} = {hours.text} h。kW・h のまま計算'
+    elif k=='dist_current':
+        op=a/(T(3).root()*T(c.value/1000)*b); scale,u,note=1,'A','電力は kW、線間電圧は kV にそろえる'
+    elif k=='turbine_pair':
+        op=a*pct(b); op=op*(T(1)-pct(c)) if i else op; scale,u,note=1000,'kW','軸動力と出力は kW で計算'
+    elif k=='heat_pair':
+        op=a*(b-c); op=op*pct(v[3]) if i else op; scale,u,note=1000,'kW','kg/s と kJ/kg の積は kW'
+    elif k=='feeder_pair':
+        voltage=(a+(a.sq()-T(4)*b*c).root())/2
+        if not i: op=voltage; scale,u,note=1000,'kV','送電端を kV、負荷を MW として高電圧解を選ぶ'
+        else:
+            op=T(3)*(c/(T(3).root()*Term(voltage.value,'V受'))).sq()*b
+            scale,u,note=10**6,'MW','V受 は (a) の丸め前の kV 値。MW/kV で kA を求める'
+    else: raise ValueError('unsupported practical unit frame')
+    return render(op,scale,u,answers[i],note)
+
+
+def theory_working(k,raw,answer):
+    v=list(map(T,raw)); a,b=v[:2]; c=v[2] if len(v)>2 else None
+    if k.startswith('cap_'):
+        op=c*(b if k=='cap_series_voltage' else a)/(a+b)
+        u,note='V','容量比では µF の換算は不要'
+    elif k=='flux_ramp_emf': op=a*b/c; u,note='V','mWb/ms は Wb/s と同じ'
+    elif k=='motional_emf':
+        return render(a*T(b.value/100)*c,s.Rational(1,1000),'mV',answer,'長さは m、磁束密度は mT のまま計算')
+    elif k=='loaded_divider':
+        parallel=c*v[3]/(c+v[3])
+        op=a*parallel/(b+parallel); u,note='V','抵抗はすべて kΩ のまま分圧比に代入'
+    elif k=='match_power': op=a.sq()/(T(4)*b); u,note='W','最適負荷の条件で出力を求める'
+    elif k=='delta_active_power': op=T(3)*a.sq()/b; u,note='W','1相分を3倍する'
+    elif k=='star_line_current': op=a/(T(3).root()*b); u,note='A','線間電圧を √3 で割って相電圧にする'
+    elif k=='ammeter_shunt': op=a*b/(c-b); u,note='Ω','電流の比では mA の換算は不要'
+    elif k=='voltmeter_multiplier':
+        return render(c/b-T(a.value/1000),1000,'kΩ',answer,'V/mA は kΩ。内部抵抗も kΩ にそろえる')
+    else: raise ValueError('unknown theory family')
+    return render(op,1,u,answer,note)

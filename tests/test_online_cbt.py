@@ -62,7 +62,8 @@ def exercise_mobile(width, tmp_path, selection=None):
                 return context, page
 
             def press(page, name):
-                page.get_by_role("button", name=name, exact=True).click()
+                target = page.get_by_role("dialog") if name in ("終了確認へ", "提出して採点") else page
+                target.get_by_role("button", name=name, exact=True).click()
 
             context, page = new_page()
             if selection == "empty":
@@ -138,6 +139,11 @@ def exercise_mobile(width, tmp_path, selection=None):
             press(page,"提出して採点")
             expect(page.locator(".result-score")).to_have_text("5 / 15点")
             press(page,"問題別に復習")
+            expect(page.locator("#question-heading")).to_have_text("問1")
+            expect(page.locator(".review-details")).to_have_count(1)
+            press(page,"復習一覧")
+            page.get_by_role("dialog").locator(".jump-grid button").nth(1).click()
+            expect(page.locator("#question-heading")).to_have_text("問2")
             expect(page.locator(".review-details")).to_have_count(2)
             context.close()
             browser.close()

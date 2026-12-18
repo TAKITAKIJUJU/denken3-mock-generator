@@ -1,13 +1,16 @@
 // Run explicitly with PRIVATE_BANK, REPORT, PYTHON, CHROMIUM and PLAYWRIGHT_MODULE.
 // No live host/fetch and no data is written to a deployment artifact or Git.
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {reviewWhite} from "./v25-white-review.mjs";
 import {readFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {localOrigin,setup} from "./v25-theory-practice-local.mjs";
 const env=process.env;
 if(!env.PRIVATE_BANK||!env.REPORT)throw Error("Provide isolated PRIVATE_BANK and private REPORT paths");
-const data=JSON.parse(await readFile(env.PRIVATE_BANK,"utf8"));
-const log={isolated:true,fixtureAuthorityOnly:true,usesExistingWorker:true,usesExistingShell:true,viewport:[360,780],androidRealDevice:false,domains:[],externalRequests:0};
+const raw=await readFile(env.PRIVATE_BANK);
+const data=JSON.parse(raw);
+const log={artifactSha256:createHash("sha256").update(raw).digest("hex"),screenshots:[],isolated:true,fixtureAuthorityOnly:true,usesExistingWorker:true,usesExistingShell:true,viewport:[360,780],androidRealDevice:false,domains:[],externalRequests:0};
 const {chromium}=await import(env.PLAYWRIGHT_MODULE||"playwright");
 const domains=env.ONLY_DOMAIN?[env.ONLY_DOMAIN]:["electronics","ac"];
 assert(domains.every(x=>["electronics","ac"].includes(x)));
@@ -16,7 +19,7 @@ try{
   const errors=[];log.browserErrors=errors;
   for(const domain of domains){
   browser=await chromium.launch({headless:true,executablePath:env.CHROMIUM,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});log.browser=browser.version();
-  const ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,serviceWorkers:"block"});
+  const ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,serviceWorkers:"block",colorScheme:"light"});
   const p=await ctx.newPage();p.setDefaultTimeout(8000);
   let stage="init";const seen={};
   p.on("pageerror",err=>errors.push(err.name));
@@ -38,7 +41,15 @@ try{
     }catch(e){errors.push(stage+":"+e.message);await route.abort().catch(()=>{});}
   });
   const tap=(name,where=p)=>where.getByRole("button",{name,exact:true}).tap();
+    const shot=async name=>{
+      if(!env.PRIVATE_SCREEN_DIR)return;
+      const file="cbt-theory-"+domain+"-"+name+".png";
+      const bytes=await p.screenshot({path:join(env.PRIVATE_SCREEN_DIR,file)});
+      log.screenshots.push({file,sha256:createHash("sha256").update(bytes).digest("hex")});
+    };
     stage=domain+":select";await p.goto(localOrigin+"/practice");
+    if(env.WHITE_REVIEW==="1")log.reviewTheme=await reviewWhite(p);
+    await shot("offer");
     const panel=p.locator("section").filter({has:p.getByText("理論・隔離分野別演習",{exact:true})});
     await panel.waitFor();assert.match(await panel.locator("h2,h3").first().innerText(),/C 分野別演習/);
     await panel.getByLabel("主分野",{exact:true}).selectOption(domain);
@@ -47,7 +58,7 @@ try{
     stage=domain+":start";await tap("開始する",dlg);await p.locator("#question-heading").waitFor();
     const items=data.compilation.sets[domain].map(id=>data.items.find(i=>i.id===id)), qs=seen.start.view.questions;
     assert.equal(qs.length,5);assert.deepEqual(new Set(qs.map(q=>q.stem)),new Set(items.map(i=>i.stem)));
-    if(env.PRIVATE_SCREEN_DIR)await p.screenshot({path:join(env.PRIVATE_SCREEN_DIR,"cbt-"+domain+"-start.png")});
+    await shot("start");
     let pageOverflow=0,stepCount=0,answerCount=0,figures=0;
     const ordered=[];
     for(const [k,q] of qs.entries()){
@@ -67,7 +78,7 @@ try{
     }
     stage=domain+":submit";await tap("メニュー");await tap("終了確認へ",dlg);await tap("提出して採点",dlg);
     await p.getByRole("heading",{name:"採点結果",exact:true}).waitFor();
-    if(env.PRIVATE_SCREEN_DIR)await p.screenshot({path:join(env.PRIVATE_SCREEN_DIR,"cbt-"+domain+"-score.png")});
+    await shot("score");
     assert.equal(seen.submit.result.maximum,25);assert.equal(seen.submit.result.score,20);
     for(const [k,q] of qs.entries())assert.deepEqual(seen.submit.review[q.parts[0].slot].lines,ordered[k].steps);
     await tap("問題別に復習");await p.locator("#question-heading").waitFor();
@@ -76,6 +87,7 @@ try{
       stage=domain+":review"+k;
       if(k)await tap("次へ");
       const review=p.locator(".review-details[open]").first();await review.waitFor();
+      if(k===0){await review.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));await shot("review");}
       const reviewText=(await review.innerText()).replace(/\s+/gu," ");
       for(const line of item.steps){assert(reviewText.includes(line.replace(/\s+/gu," ")),"step absent from learner review");stepCount++;}
     }

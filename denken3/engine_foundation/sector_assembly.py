@@ -81,6 +81,8 @@ def _choose(groups, conflicts, subject, mode, domain=None):
     for i, j in conflicts:
         model.add_at_most_one(z[i], z[j])
     preferred = []
+    mix_score = 0
+    workload_penalty = 0
     if full:
         for d in domains:
             q = sum(by_domain[d])
@@ -92,6 +94,15 @@ def _choose(groups, conflicts, subject, mode, domain=None):
                 preferred.append(v)
         knowledge = sum(v for g,v in zip(groups,z) if g.get("source_type") == "knowledge")
         model.add(knowledge >= (2 if subject == "power" else 4))
+        # Both pinned written reference sessions contain more qualitative A items
+        # than our small audited bank. Prefer distinct existing families; do not
+        # add variants or weaken any admission, domain or key-position constraint.
+        from .workload_calibration import reference_a_knowledge_floor, workload_penalty_terms
+        target = reference_a_knowledge_floor(subject)
+        mix_score = model.new_int_var(0, target, "written_A_mix_credit")
+        model.add_min_equality(mix_score, [target, sum(v for g,v in zip(groups,z)
+            if g["section"] == "A" and g.get("source_type") == "knowledge")])
+        workload_penalty = workload_penalty_terms(model, groups, z, subject, nf)
         if subject == "power":
             model.add(sum(v for g,v in zip(groups,z) if _sparse(g)) >= 1)
     else:
@@ -111,7 +122,7 @@ def _choose(groups, conflicts, subject, mode, domain=None):
     if not full:
         model.add(sum(preferred) >= 3)
     # Tie-break by stable input ranks without weakening mandatory constraints.
-    model.maximize((len(z) + 1) ** 2 * sum(preferred) - sum((i + 1) * v for i,v in enumerate(z)))
+    model.maximize((len(z) + 1) ** 2 * ((len(preferred) + 1) * ((2*nf+1)*mix_score - workload_penalty) + sum(preferred)) - sum((i + 1) * v for i,v in enumerate(z)))
     for _ in range(8):
         status = solver.solve(model)
         if status not in (cp.OPTIMAL, cp.FEASIBLE):

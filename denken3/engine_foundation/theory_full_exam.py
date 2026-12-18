@@ -61,7 +61,7 @@ def _unrounded_dependency(k, params, result_a):
     return p["v_rms"]/abs(result_a)
 
 
-def pair_candidates(seed, corpus):
+def pair_candidates(seed, corpus, *, kinds=None):
     """Individually solve and certify both prompts before either is selectable."""
     import sympy as sp
     from . import bank_ac,bank_electronics
@@ -71,7 +71,11 @@ def pair_candidates(seed, corpus):
     from .theory_bank import _format_learner_five,learner_blind_projection
 
     groups, holds = [], []
-    for k,(ta,tb) in PAIRS.items():
+    selected = tuple(PAIRS) if kinds is None else tuple(kinds)
+    if len(set(selected)) != len(selected) or any(k not in PAIRS for k in selected):
+        raise ValueError("HOLD: invalid requested bundle families")
+    for k in selected:
+        ta,tb=PAIRS[k]
         rng=random.Random(int(_fingerprint(["full/B/1",k,seed])[:16],16))
         engine=bank_electronics if k in bank_electronics.SCHEMA else bank_ac
         domain="electronics" if engine is bank_electronics else "ac"

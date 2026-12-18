@@ -138,7 +138,7 @@ def test_completion_browser_entry(completion_mobile,width,subject,label,optional
             page.get_by_role("button",name="このB問題を選ぶ",exact=True).tap()
             expect(page.locator("#save-status")).to_have_text("保存済")
         page.get_by_role("button",name="問題一覧",exact=True).tap()
-        page.get_by_role("button",name="終了確認へ",exact=True).tap()
+        page.get_by_role("dialog").get_by_role("button",name="終了確認へ",exact=True).tap()
         page.get_by_role("button",name="提出して採点",exact=True).tap()
         expect(page.locator(".result-score")).to_contain_text("100点")
         if width == 320:
@@ -323,8 +323,11 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
                     expect(page.get_by_role("button",name="このB問題を選ぶ",exact=True)).to_have_count(0)
                 expect(page.locator(".choice input")).to_have_count(10)
             page.get_by_role("button",name="問題一覧",exact=True).tap()
-            page.get_by_role("button",name="終了確認へ",exact=True).tap()
-            page.get_by_role("button",name="提出して採点",exact=True).tap()
+            page.get_by_role("dialog").get_by_role("button",name="終了確認へ",exact=True).tap()
+            with page.expect_response("**/api/submit") as submitted:
+                page.get_by_role("dialog").get_by_role("button",name="提出して採点",exact=True).tap()
+            assert submitted.value.ok
+            review_receipt = submitted.value.json()["review"]
             expect(page.get_by_role("heading",name="採点結果")).to_be_visible()
             if mode not in ("E","F"):
                 expect(page.locator(".result-score")).to_contain_text("/ 100点")
@@ -333,9 +336,16 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
                 assert not page.locator(".result-score").inner_text().endswith("/ 100点")
             if mode=="A":
                 expect(page.locator(".result-stats div").filter(has_text="不正解")).to_have_text("不正解1欄")
-            page.get_by_role("button",name="問題別に復習",exact=True).tap()
+            answer_only = any(part.get("answerOnly") for part in review_receipt.values())
+            label_review = "答え合わせを見る" if answer_only else "問題別に復習"
+            if answer_only:
+                assert all(not part.get("lines") for part in review_receipt.values() if part.get("answerOnly"))
+            page.get_by_role("button",name=label_review,exact=True).tap()
             expect(page.locator(".review-details").first).to_be_visible()
             if mode not in ("E","F"):
+                page.get_by_role("button",name="復習一覧",exact=True).tap()
+                page.get_by_role("dialog").locator(".jump-grid button").nth(1).tap()
+                expect(page.locator("#question-heading")).to_have_text("問2")
                 expect(page.locator(".review-summary").first).to_contain_text("未回答")
             page.get_by_role("button",name="受験一覧・履歴へ",exact=True).tap()
             row = page.locator("section.home-section").filter(has=page.get_by_role("heading",name="受験履歴",exact=True)).locator(".course-row").first

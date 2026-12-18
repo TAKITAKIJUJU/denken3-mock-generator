@@ -99,6 +99,14 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
           env.PERSONAL_UNTIL===undefined&&hash.test(env.PERSONAL_STUDY_PIN||"")?
           {OWNER_OVERLAY:env.PERSONAL_STUDY_PIN}:{}),
+        // Stage-2 source wiring only. No binding exists by default. The operator
+        // envelope remains separate from the existing strict manifest/admission
+        // reader, and can never be supplied by a request or an unrelated history.
+        ...(formalModes&&u.hostname==="cbt.tshr-admin.com"&&env.PERSONAL_ORIGINAL_MOCK_MODE==="owner-v1"&&
+          browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
+          env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined&&
+          typeof env.ORIGINAL_MOCK_RELEASES==="string"&&env.ORIGINAL_MOCK_RELEASES.length<=4096?
+          {ORIGINAL_MOCK_RELEASES:env.ORIGINAL_MOCK_RELEASES}:{}),
         // Old local addenda stay test-only.
         ...(u.hostname==="denken3-final.test" ? {
           ...(env.LOCAL_STUDY==="yes"&&browserCode(forwarded)===env.PERSONAL_HISTORY_KEY?

@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {mkdir,readFile,writeFile} from "node:fs/promises";
 import {join} from "node:path";
+import {reviewWhite} from "./v25-white-review.mjs";
 import {localOrigin,setup,subjectLabel,validateFrame} from "./v25-sector-local.mjs";
 const env=process.env;
 if(!env.PRIVATE_EXAM||!env.REPORT||!env.PRIVATE_SCREEN_DIR)throw Error("Require private exam, report and screenshot paths");
@@ -17,7 +18,7 @@ const app=await setup(doc);let browser,p,stage="init";
 try{
   browser=await chromium.launch({headless:true,executablePath:env.CHROMIUM,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
   log.browser=browser.version();
-  const ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,serviceWorkers:"block"});
+  const ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,serviceWorkers:"block",colorScheme:"light"});
   p=await ctx.newPage();p.setDefaultTimeout(12000);const seen={};
   p.on("pageerror",e=>log.browserErrors.push(e.message));
   await p.route("**/*",async route=>{
@@ -41,12 +42,12 @@ try{
     log.screenshots.push({file,sha256:sha(bytes)});};
   stage="offer";const dlg=p.getByRole("dialog");
   if(orig){
-    await p.goto(localOrigin+"/mock");const li=p.locator("li.course-row").first();await li.waitFor();
+    await p.goto(localOrigin+"/mock");if(env.WHITE_REVIEW==="1")log.reviewTheme=await reviewWhite(p);const li=p.locator("li.course-row").first();await li.waitFor();
     assert.equal(seen.courses.courses.length,1);const offer=seen.courses.courses[0];assert.equal(offer.mode,"B");assert.equal(offer.format,"fixed");assert(offer.available);
     assert((await li.innerText()).includes(subjectLabel[doc.subject]+"・完全オリジナル模試"));
     await li.getByRole("button").tap();
   }else{
-    await p.goto(localOrigin+"/practice");const panel=p.locator("section").filter({has:p.getByText(subjectLabel[doc.subject]+"・隔離分野別演習",{exact:true})});
+    await p.goto(localOrigin+"/practice");if(env.WHITE_REVIEW==="1")log.reviewTheme=await reviewWhite(p);const panel=p.locator("section").filter({has:p.getByText(subjectLabel[doc.subject]+"・隔離分野別演習",{exact:true})});
     await panel.waitFor(); assert.match(await panel.locator("h2,h3").first().innerText(),/C 分野別演習/);
     const topics=[...new Set(doc.items.map(q=>q.domain))]; log.selectedTopic=topics.length===1?topics[0]:"all";
     await panel.getByLabel("主分野",{exact:true}).selectOption(log.selectedTopic);
@@ -95,6 +96,7 @@ try{
   await p.getByRole("heading",{name:"採点結果",exact:true}).waitFor();await shot("score");
   assert.equal(seen.submit.result.maximum,doc.max_points);assert.equal(seen.submit.result.score,doc.max_points-pointsLost);
   assert.equal(seen.submit.result.unanswered,0);
+  let reviewKindSeen=false;
   stage="review";await tap("問題別に復習");await p.locator("#question-heading").waitFor();
   await tap("復習一覧");await p.locator(".jump-grid button").first().tap();
   for(const [i,q] of qs.entries()){
@@ -105,9 +107,14 @@ try{
       if(!await details.evaluate(el=>el.open))await details.locator("summary").tap();
       const body=(await details.innerText()).replace(/\s+/gu," ");
       for(const line of src.steps){assert(body.includes(line.replace(/\s+/gu," ")));steps++;}
+      if(env.REVIEW_KIND && ordered[i].kind===env.REVIEW_KIND && !reviewKindSeen){
+        if(env.EXPECT_REVIEW_LINE)assert(src.steps.includes(env.EXPECT_REVIEW_LINE),"target practical-unit step absent");
+        await details.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));await shot("practical-units");reviewKindSeen=true;
+      }
       if(i===0&&j===0){await details.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));await shot("review");}
     }
   }
+  if(env.REVIEW_KIND)assert(reviewKindSeen,"target review was not reached");
   assert.equal(pageOverflow,0);assert.deepEqual(log.browserErrors,[]);assert.equal(log.externalRequests,0);
   const histogram=Array.from({length:5},(_,k)=>positions.filter(x=>x===k+1).length);
   const longest=positions.reduce((a,b)=>({last:b,n:a.last===b?a.n+1:1,max:Math.max(a.max,a.last===b?a.n+1:1)}),{last:0,n:0,max:0}).max;
