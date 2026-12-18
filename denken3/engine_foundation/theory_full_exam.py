@@ -165,7 +165,12 @@ def _select(groups, conflicts):
         count=sum(v*sum(int(p["answer_index"]==pos) for p in g["parts"]) for v,g in zip(z,groups))
         m.add(count>=3);m.add(count<=5)
         diff=m.new_int_var(0,1,"deviation");m.add_abs_equality(diff,count-4);diffs.append(diff)
-    m.minimize(1_000_000*sum(diffs)+sum((j+1)*v for j,v in enumerate(z)))
+    from .workload_calibration import reference_a_knowledge_floor, workload_penalty_terms
+    target_k = reference_a_knowledge_floor("theory")
+    k_credit = m.new_int_var(0, target_k, "theory_A_mix_credit")
+    m.add_min_equality(k_credit, [target_k, sum(v for v, g in zip(z, groups) if g["section"] == "A" and g.get("source_type") == "knowledge")])
+    wl_pen = workload_penalty_terms(m, groups, z, "theory", 20)
+    m.minimize(1_000_000*sum(diffs) + 200_000*(target_k - k_credit) + 10_000*wl_pen + sum((j+1)*v for j,v in enumerate(z)))
     for _ in range(12):
         status=s.solve(m)
         if status not in (cp.OPTIMAL,cp.FEASIBLE):

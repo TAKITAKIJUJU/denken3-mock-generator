@@ -52,11 +52,16 @@ A_CODES = {
     "cap_share_voltage":"C2","cap_series_voltage":"C2","motional_emf":"C1",
     "star_line_current":"C2","flux_ramp_emf":"C1","voltmeter_multiplier":"C2",
     "ammeter_shunt":"C2","loaded_divider":"C2","match_power":"C2","delta_active_power":"C2",
+    "cap_dielectric_voltage":"C2","cap_series_parallel_v":"C2","cap_charge_current_ramp":"C2",
+    "solenoid_inductance":"C2","series_aiding_inductance":"C2","magnetic_circuit_current":"C2",
+    "millman_node_voltage":"C2","bridge_input_res":"C2","rc_transient_v":"C2",
+    "star_rl_active_power":"C2","delta_rl_line_current":"C2","star_reactive_power":"C2",
+    "bridge_balance_rx":"C2","two_wattmeter_pf":"C2","voltmeter_true_res":"C2",
     "pw_water_net":"C2","pw_hydro_pump":"C2","pw_hydro_cf":"C1","pw_steam_input":"C2",
     "pw_cycle":"C2","pw_sub_copper":"C2","pw_sub_ct":"C1","pw_sub_parallel":"C2",
     "pw_sub_tap":"C1","pw_line_loss":"C1","pw_dist_dc":"C2","pw_dist_demand":"C1",
     "pw_qbank":"C2","pw_relay_ratio":"C2","pw_dist_bal":"C1","pw_dist_daily":"C2",
-    "pw_dist_current":"C1","facility_b_ground":"C2","facility_dielectric":"C2",
+    "pw_dist_current":"C1","pw_sub_eff_max":"C3","pw_line_drop_pf":"C3","pw_short_circuit_mva":"C3","facility_b_ground":"C2","facility_dielectric":"C2",
     "facility_demand":"C1","facility_diversity":"C2","facility_load":"C1","facility_meter":"C2",
     "facility_bank_voltage":"C2","facility_sag":"C1","facility_capacity":"C2",
     "facility_peak_shift":"C3","facility_bank_size":"C2",
@@ -107,7 +112,15 @@ def _expected_targets(kind, section):
             "motional_emf":("vout",),"star_line_current":("i_rms_a",),
             "flux_ramp_emf":("vout",),"voltmeter_multiplier":("z_ohm",),
             "ammeter_shunt":("z_ohm",),"loaded_divider":("vout",),
-            "match_power":("p_w",),"delta_active_power":("p_w",)}.get(kind,())
+            "match_power":("p_w",),"delta_active_power":("p_w",),
+            "cap_dielectric_voltage":("vout",),"cap_series_parallel_v":("vout",),
+            "cap_charge_current_ramp":("i_rms_a",),"solenoid_inductance":("inductance_h",),
+            "series_aiding_inductance":("inductance_h",),"magnetic_circuit_current":("i_rms_a",),
+            "millman_node_voltage":("vout",),"bridge_input_res":("z_ohm",),
+            "rc_transient_v":("vout",),"star_rl_active_power":("p_w",),
+            "delta_rl_line_current":("i_rms_a",),"star_reactive_power":("q_var",),
+            "bridge_balance_rx":("z_ohm",),"two_wattmeter_pf":("pf",),
+            "voltmeter_true_res":("z_ohm",)}.get(kind,())
 
 
 def _fail(msg):

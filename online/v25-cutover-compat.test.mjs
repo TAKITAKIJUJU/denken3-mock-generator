@@ -123,7 +123,7 @@ test("offline Worker cutover: 105 active, 27 retained, compatible reverse switch
     const post=await courses(current);
     assert([...post.entries()].every(([coord,i])=>pre.get(coord)===i),"v2 offers differ");
     const nonce=randomUUID();
-    const special=archived.find(r=>r.subject==="law"&&retained.some(x=>identify(x)===identify(r)));
+    const special=archived.find(r=>r.subject==="law"&&r.numbers.length-r.choices.length>2&&retained.some(x=>identify(x)===identify(r)));
     const screened=(await (await fetchLocal("/api/plans",{index:post.get(identify(special)),request:randomUUID()})).json()).planId;
     const newer=await (await fetchLocal("/api/start",{planId:screened,request:nonce})).json();
     assert(newer.id&&!newer.review&&newer.view.questions.length===special.numbers.length);
@@ -170,7 +170,38 @@ test("offline Worker cutover: 105 active, 27 retained, compatible reverse switch
       assert.equal(done.result.score,0);
       assert(Object.values(done.review).every(p=>p.answerOnly),"legacy private review contract changed");
     };
-    for(const {id,row} of oldAttempts)await gradeEmpty(id,row);
+    // Distinguish a wrong choice mapping from a clean reconnect. Create two
+    // nonzero, partially answered disposable attempts before compatible rollback:
+    // an affected old index and a new revision, never a real learner history.
+    const affected=new Set(shifted.map(identify));
+    const oldWitness=oldAttempts.find(x=>x.row.numbers.length-x.row.choices.length>2&&affected.has(identify(x.row)));
+    assert(oldWitness,"missing affected historic witness");
+    const pinPartial=async(id,row,folder)=>{
+      const before=await (await fetchLocal("/api/session",{id})).json();
+      const raw=await file(folder+"/"+row.archive+".gz");
+      assert.equal(digest(raw),row.archive);
+      const rows=JSON.parse(gunzipSync(raw));
+      const selected=row.choices.length?row.numbers[row.choices[0]]:null;
+      const candidates=before.view.questions.map((q,i)=>({q,i})).filter(({q})=>!q.optional);
+      assert(candidates.length>2);
+      const [good,bad]=candidates.slice(0,2).map(({q,i})=>{
+        const part=q.parts[0], source=rows[i].parts[0];
+        assert.equal(q.number,row.numbers[i]);
+        assert.equal(part.points,source.points);
+        assert.deepEqual(part.choices.map(c=>c.text),source.choices.map(c=>c.text));
+        return {slot:part.slot,key:Number(source.correct),points:part.points};
+      });
+      for(const item of [good,bad])assert(Number.isInteger(item.key)&&item.key>=1&&item.key<=5);
+      const answers={[good.slot]:String(good.key),[bad.slot]:String(bad.key%5+1)};
+      await fetchLocal("/api/save",{id,selected,answers,flags:[],write_version:before.write_version});
+      const afterSave=await (await fetchLocal("/api/session",{id})).json();
+      assert.deepEqual(afterSave.answers,answers);
+      assert.deepEqual(afterSave.view,before.view);
+      return {id,selected,answers,view:before.view,good,bad};
+    };
+    const witnessOld=await pinPartial(oldWitness.id,oldWitness.row,"frozen-live");
+    const witnessNew=await pinPartial(newer.id,special,"owner");
+    for(const {id,row} of oldAttempts)if(id!==oldWitness.id)await gradeEmpty(id,row);
     if(fullCatalog||process.env.DENKEN_V25_CUTOVER_ALL_ARCHIVES==="yes"){
       let learner;
       const inspected=fullCatalog?current:archived;
@@ -202,12 +233,29 @@ test("offline Worker cutover: 105 active, 27 retained, compatible reverse switch
     await instance.setOptions(productionOptions(rollback));
     const rollbackOffer=await courses(previous);
     for(const r of original)assert(rollbackOffer.get(identify(r))===r.index,"rollback index changed");
-    await gradeEmpty(newer.id,special);
+    for(const e of [witnessOld,witnessNew]){
+      const resumed=await (await fetchLocal("/api/session",{id:e.id})).json();
+      assert.deepEqual(resumed.view,e.view);
+      assert.deepEqual(resumed.answers,e.answers);
+      assert.equal(resumed.selected,e.selected);
+      assert(!resumed.result);
+      const done=await (await fetchLocal("/api/submit",{id:e.id,selected:e.selected,answers:resumed.answers,
+        flags:[],write_version:resumed.write_version})).json();
+      assert.equal(done.result.score,e.good.points);
+      assert.equal(done.review[e.good.slot].correct,e.good.key);
+      assert.equal(done.review[e.bad.slot].correct,e.bad.key);
+      assert(done.review[e.good.slot].answerOnly && done.review[e.bad.slot].answerOnly);
+      const reopened=await (await fetchLocal("/api/session",{id:e.id})).json();
+      assert.equal(reopened.result.score,e.good.points);
+      assert.deepEqual(reopened.answers,e.answers);
+      assert.deepEqual(reopened.review,done.review);
+    }
     for(const {id,row} of oldAttempts){
       const resumed=await (await fetchLocal("/api/session",{id})).json();
       assert(resumed.view.questions.every((q,i)=>q.number===row.numbers[i]),"rollback historic positions changed");
-      assert.equal(resumed.result.score,0);
+      if(id!==oldWitness.id)assert.equal(resumed.result.score,0);
     }
+    console.info("Nonzero historic and new saved choice, score and review survive compatible rollback (2/2).");
   }finally{
     if(instance)await instance.dispose();
     await rm(root,{recursive:true,force:true});

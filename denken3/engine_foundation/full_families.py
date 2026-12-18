@@ -20,33 +20,68 @@ from .full_family_svg import sketch
 SPEC={
  'cap_series_voltage':('electrostatics','vout',((2,3,4),(7,8,9),(18,24,36))),
  'cap_share_voltage':('electrostatics','vout',((3,4,5),(8,9,12),(12,18,24))),
+ 'cap_dielectric_voltage':('electrostatics','vout',((2,3),(6,8,9),(1,2),(3,4),(120,180,240))),
+ 'cap_series_parallel_v':('electrostatics','vout',((2,3,4),(3,4,5),(5,6,8),(24,36,48))),
+ 'cap_charge_current_ramp':('electrostatics','i_rms_a',((3,4,6),(6,8,12),(20,30,40),(2,4,5))),
  'flux_ramp_emf':('magnetism','vout',((80,120,160),(2,4,6),(12,16,24))),
  'motional_emf':('magnetism','vout',((120,240,360),(15,25,40),(3,5,8))),
+ 'solenoid_inductance':('magnetism','inductance_h',((20,25,40),(4,5,6),(400,500,800),(200,300,400))),
+ 'series_aiding_inductance':('magnetism','inductance_h',((4,9),(16,25),(40,50,60,80))),
+ 'magnetic_circuit_current':('magnetism','i_rms_a',((20,30,40),(500,800,1000),(1,2,3),(200,400,500),(400,600,800))),
  'loaded_divider':('dc','vout',((18,24,36),(2,3,4),(8,10,12),(5,6,7))),
  'match_power':('dc','p_w',((12,18,24),(2,3,4))),
+ 'millman_node_voltage':('dc','vout',((12,18,24),(2,3),(6,9),(4,6),(6,12))),
+ 'bridge_input_res':('dc','z_ohm',((4,6,8),(6,9,12),(2,3),(5,10,15))),
+ 'rc_transient_v':('dc','vout',((12,20,30,40),(2,4,5),(3,5,10))),
  'delta_active_power':('three_phase','p_w',((100,200,220),(20,30,50))),
  'star_line_current':('three_phase','i_rms_a',((100,200,220),(10,12,16))),
+ 'star_rl_active_power':('three_phase','p_w',((100,200,220),(6,12,18),(8,16,24))),
+ 'delta_rl_line_current':('three_phase','i_rms_a',((100,200,220),(6,12,18),(8,16,24))),
+ 'star_reactive_power':('three_phase','q_var',((100,200,220),(6,12,18),(8,16,24))),
  'ammeter_shunt':('measurement','z_ohm',((40,50,80),(2,3,4),(15,20,25))),
  'voltmeter_multiplier':('measurement','z_ohm',((100,150,200),(1,2,3),(5,6,9))),
+ 'bridge_balance_rx':('measurement','z_ohm',((10,20,40),(15,25,35),(60,80,120))),
+ 'two_wattmeter_pf':('measurement','pf',((600,900,1200),(200,300,400))),
+ 'voltmeter_true_res':('measurement','z_ohm',((10,20,25),(20,30,40),(12,16,20))),
 }
 TEXT={
  'cap_series_voltage':'無充電のコンデンサ C1＝{} µF、C2＝{} µF を直列にし、両端に直流 {} V を加えた。定常状態で C1 の端子電圧の大きさはいくらか。',
  'cap_share_voltage':'C1＝{} µF を {} V に充電して電源を外した後、未充電の C2＝{} µF と並列に接続する。漏れ電流を無視したとき、過渡状態が収まった後の共通端子電圧の大きさはいくらか。',
+ 'cap_dielectric_voltage':'比誘電率 εr1＝{}・厚さ d1＝{} mm の層と、比誘電率 εr2＝{}・厚さ d2＝{} mm の層を直列に重ねた平行平板コンデンサに直流 {} V を加えた。第 1 層に加わる電圧の大きさはいくらか。',
+ 'cap_series_parallel_v':'コンデンサ C1＝{} µF に、C2＝{} µF と C3＝{} µF の並列回路を直列接続し、各コンデンサは初め無充電で、全体に直流 {} V を加えた。定常状態で並列部の端子電圧の大きさはいくらか。',
+ 'cap_charge_current_ramp':'無充電のコンデンサ C1＝{} µF と C2＝{} µF の直列回路に、電圧を 0 から {} V まで {} ms の間に一定速度で上昇させた。この間に流れる充電電流の大きさはいくらか。',
  'flux_ramp_emf':'{} 巻のコイルで、各巻を貫く磁束が 0 から {} mWb まで {} ms の間に一定の割合で増加した。誘導起電力の大きさはいくらか。',
  'motional_emf':'一様な磁束密度 B＝{} mT の磁界中で、長さ ℓ＝{} cm の直線導体を速さ v＝{} m/s で平行移動させる。導体・磁界・速度の向きが互いに直角のとき、両端の起電力の大きさはいくらか。',
+ 'solenoid_inductance':'平均磁路長 ℓ＝{} cm、断面積 A＝{} cm²、比透磁率 μr＝{} の環状鉄心に {} 巻のコイルを一様に巻いた。漏れ磁束を無視するとき、このコイルの自己インダクタンスはいくらか。ただし真空の透磁率は μ0＝4π×10⁻⁷ H/m とする。',
+ 'series_aiding_inductance':'自己インダクタンス L1＝{} mH、L2＝{} mH の二つのコイルを結合係数 {} ％ で磁気結合させ、和動接続（直列）にした。合成インダクタンスはいくらか。',
+ 'magnetic_circuit_current':'空隙を除く鉄心部の平均磁路長 ℓc＝{} cm、比透磁率 μr＝{} の環状鉄心の一部に幅 ℓg＝{} mm の空隙を設け、{} 巻のコイルを巻いた。空隙の磁束密度を B＝{} mT にするための励磁電流はいくらか。鉄心と空隙の断面積は等しく、漏れ磁束と端効果を無視し、μ0＝4π×10⁻⁷ H/m とする。',
  'loaded_divider':'直流電源 E＝{} V に R1＝{} kΩ、R2＝{} kΩ を直列接続した。R2 と並列に RL＝{} kΩ の負荷を接続したとき、負荷の端子電圧はいくらか。',
  'match_power':'起電力 E＝{} V、内部抵抗 r＝{} Ω の直流電源に可変抵抗 RL をつなぐ。RL で消費される電力の最大値はいくらか。',
+ 'millman_node_voltage':'起電力 E1＝{} V・内部抵抗 R1＝{} Ω の直流電源と、起電力 E2＝{} V・内部抵抗 R2＝{} Ω の直流電源を正極同士・負極同士で並列に接続し、負荷抵抗 RL＝{} Ω に給電した。負荷の端子電圧はいくらか。',
+ 'bridge_input_res':'抵抗 R1＝{} Ω、R2＝{} Ω、R3＝{} Ω、R4＝{} Ω で構成されたブリッジ回路の中央に検流計抵抗 Rg＝{} Ω が接続されている。電源端子から見た回路全体の合成抵抗はいくらか。',
+ 'rc_transient_v':'直流電源 E＝{} V に抵抗 R＝{} kΩ と無充電のコンデンサ C＝{} µF を直列接続し、時刻 t＝0 でスイッチを閉じた。時定数に等しい時刻 t＝{} ms におけるコンデンサの端子電圧はいくらか。',
  'delta_active_power':'線間電圧が実効値 {} V の対称三相電源に、各辺が R＝{} Ω の抵抗のみからなる平衡Δ負荷を接続した。三相合計の有効電力はいくらか。',
  'star_line_current':'平衡 Y 結線の各相に R＝{} Ω の抵抗がある。線間電圧の実効値が {} V のとき、1 本の線に流れる電流の実効値はいくらか。',
+ 'star_rl_active_power':'線間電圧が実効値 {} V の対称三相電源に、1 相あたり抵抗 R＝{} Ω と誘導性リアクタンス XL＝{} Ω の直列負荷を平衡 Y 結線で接続した。三相合計の有効電力はいくらか。',
+ 'delta_rl_line_current':'各辺が抵抗 R＝{} Ω と誘導性リアクタンス XL＝{} Ω の直列インピーダンスからなる平衡 Δ 負荷を、線間電圧 {} V（実効値）の三相交流電源につないだ。供給線の電流実効値はいくらか。',
+ 'star_reactive_power':'抵抗 R＝{} Ω と誘導リアクタンス XL＝{} Ω を直列にしたコイル負荷 3 組を星形（Y）結線し、線間実効電圧 {} V の対称三相電源で運転する。負荷全体が吸収する遅れ無効電力はいくらか。',
  'ammeter_shunt':'内部抵抗 Rg＝{} Ω、最大目盛電流 Ig＝{} mA の直流電流計に分流器 Rs を並列に取り付ける。全電流 {} mA で最大目盛を示すための Rs はいくらか。',
  'voltmeter_multiplier':'計器の内部抵抗は Rg＝{} Ω、最大目盛電流は Ig＝{} mA である。計器に倍率器 Rm を直列に入れ、{} V で最大目盛を示す電圧計とする。Rm はいくらか。',
+ 'bridge_balance_rx':'直流ホイートストンブリッジで、電源の＋側につなぐ上辺を R1＝{} Ω・R2＝{} Ω、−側につなぐ下辺を R3＝{} Ω・未知抵抗 Rx としたところ、R1 と R3 の接続点と R2 と Rx の接続点間の検流計電流が 0 になった。Rx はいくらか。',
+ 'two_wattmeter_pf':'平衡三相遅れ負荷の電力を二電力計法で測定したところ、指示値は W1＝{} W、W2＝{} W（いずれも正の指示）であった。この負荷の力率はいくらか。',
+ 'voltmeter_true_res':'未知抵抗 Rx に内部抵抗 Rv＝{} kΩ の電圧計を直接並列に接続し、その電源側に電流計を置いて測定したところ、電圧計は {} V、電流計は {} mA を示した。電圧計の消費電流を補正した Rx の真の値はいくらか。',
 }
 KINDS=tuple(SPEC)
 
 
 def _stem(kind,p):
-    a=p if kind not in ('cap_share_voltage','star_line_current') else (
-        (p[0],p[2],p[1]) if kind=='cap_share_voltage' else (p[1],p[0]))
+    if kind=='cap_share_voltage': a=(p[0],p[2],p[1])
+    elif kind=='star_line_current': a=(p[1],p[0])
+    elif kind=='cap_dielectric_voltage': a=(p[0],p[2],p[1],p[3],p[4])
+    elif kind=='bridge_input_res': a=(p[0],p[1],int(p[2])*int(p[0]),int(p[2])*int(p[1]),p[3])
+    elif kind=='rc_transient_v': a=(p[0],p[1],p[2],int(p[1])*int(p[2]))
+    elif kind in ('delta_rl_line_current','star_reactive_power'): a=(p[1],p[2],p[0])
+    else: a=p
     return TEXT[kind].format(*a)
 
 
@@ -64,6 +99,35 @@ def _author(k,p):
                 'Q＝E/(1/C1＋1/C2)。C1 の電圧は Q/C1＝E C2/(C1＋C2)。'] if k=='cap_series_voltage' else
                ['電源を外した後は電荷の総量が保たれる。初めの電荷は C1 と初期電圧の積である。',
                 '最終電圧を U とすると、両コンデンサの電圧は等しく (C1＋C2)U＝C1 V。'])
+    elif k=='cap_dielectric_voltage':
+        er1,er2,d1,d2,e=v
+        V=_quantity(e,'V'); t1=_quantity(d1,'mm'); t2=_quantity(d2,'mm')
+        ans=_si(V*(t1/er1)/(t1/er1+t2/er2),'V')
+        wrong=[('第2層の分担電圧を選ぶ',e-ans),('比誘電率を無視して厚さ比だけで分圧',e*d1/(d1+d2)),
+               ('比誘電率と厚さの積で分圧してしまう',e*d1*er1/(d1*er1+d2*er2)),
+               ('厚さを無視して比誘電率の逆比だけで分圧',e*er2/(er1+er2)),
+               ('電源電圧を均等に二分割',e/2),('全電圧がそのまま加わるとみなす',e)]
+        steps=['二層直列では電束密度 D が共通なので、各層の電界は比誘電率に反比例し、電圧は d/εr に比例する。',
+               'V1＝V・(d1/εr1)/(d1/εr1＋d2/εr2)＝V・d1 εr2/(d1 εr2＋d2 εr1) から求める。']
+    elif k=='cap_series_parallel_v':
+        c1,c2,c3,e=v
+        C1,C2,C3,V=(_quantity(c1,'uF'),_quantity(c2,'uF'),_quantity(c3,'uF'),_quantity(e,'V'))
+        cp=C2+C3; ans=_si(V*C1/(C1+cp),'V')
+        wrong=[('C1 側の電圧を選ぶ',e-ans),('C3 を考慮せず C2 だけで分圧',e*c1/(c1+c2)),
+               ('並列部を直列合成と取り違える',e*c1/(c1+c2*c3/(c2+c3))),
+               ('並列部の比を C2/(C1+C2+C3) と誤認',e*c2/(c1+c2+c3)),
+               ('電源電圧を均等に半分とする',e/2),('電源電圧をそのまま選ぶ',e)]
+        steps=['並列接続の合成容量は和 Cp＝C2＋C3 である。',
+               '直列回路の電圧は容量の逆比に分圧されるので、並列部の電圧は Vp＝E・C1/(C1＋Cp)。']
+    elif k=='cap_charge_current_ramp':
+        c1,c2,e,dt=v
+        C1,C2,V,T=_quantity(c1,'uF'),_quantity(c2,'uF'),_quantity(e,'V'),_quantity(dt,'ms')
+        ceq=C1*C2/(C1+C2); ans=_si(ceq*V/T,'A')
+        wrong=[('直列を並列合成と取り違える',_si((C1+C2)*V/T,'A')),
+               ('C1 だけの容量で計算',_si(C1*V/T,'A')),('C2 だけの容量で計算',_si(C2*V/T,'A')),
+               ('平均電圧とみなして半分にする',ans/2),('ms の単位換算を誤る',ans/1000),('2倍してしまう',2*ans)]
+        steps=['直列コンデンサの合成容量は Ceq＝C1 C2/(C1＋C2) である。',
+               '電圧が一定速度 dV/dt＝V/Δt で増えるため、充電電流は I＝Ceq・V/Δt で一定となる。']
     elif k=='flux_ramp_emf':
         n,b,t=v; ans=_si(_quantity(b,'mWb')*_quantity(n,'')/_quantity(t,'ms'),'V')
         wrong=[('1巻分だけ計算',ans/n),('変化時間を秒に換算し忘れる',ans/1000),
@@ -76,6 +140,38 @@ def _author(k,p):
                ('cm を mm と読む',ans/10),('導体の中央から端までの電位差を採る',ans/2),
                ('導体を往復2本の直列と取り違える',ans*2),('mT を µT として計算',ans/1000)]
         steps=['互いに直角なので電荷に働く磁気力の大きさは |q|vB。開放端では電気力とつり合う。','導体に沿う電界の大きさは vB。両端の距離 ℓ を掛けると |e|＝Bℓv。']
+    elif k=='solenoid_inductance':
+        l_cm,a_cm2,mur,n=v
+        mu0=4*S.pi*S.Rational(10)**(-7)
+        ans=mu0*mur*n**2*(a_cm2/10**4)/(l_cm/100)
+        wrong=[('巻数の2乗を1乗で計算',ans/n),('cm² から m² への換算を100倍誤る',ans*100),
+               ('比透磁率 μr を掛け忘れる',ans/mur),('係数 1/2 を誤って掛ける',ans/2),
+               ('2倍してしまう',2*ans),('4π を掛け忘れる',ans/(4*S.pi))]
+        steps=['磁気抵抗は Rm＝ℓ/(μ0 μr A) であり、自己インダクタンスは L＝N²/Rm＝μ0 μr N² A/ℓ。',
+               '断面積は cm²→10⁻⁴ m²、磁路長は cm→10⁻² m に換算して代入する。']
+    elif k=='series_aiding_inductance':
+        l1,l2,kp=v
+        L1,L2=_quantity(l1,'mH'),_quantity(l2,'mH')
+        M=_quantity(kp/100*S.sqrt(l1*l2),'mH')
+        ans=_si(L1+L2+2*M,'H')
+        wrong=[('差動接続の式 L1＋L2−2M を使う',_si(L1+L2-2*M,'H')),
+               ('2M の係数2を忘れる',_si(L1+L2+M,'H')),('相互インダクタンスを無視する',_si(L1+L2,'H')),
+               ('結合係数 k＝1 として計算',_si(L1+L2+2*_quantity(S.sqrt(l1*l2),'mH'),'H')),
+               ('相互インダクタンス M だけを答える',_si(M,'H')),('和の半分にする',ans/2)]
+        steps=['相互インダクタンスは M＝k√(L1 L2) で求められる。',
+               '和動接続では磁束が強め合うため、合成インダクタンスは L＝L1＋L2＋2M となる。']
+    elif k=='magnetic_circuit_current':
+        lc_cm,mur,lg_mm,n,b_mt=v
+        mu0=4*S.pi*S.Rational(10)**(-7)
+        B=b_mt/1000; lc=lc_cm/100; lg=lg_mm/1000
+        ans=(B/(n*mu0))*(lc/mur+lg)
+        wrong=[('鉄心の磁気抵抗を無視して空隙だけで計算',(B/(n*mu0))*lg),
+               ('空隙の磁気抵抗を無視して鉄心だけで計算',(B/(n*mu0))*(lc/mur)),
+               ('空隙にも比透磁率 μr を掛けてしまう',(B/(n*mu0*mur))*(lc+lg)),
+               ('鉄心の比透磁率 μr を割り忘れる',(B/(n*mu0))*(lc+lg)),
+               ('2倍してしまう',2*ans),('半分にしてしまう',ans/2)]
+        steps=['アンペールの周回積分より NI＝Hc ℓc＋Hg ℓg＝(B/μ0)(ℓc/μr＋ℓg)。',
+               '鉄心の等価空隙長 ℓc/μr と実空隙 ℓg を足し合わせ、N で割って励磁電流 I を求める。']
     elif k=='loaded_divider':
         e,a,b,l=v;E,r1,r2,rl=(_quantity(e,'V'),_quantity(a,'kohm'),_quantity(b,'kohm'),_quantity(l,'kohm'))
         req=r2*rl/(r2+rl);ans=_si(E*req/(r1+req),'V')
@@ -90,6 +186,35 @@ def _author(k,p):
                ('抵抗を2倍に合わせると最大と誤認',8*ans/9),
                ('負荷を内部抵抗の3倍としたときの電力を最大として選ぶ',3*ans/4)]
         steps=['負荷電力は P＝E² RL/(r＋RL)²。電流だけを最大にすると負荷の端子電圧が失われる。','(r＋RL)²≧4r RL の等号は RL＝r のとき。したがって最大値は E²/(4r)。']
+    elif k=='millman_node_voltage':
+        e1,r1,e2,r2,rl=v
+        ans=(e1/r1+e2/r2)/(1/r1+1/r2+1/rl)
+        wrong=[('二電源の単純平均を採る',(e1+e2)/2),
+               ('負荷抵抗 RL を分母に入れ忘れる',(e1/r1+e2/r2)/(1/r1+1/r2)),
+               ('第2電源を逆極性として引き算する',abs((e1/r1-e2/r2)/(1/r1+1/r2+1/rl))),
+               ('第2電源を無視して E1 と RL だけで分圧',e1*rl/(r1+rl)),
+               ('第1電源の起電力をそのまま選ぶ',e1),('半分にしてしまう',ans/2)]
+        steps=['ミルマンの定理より、並列枝の電圧は各枝の短絡電流の和をコンダクタンスの和で割って求められる。',
+               'VL＝(E1/R1＋E2/R2)/(1/R1＋1/R2＋1/RL) に各値を代入する。']
+    elif k=='bridge_input_res':
+        r1,r2,km,rg=v; r3=km*r1; r4=km*r2
+        b1=r1+r2; b2=r3+r4
+        ans=b1*b2/(b1+b2)
+        wrong=[('検流計抵抗 Rg を直列に加算してしまう',ans+rg),
+               ('検流計抵抗 Rg を全体と並列にしてしまう',ans*rg/(ans+rg)),
+               ('4抵抗を単純直列和にする',b1+b2),('左枝の直列和だけを選ぶ',b1),
+               ('右枝の直列和だけを選ぶ',b2),('合成抵抗を半分にする',ans/2)]
+        steps=['R1 R4＝R2 R3 が成り立つためブリッジは平衡し、中央の Rg には電流が流れない。',
+               'Rg を開放とみなせるので、全体の合成抵抗は (R1＋R2) と (R3＋R4) の並列合成になる。']
+    elif k=='rc_transient_v':
+        e,r_k,c_u=v
+        ans=e*(1-S.exp(-1))
+        wrong=[('抵抗側の電圧 E e⁻¹ と取り違える',e*S.exp(-1)),
+               ('時定数でちょうど半分になると誤認',e/2),
+               ('時定数 2 倍の電圧 E(1−e⁻²) を選ぶ',e*(1-S.exp(-2))),
+               ('定常値 E をそのまま選ぶ',e),('1/3 として概算',e/3),('2/3 として概算',2*e/3)]
+        steps=['RC 直列回路のステップ応答は vC(t)＝E(1−e^(−t/RC)) である。',
+               '時定数 τ＝RC＝R[kΩ]×C[µF] [ms] なので、t＝τ では vC(τ)＝E(1−e⁻¹)≈0.632 E。']
     elif k in ('delta_active_power','star_line_current'):
         e,r=v;E,R=_quantity(e,'V'),_quantity(r,'ohm')
         if k=='delta_active_power':
@@ -103,6 +228,58 @@ def _author(k,p):
             wrong=[('相電圧を線間電圧と同一視',S.sqrt(3)*ans),('電圧比を逆にする',3*ans),
                    ('波高値で回答',S.sqrt(2)*ans),('各線が求めた電流の 1/3 ずつを担うと誤認',ans/3)]
             steps=['Y結線の相電圧は線間電圧の 1/√3。各相の電流はこの電圧を相抵抗で割る。','Y結線では線電流と相電流が等しいので I＝U/(√3 R)。']
+    elif k=='star_rl_active_power':
+        e,r,xl=v; z2=r**2+xl**2
+        ans=e**2*r/z2
+        wrong=[('Δ結線と取り違えて3倍する',3*ans),('無効電力を求めてしまう',e**2*xl/z2),
+               ('皮相電力を求めてしまう',e**2/S.sqrt(z2)),('1相分のみ計算する',ans/3),
+               ('リアクタンスを無視して V²/R とする',e**2/r),('Z＝R＋XL と誤認',e**2*r/(r+xl)**2)]
+        steps=['Y結線の相電圧は V/√3、1相のインピーダンスは Z＝√(R²＋XL²)。相電流は I＝V/(√3 Z)。',
+               '三相有効電力は P＝3 I² R＝V² R/(R²＋XL²) となる。']
+    elif k=='delta_rl_line_current':
+        e,r,xl=v; z=S.sqrt(r**2+xl**2)
+        ans=S.sqrt(3)*e/z
+        wrong=[('相電流のみを線電流とする',e/z),('Y結線と取り違える',e/(S.sqrt(3)*z)),
+               ('相電流を3倍してしまう',3*e/z),('リアクタンスを無視して √3 V/R とする',S.sqrt(3)*e/r),
+               ('Z＝R＋XL と誤認',S.sqrt(3)*e/(r+xl)),('波高値として √2 倍する',S.sqrt(2)*ans)]
+        steps=['Δ結線では各相に線間電圧 V が加わるため、相電流は Ip＝V/√(R²＋XL²)。',
+               '平衡負荷の線電流は相電流の √3 倍なので、IL＝√3 V/√(R²＋XL²)。']
+    elif k=='star_reactive_power':
+        e,r,xl=v; z2=r**2+xl**2
+        ans=e**2*xl/z2
+        wrong=[('Δ結線と取り違えて3倍する',3*ans),('有効電力を求めてしまう',e**2*r/z2),
+               ('皮相電力を求めてしまう',e**2/S.sqrt(z2)),('1相分のみ計算する',ans/3),
+               ('抵抗を無視して V²/XL とする',e**2/xl),('Z＝R＋XL と誤認',e**2*xl/(r+xl)**2)]
+        steps=['Y結線の相電流は I＝V/(√3 √(R²＋XL²)) である。',
+               '三相無効電力は Q＝3 I² XL＝V² XL/(R²＋XL²) となる。']
+    elif k=='bridge_balance_rx':
+        r1,r2,r3=v
+        ans=r2*r3/r1
+        wrong=[('対辺の対応を逆にする',r1*r3/r2),('R1 と R2 の積を R3 で割る',r1*r2/r3),
+               ('抵抗の加減で平衡を取ると誤認',r2+r3-r1),('R2 と R3 の平均を採る',(r2+r3)/2),
+               ('2倍してしまう',2*ans),('半分にしてしまう',ans/2)]
+        steps=['検流計電流が 0 のときブリッジは平衡し、対辺抵抗の積が等しい（R1 Rx＝R2 R3）。',
+               'したがって Rx＝R2 R3/R1 で求められる。']
+    elif k=='two_wattmeter_pf':
+        w1,w2=v
+        ans=(w1+w2)/(2*S.sqrt(w1**2-w1*w2+w2**2))
+        wrong=[('W2/W1 をそのまま力率とする',w2/w1),('差と和の比 (W1−W2)/(W1+W2) を採る',(w1-w2)/(w1+w2)),
+               ('sinθ（無効率）を答えてしまう',S.sqrt(1-ans**2)),
+               ('分母の −W1W2 を落としてしまう',(w1+w2)/(2*S.sqrt(w1**2+w2**2))),
+               ('W1/(W1+W2) を力率とする',w1/(w1+w2)),('半分にする',ans/2)]
+        steps=['二電力計法では有効電力 P＝W1＋W2、無効電力 Q＝√3(W1−W2) である。',
+               'tanθ＝√3(W1−W2)/(W1＋W2) より、cosθ＝(W1＋W2)/(2√(W1²−W1W2＋W2²))。']
+    elif k=='voltmeter_true_res':
+        rv_k,e,i_m=v
+        rv=_quantity(rv_k,'kohm'); V=_quantity(e,'V'); I=_quantity(i_m,'mA')
+        ans=_si(V/(I-V/rv),'ohm')
+        wrong=[('補正せず見かけの抵抗 V/I を選ぶ',_si(V/I,'ohm')),
+               ('電圧計電流を足してしまう',_si(V/(I+V/rv),'ohm')),
+               ('並列合成の逆算ではなく Rv−V/I とする',_si(rv-V/I,'ohm')),
+               ('見かけの抵抗と Rv を並列合成してしまう',_si((V/I)*rv/(V/I+rv),'ohm')),
+               ('半分にする',ans/2),('2倍にする',2*ans)]
+        steps=['電流計の指示 I には未知抵抗の電流 Ix と電圧計の電流 Iv＝V/Rv の両方が含まれる。',
+               '真の電流は Ix＝I−V/Rv なので、Rx＝V/(I−V/Rv) で求められる。']
     else:
         rg,ig,x=v;R,I=_quantity(rg,'ohm'),_quantity(ig,'mA')
         if k=='ammeter_shunt':
@@ -144,6 +321,36 @@ def _reference(k,params):
             y=c[2].V.laplace().sympy
         s,=y.free_symbols
         return S.limit(s*y,s,0),'lcapy_final_value'
+    if k=='cap_dielectric_voltage':
+        er1,er2,d1,d2,v=p
+        c=Circuit(f'V1 1 0 step {v}\nC1 1 2 {{{er1/d1}}} 0\nC2 2 0 {{{er2/d2}}} 0')
+        y=c.C1.V.laplace().sympy; s,=y.free_symbols
+        return S.limit(s*y,s,0),'lcapy_final_value'
+    if k=='cap_series_parallel_v':
+        c1,c2,c3,v=p
+        c=Circuit(f'V1 1 0 step {v}\nC1 1 2 {{{c1/10**6}}} 0\nC2 2 0 {{{c2/10**6}}} 0\nC3 2 0 {{{c3/10**6}}} 0')
+        y=c[2].V.laplace().sympy; s,=y.free_symbols
+        return S.limit(s*y,s,0),'lcapy_final_value'
+    if k=='cap_charge_current_ramp':
+        c1,c2,v,dt=p; t=S.symbols('t')
+        ceq=(c1*c2/(c1+c2))/10**6
+        q=ceq*(v*t/(dt/1000))
+        return S.diff(q,t),tag
+    if k=='solenoid_inductance':
+        l_cm,a_cm2,mur,n=p; I=S.symbols('I',positive=True)
+        mu0=4*S.pi*S.Rational(10)**(-7)
+        H=n*I/(l_cm/100); B=mu0*mur*H; flux=B*(a_cm2/10**4)
+        return S.simplify(n*flux/I),tag
+    if k=='series_aiding_inductance':
+        l1,l2,kp=p; I=S.symbols('I',positive=True)
+        L1,L2=l1/1000,l2/1000; M=(kp/100)*S.sqrt(L1*L2)
+        W=S.Rational(1,2)*L1*I**2+S.Rational(1,2)*L2*I**2+M*I**2
+        return S.simplify(2*W/I**2),tag
+    if k=='magnetic_circuit_current':
+        lc_cm,mur,lg_mm,n,b_mt=p; I=S.symbols('I',positive=True)
+        mu0=4*S.pi*S.Rational(10)**(-7); B=b_mt/1000
+        mmf=(B/(mu0*mur))*(lc_cm/100)+(B/mu0)*(lg_mm/1000)
+        return S.solve(S.Eq(n*I,mmf),I)[0],tag
     if k=='loaded_divider':
         v,a,b,l=p;c=Circuit(f'V1 1 0 dc {v}\nR1 1 2 {a*1000}\nR2 2 0 {b*1000}\nRL 2 0 {l*1000}')
         return c[2].V.dc.sympy,'lcapy_mna'
@@ -152,6 +359,19 @@ def _reference(k,params):
         x,=out.free_symbols; points=[z for z in S.solve(S.diff(out,x),x) if z>0 and S.diff(out,x,2).subs(x,z)<0]
         if len(points)!=1:raise ValueError('uncertified peak')
         return out.subs(x,points[0]),'lcapy_mna_derivative'
+    if k=='millman_node_voltage':
+        e1,r1,e2,r2,rl=p
+        c=Circuit(f'V1 1 0 dc {e1}\nR1 1 3 {r1}\nV2 2 0 dc {e2}\nR2 2 3 {r2}\nRL 3 0 {rl}')
+        return c[3].V.dc.sympy,'lcapy_mna'
+    if k=='bridge_input_res':
+        r1,r2,km,rg=p; r3=km*r1; r4=km*r2
+        c=Circuit(f'V1 1 0 dc 1\nR1 1 2 {r1}\nR2 2 0 {r2}\nR3 1 3 {r3}\nR4 3 0 {r4}\nRg 2 3 {rg}')
+        return S.simplify(-1/c.V1.I.dc.sympy),'lcapy_mna'
+    if k=='rc_transient_v':
+        e,r_k,c_u=p; t=S.symbols('t',real=True); vc=S.Function('vc')
+        tau=r_k*c_u/1000
+        sol=S.dsolve(S.Eq(tau*vc(t).diff(t)+vc(t),e),ics={vc(0):0})
+        return S.simplify(sol.rhs.subs(t,tau)),tag
     if k in ('delta_active_power','star_line_current'):
         u,r=p
         # For purely resistive loads, the 0° and 90° phase samples are DC
@@ -166,6 +386,30 @@ def _reference(k,params):
         a,b=mna(S.re),mna(S.im)
         ans=r*sum(x*x+y*y for x,y in zip(a,b)) if k=='delta_active_power' else S.sqrt(a[0]**2+b[0]**2)
         return S.simplify(ans),'lcapy_two_quadrature_mna'
+    if k in ('star_rl_active_power','star_reactive_power'):
+        u,r,xl=p; vp=u/S.sqrt(3); z=r+S.I*xl; ip=vp/z; S3=3*vp*S.conjugate(ip)
+        return S.simplify(S.re(S3) if k=='star_rl_active_power' else S.im(S3)),tag
+    if k=='delta_rl_line_current':
+        u,r,xl=p; z=r+S.I*xl; a=-S.Rational(1,2)+S.I*S.sqrt(3)/2
+        i_ab=u/z; i_ca=(u*a)/z
+        return S.simplify(abs(i_ab-i_ca)),tag
+    if k=='bridge_balance_rx':
+        r1,r2,r3=p
+        c=Circuit(f'V1 1 0 dc 10\nR1 1 2 {r1}\nR2 1 3 {r2}\nR3 2 0 {r3}\nRx 3 0 {{Xload}}')
+        diff=c[2].V.dc.sympy-c[3].V.dc.sympy; xx,=diff.free_symbols
+        good=[y for y in S.solve(S.Eq(diff,0),xx) if y>0]
+        if len(good)!=1:raise ValueError('unresolved bridge balance')
+        return good[0],'lcapy_mna'
+    if k=='two_wattmeter_pf':
+        w1,w2=p; tan_t=S.sqrt(3)*(w1-w2)/(w1+w2)
+        return S.simplify(1/S.sqrt(1+tan_t**2)),tag
+    if k=='voltmeter_true_res':
+        rv_k,e,i_m=p
+        c=Circuit(f'V1 1 0 dc {e}\nRv 1 0 {rv_k*1000}\nRx 1 0 {{Xload}}')
+        itot=-c.V1.I.dc.sympy; xx,=itot.free_symbols
+        good=[y for y in S.solve(S.Eq(itot,i_m/1000),xx) if y>0]
+        if len(good)!=1:raise ValueError('unresolved voltmeter true res')
+        return good[0],'lcapy_meter_inverse'
     rg,ig,x=p;ig/=1000
     if k=='ammeter_shunt':
         # Source convention is explicit: inject positive current into node 1.

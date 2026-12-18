@@ -15,10 +15,10 @@ from .theory_bank import STAGES,PAST_THRESHOLD,PEER_THRESHOLD,_format_learner_fi
 
 S=s.Integer; root3=s.sqrt(3)
 SCALE={'m':1,'m³/s':1,'MW':10**6,'h':3600,'MWh':3600*10**6,'kg/s':1,'MJ/kg':10**6,
-       '%':s.Rational(1,100),'1':1,'kW':1000,'A':1,'kV':1000,'Ω':1,'V':1,'kvar':1000,'kJ/kg':1000}
+       '%':s.Rational(1,100),'1':1,'kW':1000,'A':1,'kV':1000,'Ω':1,'V':1,'kvar':1000,'kJ/kg':1000,'kVA':1000,'MVA':10**6}
 PINT={'m':'meter','m³/s':'meter**3/second','MW':'megawatt','h':'hour','MWh':'megawatt*hour',
       'kg/s':'kilogram/second','MJ/kg':'megajoule/kilogram','%':'percent','1':'dimensionless','kW':'kilowatt',
-      'A':'ampere','kV':'kilovolt','Ω':'ohm','V':'volt','kvar':'kilovolt*ampere','kJ/kg':'kilojoule/kilogram'}
+      'A':'ampere','kV':'kilovolt','Ω':'ohm','V':'volt','kvar':'kilovolt*ampere','kJ/kg':'kilojoule/kilogram','kVA':'kilovolt*ampere','MVA':'megavolt*ampere'}
 TARGET_UNIT={'vout':'volt','p_w':'watt','q_var':'volt*ampere','pf':'dimensionless','gain':'dimensionless','i_rms_a':'ampere'}
 
 @lru_cache(maxsize=1)
@@ -53,6 +53,12 @@ def _calc(k,p,rho,g,day,root,rt3):
     elif k=='feeder_pair':
         v=(a+root(a*a-4*b*c))/2
         return (v,3*(c/(rt3*v))**2*b)
+    elif k=='sub_eff_max':
+        d=rest[1]; alpha=root(b/c); pout=alpha*a*d; v=pout/(pout+2*b)
+    elif k=='line_drop_pf':
+        d,e=rest[1],rest[2]; sinp=root(1-e*e); cur=d/(rt3*c*e); v=rt3*cur*(a*e+b*sinp)
+    elif k=='short_circuit_mva':
+        d,e=rest[1],rest[2]; ztot=d*(a/c)+e; v=a/(rt3*b*ztot)
     else: raise ValueError('unsupported blueprint')
     return (v,)
 
@@ -114,6 +120,35 @@ def _mutations(k,i,z,p):
         vr=(a+s.sqrt(a*a-4*b*c))/2
         if i==0: vals=[(v/z,r) for v,r in [(a,'電圧降下を無視'),(a-vr,'高電圧側でなく低電圧解を採る'),(a-c*b/a,'電流を送電端電圧から近似'),(vr/root3,'相電圧を答える'),(a-s.sqrt(3)*c*b/a,'相・線間関係を誤る'),(vr*root3,'線間換算を二重適用')]]
         else: vals=[(v/z,r) for v,r in [(z/3,'1相分のみ'),(z*3,'相数を二重計上'),(c*c*b/(a*a),'送電端電圧で負荷電流を計算'),(c,'受電端電力を損失と誤認'),(c+z,'送電端電力を損失と誤認')]]
+    elif k=='sub_eff_max':
+        d=rest[1]; alpha=s.sqrt(b/c); pout=alpha*a*d
+        vals=[(v/z,r) for v,r in [
+            (pout/(pout+b),'最大効率時の負荷損を足し忘れる'),
+            (a*d/(a*d+b+c),'定格負荷での効率を答える'),
+            (((b/c)*a*d)/(((b/c)*a*d)+2*b),'負荷率の平方根を取り忘れる'),
+            ((alpha*a)/(alpha*a+2*b),'力率を掛け忘れる'),
+            (2*b/(pout+2*b),'損失率を効率と取り違える'),
+            (pout/(pout+2*c),'定格負荷損の2倍を全損とする'),
+        ]]
+    elif k=='line_drop_pf':
+        d,e=rest[1],rest[2]; sinp=s.sqrt(1-e*e)
+        vals=[(v/z,r) for v,r in [
+            (z/root3,'相電圧降下をそのまま答える'),
+            ((d/c)*(a*sinp+b*e)/e,'cosφ と sinφ を取り違える'),
+            ((d/c)*(a*e+b*sinp),'電流計算で力率 cosφ を落とす'),
+            ((d/c)*a,'リアクタンス降下を無視する'),
+            (abs((d/c)*(a-b*sinp/e)),'抵抗分とリアクタンス分を差し引く'),
+            (2*z/root3,'単相式の係数 2 を使う'),
+        ]]
+    elif k=='short_circuit_mva':
+        d,e=rest[1],rest[2]; ztot=d*(a/c)+e
+        vals=[(v/z,r) for v,r in [
+            (a/(root3*b*(d+e)),'変圧器の百分率インピーダンスを基準容量へ換算しない'),
+            (a/(root3*b*(d*(c/a)+e)),'基準容量換算の比を逆に掛ける'),
+            (a/(b*ztot),'三相の係数 √3 を掛け忘れる'),
+            (c/(root3*b*ztot),'基準容量でなく変圧器の自己容量から短絡容量を求める'),
+            (a/(root3*b*(d*(a/c))),'送電線のインピーダンスを無視する'),
+        ]]
     else:raise ValueError('no error model')
     return [(why,s.simplify(z*v)) for v,why in vals]
 
@@ -156,7 +191,7 @@ def sketch(name):
     def line(a,b):d.add(el.Line().at(a).to(b))
     def r(a,b,label): d.add(el.ResistorIEC().at(a).to(b).label(label,fontsize=11))
     def lab(x,y,v):d.add(el.Label().at((x,y)).label(v,fontsize=11))
-    title={'parallel':'並列変圧器の一相等価回路','twowire':'二線式配電線の往復抵抗','radial':'平衡三相短距離線路の単線図'}[name]
+    title={'parallel':'並列変圧器の一相等価回路','twowire':'二線式配電線の往復抵抗','radial':'平衡三相短距離線路の単線図','rx_line':'平衡三相送電線の一相等価回路'}[name]
     if name=='parallel':
         for y,n in ((0,'Z2'),(2.5,'Z1')):r((0,y),(4,y),n)
         for x in (0,4):line((x,0),(x,2.5));d.add(el.Dot().at((x,1.25)))
@@ -165,6 +200,11 @@ def sketch(name):
         for y in (0,2.5):r((0,y),(4,y),'r')
         r((4,2.5),(4,0),'Load')
         for y,t in ((0,'−'),(2.5,'+')):d.add(el.Dot(open=True).at((0,y)));lab(-.4,y,t)
+    elif name=='rx_line':
+        for x in (0,5.2):line((x,-.55),(x,.55));d.add(el.Dot().at((x,0)))
+        r((0,0),(2.6,0),'R');d.add(el.Inductor2().at((2.6,0)).to((5.2,0)).label('X',fontsize=11))
+        d.add(el.Arrow().at((5.2,0)).to((6.4,0)))
+        lab(0,-.95,'Vs');lab(5.2,-.95,'Vr');lab(6.4,-.5,'P')
     else:
         for x in (0,4):line((x,-.55),(x,.55));d.add(el.Dot().at((x,0)))
         r((0,0),(4,0),'R');d.add(el.Arrow().at((4,0)).to((5.4,0)))

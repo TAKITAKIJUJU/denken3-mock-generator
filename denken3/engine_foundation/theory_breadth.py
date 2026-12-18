@@ -13,10 +13,12 @@ from . import theory_judgment
 from .bank_assembly import assemble
 from .bank_blind import solve_learner_blind
 from .bank_corpus import _normalize, load_corpus, max_similarity
+from .full_families import make_extension
 from .full_family_blind import solve_visible
 from .theory_bank import PAST_THRESHOLD, PEER_THRESHOLD, _canonical
 from .theory_elective import route_metrics
-from .theory_full_exam import CORPUS_DIGEST, LEGACY_KINDS, _project_choices
+from .theory_full_exam import CORPUS_DIGEST, LEGACY_KINDS, _group, _project_choices
+from .workload_calibration import compare
 
 EXAM_PIN="152e71c0761208220c2fad0e22f828b20faae9b10ae8634e31c7ffa90092f48a"
 BANK_PIN="99b2181fcdd01682b3d6e26939ee3bab633b32396929173886ed805950e929f5"
@@ -72,6 +74,60 @@ def _install(doc,cards):
     return result
 
 
+def _standard_magnetic_substitute(group, peers, corpus, wording):
+    """Replace one offered A slot, never relabel an existing task or reorder choices."""
+    if (len(corpus) != 579 or group.get("section") != "A" or group.get("kind") != "flux_ramp_emf"
+            or group.get("domain") != "magnetism" or len(group["parts"]) != 1
+            or group["parts"][0].get("points") != 5):
+        raise ValueError("HOLD: incompatible magnetic A slot or corpus")
+    # The new skill has two actual physical operations: obtain mutual inductance
+    # from coupling, then combine self and mutual terms with the stated polarity.
+    # Its author, magnetic-energy reference and visible-only solver are separate.
+    candidates = []
+    for seed in range(20261218, 20261230):
+        part = make_extension("series_aiding_inductance", seed, corpus)
+        if part.get("status") == "candidate" and part.get("gates_passed") is True:
+            candidates.append(_group("A", [part]))
+    invalid = _project_choices(candidates) if candidates else {}
+    for candidate in candidates:
+        part = candidate["parts"][0]
+        if (part["id"] in invalid or part["answer_index"] != group["parts"][0]["answer_index"]
+                or shared_guard([part], peers)["status"] != "PASS"):
+            continue
+        _check_visible(part, wording)
+        part["points"] = 5
+        return {**group, **candidate, "source_type": "calculation"}
+    raise ValueError("HOLD: no independently checked magnetic substitute at original choice position")
+
+
+def _balance_actual_routes(exam, corpus, wording):
+    """The pinned predecessor bypasses the upstream CP search. Audit the actual served frame."""
+    before = compare("theory", exam)
+    if all(v["structural_gate"] == "REVIEW" for v in before.values()):
+        return exam
+    # Only the diagnosed excess-basic case is in scope; fail closed on another gap.
+    if (set(before) != {"17", "18"} or before["17"]["reasons"] != ["basic_outside_reference"]
+            or before["18"]["structural_gate"] != "REVIEW"):
+        raise ValueError("HOLD: unsupported formal theory workload gap")
+    revised = deepcopy(exam)
+    indexes = [i for i, g in enumerate(revised["items"]) if g["kind"] == "flux_ramp_emf"]
+    if len(indexes) != 1:
+        raise ValueError("HOLD: missing or repeated magnetic A slot")
+    i, = indexes
+    peers = [p for n,g in enumerate(revised["items"]) if n != i for p in g["parts"]]
+    revised["items"][i] = _standard_magnetic_substitute(revised["items"][i], peers, corpus, wording)
+    after = compare("theory", revised)
+    if any(v["structural_gate"] != "REVIEW" for v in after.values()):
+        raise ValueError("HOLD: actual theory workload outside reference after replacement")
+    revised["evidence"]["workload_adjustment"] = {
+        "slot": i + 1, "old_kind": "flux_ramp_emf", "new_kind": revised["items"][i]["kind"],
+        "routes_before": {r: v["structural_gate"] for r,v in before.items()},
+        "routes_after": {r: v["structural_gate"] for r,v in after.items()},
+        "scope": "structural_only_not_empirical",
+    }
+    return revised
+
+
 def broaden(exam, bank, corpus, wording):
     if (exam.get("schema")!="v25-theory-elective-exam/1" or bank.get("presentation")!="learner"
             or bank.get("corpus_sha256")!=CORPUS_DIGEST or len(corpus)!=579):
@@ -83,7 +139,7 @@ def broaden(exam, bank, corpus, wording):
     cards={k:theory_judgment.make_part(v,1,present[k]["parts"][0]["answer_index"],wording=wording) for k,v in REPLACEMENTS.items()}
     if _project_choices([{"parts":list(cards.values())}]):
         raise ValueError("HOLD: judgment choice rejected by CBT projection")
-    exam=_install(old,cards)
+    exam=_balance_actual_routes(_install(old,cards), corpus, wording)
     if [g for g in exam["items"] if g["section"]=="B"]!=[g for g in old["items"] if g["section"]=="B"]:
         raise ValueError("HOLD: changed B questions or slots")
     parts=_parts(exam)

@@ -94,26 +94,68 @@ def power_working(k,i,raw,answers):
         else:
             op=T(3)*(c/(T(3).root()*Term(voltage.value,'V受'))).sq()*b
             scale,u,note=10**6,'MW','V受 は (a) の丸め前の kV 値。MW/kV で kA を求める'
+    elif k=='sub_eff_max':
+        alpha=(b/c).root(); pout=alpha*a*v[3]
+        op=pout/(pout+T(2)*b); scale,u,note=1,'','最大効率の負荷率 α＝√(Pi/Pc) と出力 αSn cosφ を kW で求める'
+    elif k=='line_drop_pf':
+        sinp=(T(1)-v[4].sq()).root()
+        op=(v[3]/c)*(a+b*sinp/v[4]); scale,u,note=1000,'kV','MW/kV は kA、kA×Ω は kV のまま計算できる'
+    elif k=='short_circuit_mva':
+        ztot=v[3]*(a/c)+v[4]
+        op=(T(100)*a/ztot)/(T(3).root()*b); scale,u,note=1000,'kA','%Z を基準容量へ換算し、MVA/(√3 kV) で kA を求める'
     else: raise ValueError('unsupported practical unit frame')
     return render(op,scale,u,answers[i],note)
 
 
 def theory_working(k,raw,answer):
     v=list(map(T,raw)); a,b=v[:2]; c=v[2] if len(v)>2 else None
-    if k.startswith('cap_'):
+    if k in ('cap_series_voltage','cap_share_voltage'):
         op=c*(b if k=='cap_series_voltage' else a)/(a+b)
         u,note='V','容量比では µF の換算は不要'
+    elif k=='cap_dielectric_voltage':
+        op=v[4]*(c*b)/(c*b+v[3]*a); u,note='V','厚さは mm のまま比をとり、比誘電率の逆比で分圧'
+    elif k=='cap_series_parallel_v':
+        op=v[3]*a/(a+b+c); u,note='V','容量は µF のまま並列和と直列分圧を計算'
+    elif k=='cap_charge_current_ramp':
+        ceq=a*b/(a+b); op=ceq*c/v[3]
+        return render(op,s.Rational(1,1000),'mA',answer,'µF × V ÷ ms はそのまま mA になる')
     elif k=='flux_ramp_emf': op=a*b/c; u,note='V','mWb/ms は Wb/s と同じ'
     elif k=='motional_emf':
         return render(a*T(b.value/100)*c,s.Rational(1,1000),'mV',answer,'長さは m、磁束密度は mT のまま計算')
+    elif k=='solenoid_inductance':
+        mu0_m=Term(4*s.pi*s.Rational(10)**(-4),'4π×10⁻⁴')
+        op=mu0_m*c*v[3].sq()*T(b.value/10**4)/T(a.value/100)
+        return render(op,s.Rational(1,1000),'mH',answer,'断面積は m²、磁路長は m に直し、mH で表す')
+    elif k=='series_aiding_inductance':
+        m=T(c.value/100)*(a*b).root(); op=a+b+T(2)*m
+        return render(op,s.Rational(1,1000),'mH',answer,'mH のまま M＝k√(L1 L2) を求めて加算')
+    elif k=='magnetic_circuit_current':
+        mu0=Term(4*s.pi*s.Rational(10)**(-7),'4π×10⁻⁷')
+        op=(T(v[4].value/1000)/(v[3]*mu0))*(T(a.value/100)/b+T(c.value/1000))
+        u,note='A','等価空隙長 ℓc/μr と空隙 ℓg を m にそろえて起磁力を割る'
     elif k=='loaded_divider':
         parallel=c*v[3]/(c+v[3])
         op=a*parallel/(b+parallel); u,note='V','抵抗はすべて kΩ のまま分圧比に代入'
     elif k=='match_power': op=a.sq()/(T(4)*b); u,note='W','最適負荷の条件で出力を求める'
+    elif k=='millman_node_voltage':
+        op=(a/b+c/v[3])/(T(1)/b+T(1)/v[3]+T(1)/v[4]); u,note='V','ミルマンの定理に V と Ω をそのまま代入'
+    elif k=='bridge_input_res':
+        b1=a+b; b2=c*b1; op=b1*b2/(b1+b2); u,note='Ω','平衡ブリッジなので Rg を除き左右2枝の並列合成'
+    elif k=='rc_transient_v':
+        factor=Term(1-s.exp(-1),'(1 − e⁻¹)')
+        op=a*factor; u,note='V','時定数 τ＝R[kΩ]×C[µF] [ms] の時刻では E(1−e⁻¹)'
     elif k=='delta_active_power': op=T(3)*a.sq()/b; u,note='W','1相分を3倍する'
     elif k=='star_line_current': op=a/(T(3).root()*b); u,note='A','線間電圧を √3 で割って相電圧にする'
+    elif k=='star_rl_active_power': op=a.sq()*b/(b.sq()+c.sq()); u,note='W','Y結線の三相有効電力 P＝V²R/(R²＋XL²)'
+    elif k=='delta_rl_line_current': op=T(3).root()*a/(b.sq()+c.sq()).root(); u,note='A','Δ結線の線電流 IL＝√3 V/√(R²＋XL²)'
+    elif k=='star_reactive_power': op=a.sq()*c/(b.sq()+c.sq()); u,note='var','Y結線の三相無効電力 Q＝V²XL/(R²＋XL²)'
     elif k=='ammeter_shunt': op=a*b/(c-b); u,note='Ω','電流の比では mA の換算は不要'
     elif k=='voltmeter_multiplier':
         return render(c/b-T(a.value/1000),1000,'kΩ',answer,'V/mA は kΩ。内部抵抗も kΩ にそろえる')
+    elif k=='bridge_balance_rx': op=b*c/a; u,note='Ω','対辺の積が等しい平衡条件 Rx＝R2 R3/R1'
+    elif k=='two_wattmeter_pf':
+        op=(a+b)/(T(2)*(a.sq()-a*b+b.sq()).root()); u,note='','二電力計法の力率公式に W のまま代入'
+    elif k=='voltmeter_true_res':
+        op=b/(c-b/a); return render(op,1000,'kΩ',answer,'V÷kΩ は mA なので mA のまま真の電流を引く')
     else: raise ValueError('unknown theory family')
     return render(op,1,u,answer,note)
