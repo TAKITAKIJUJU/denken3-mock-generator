@@ -218,6 +218,11 @@ def verify_reference_files(folder):
 
 def compare(subject, doc, *, legacy_17=False):
     """Compute selection-specific envelope; no result implies empirical calibration."""
+    return _compare_with_code(subject, doc, _code, legacy_17=legacy_17)
+
+
+def _compare_with_code(subject, doc, code_for, *, legacy_17=False):
+    """Common reference envelopes; supplying a new code never changes defaults."""
     if subject not in FRAMES or doc.get("subject",subject)!=subject or doc.get("mode")!="original":
         _fail("wrong subject or mode")
     items = doc["items"]
@@ -235,7 +240,7 @@ def compare(subject, doc, *, legacy_17=False):
         chosen = items if legacy else _route(items,subject,opt)
         if sum(p["points"] for g in chosen for p in g["parts"]) != 100:
             _fail("route not 100 points")
-        observed = _profile([_code(g) for g in chosen],a)
+        observed = _profile([code_for(g) for g in chosen],a)
         refs = {day:_profile(_route(codes.split(),subject,opt),a)
                 for day,(_,codes) in REFERENCES[subject].items()}
         envelope = {k:[min(r[k] for r in refs.values()),max(r[k] for r in refs.values())]

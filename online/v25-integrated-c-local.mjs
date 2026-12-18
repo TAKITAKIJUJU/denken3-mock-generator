@@ -1,6 +1,9 @@
 // Test-only bridge for unregistered practice candidates. No real owner session,
 // production overlay, durable approval or deployment is ever produced.
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+import {remedialEligibility} from "./v25-weakness-eligibility-local.mjs";
 import {readFile,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -66,9 +69,14 @@ export function readExpandedTheory(input,exam,practice){
   return d;
 }
 
-export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[],exam=null,allowFixture=true,supply="on",theoryExpansion=null}){
+export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[],exam=null,allowFixture=true,supply="on",theoryExpansion=null,weaknessLab=null}){
   assert(modules?.["entry.mjs"]?.includes("import {integratedHandler}"),"requires integrated bundle");
   assert(!theoryExpansion||docs.filter(d=>(d.subject??"theory")==="theory").length===1,"HOLD: expansion needs mounted theory practice");
+  // Explicit scope: isolated standalone owner practice Worker. The integrated cutover
+  // entry remains intentionally disabled for weakness supply.
+  assert(!weaknessLab||(allowFixture&&theoryExpansion&&docs.length===1&&docs[0].subject==="theory"&&exam),
+    "HOLD: requires full isolated theory inputs");
+  let eligibility=null;
   const ownerPin=hex(ownerBytes),owner=JSON.parse(ownerBytes);
   assert.equal(owner.personal?.purpose,"denken3-owner-only-v1");
   const objects=new Map([[ownerPin,ownerBytes],...archiveObjects]);
@@ -84,6 +92,10 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
       const expanded=subject==="theory"&&theoryExpansion!==null;
       if(expanded){
         const bundle=readExpandedTheory(theoryExpansion,exam,d);
+        if(weaknessLab){
+          const {mixedBytes,mixedSha256,secondBytes,secondSha256}=weaknessLab;
+          eligibility=remedialEligibility({exam,practice:d,expansion:bundle,mixedBytes,mixedSha256,secondBytes,secondSha256});
+        }
         members.push(...Object.values((await expandedCatalogFor(bundle,scope)).members));
       }
       const rel=releases[subject]={rules:{profile:{subject,minutes:subject==="law"?65:90,maximum:100,legal_reference_day:day,session:day},
@@ -103,6 +115,13 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
           legalAsOf:day,revision:meta.revision,scope:"owner-only",usageEvidence:put({policy,k}),
           attribution:"隔離候補・正式承認なし",family:meta.family,originRef:null,until,independent:true,standalone:true,
           setApproved:false,versions:await versions(row,rel.rules)});
+        if(eligibility?.selected.has(meta.id)){
+          // Independent of the single-item grant; attached only after per-family
+          // role/duplicate checks on the real, pinned local inputs. Never registered.
+          const use=put({policy,usage:"isolated-remedial-set",item:k,family:eligibility.selected.get(meta.id),
+            comparator:eligibility.mixedSha256,secondForm:eligibility.secondSha256,expansion:theoryExpansion.sha256});
+          rel.practice.push({...rel.practice.at(-1),mode:"F",setApproved:true,usageEvidence:use});
+        }
       }
       rel.manifest=put({policy,scope:subject,grants:rel.practice});
     }
@@ -128,6 +147,18 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
     assert.equal(local["personal-generation.mjs"].split(grant).length,2);
     local["personal-generation.mjs"]=local["personal-generation.mjs"].replace(grant,
       '...g,approved:study.policy==="'+policy+'"||g.approved,catalog:pin,manifest:r.manifest,admission:r.admission');
+  }
+  if(weaknessLab){
+    // Use the native standalone formal owner surface and its unmodified threshold,
+    // scoring, scope checks and selector. Never enable F in the cutover Worker.
+    const [page,csp]=JSON.parse(execFileSync(process.env.PYTHON||"python3",["-c",
+      "from denken3.personal_web import _page; import json; h,c=_page(public_online=True,unified_entry=True,formal_modes=True); print(json.dumps([h.decode(),c]))"],
+      {cwd:fileURLToPath(new URL("../",import.meta.url)),encoding:"utf8",maxBuffer:8*1024*1024}));
+    local["entry.mjs"]='import {personalHandler,hasPrivateSession} from "./personal-entry.mjs";import {unifiedHandler} from "./unified-entry.mjs";'+
+      'export default unifiedHandler(personalHandler('+JSON.stringify(page)+','+JSON.stringify(csp)+
+      ',{retireSource:true,retireAuthored:true,formalModes:true}),hasPrivateSession,{formalModes:true});';
+    const app=await privateRuntime({pin:ownerPin,objects,productionModules:local,ownerProductionFixture:{localOverlay:overlay}});
+    return {...app,expected,eligibility:eligibility.stats,eligibleIds:new Set(eligibility.selected.keys()),officialAdmission:false};
   }
   const app=exam&&allowFixture
     ? await setupLocalB(exam,{integrated:true,integratedModules:local,ownerBytes,archiveObjects:objects,

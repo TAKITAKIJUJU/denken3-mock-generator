@@ -100,6 +100,34 @@ assert((await panel.innerText()).includes("完全オリジナル"));
       if(q.number==="18"){await dlg.getByText(/これまでの選択Bの回答が消えます/).waitFor();await shot("switch-confirm");await tap("回答を消して変更",dlg);log.switchConfirmed=true;}
       if(q.number===elect)await shot("selected-"+q.number,art.locator(".route-panel"));
     }
+    // Optional private preparation figures: do not expose their content in logs.
+    if(env.V25_LAB_CHECK_FIGURES==="1" && item.id?.startsWith("tb2-")){
+      const fig=art.locator("figure svg").first();await fig.waitFor({state:"visible"});
+      const metrics=await fig.evaluate(root=>{
+        const box=root.getBoundingClientRect(), labels=[...root.querySelectorAll("text")].map(n=>n.getBoundingClientRect());
+        const clip=labels.some(r=>r.width<=0||r.height<12||r.left<box.left-1||r.right>box.right+1||r.top<box.top-1||r.bottom>box.bottom+1);
+        const collide=labels.some((a,i)=>labels.slice(i+1).some(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1));
+        return {labels:labels.length,clip,collide};
+      });
+      assert(metrics.labels>=5&&!metrics.clip&&!metrics.collide,JSON.stringify(metrics));
+      log.newFigureChecks=(log.newFigureChecks||0)+1;await shot("b-figure-"+q.number,fig);
+    }
+    if(env.V25_VERIFY_POWER_B_TABLES==="1" && s==="power" && item.section==="B"){
+      // Verify meaningful, learner-visible labels/values survived both SVG
+      // projection and the actual small-screen DOM. Only numeric receipts leave the UI.
+      const fig=art.locator('figure svg[aria-label="運転条件表"]');assert.equal(await fig.count(),1);
+      const table=await fig.evaluate((svg,src)=>{
+        const want=[...new DOMParser().parseFromString(src,"image/svg+xml").querySelectorAll("text")].map(x=>x.textContent);
+        const els=[...svg.querySelectorAll("text")],outer=svg.getBoundingClientRect(),box=els.map(e=>e.getBoundingClientRect());
+        return {same:JSON.stringify(want)===JSON.stringify(els.map(x=>x.textContent)),rows:(els.length-1)/2,
+          clipped:box.some(r=>r.left<outer.left-.5||r.right>outer.right+.5||r.top<outer.top-.5||r.bottom>outer.bottom+.5),
+          overlaps:box.some((r,k)=>box.slice(k+1).some(v=>Math.min(r.right,v.right)>Math.max(r.left,v.left)+.5&&Math.min(r.bottom,v.bottom)>Math.max(r.top,v.top)+.5)),
+          minHeight:Math.min(...box.map(x=>x.height)),width:outer.width};
+      },item.parts[0].svg);
+      assert(table.same&&!table.clipped&&!table.overlaps&&table.rows>=5&&table.width>240&&table.minHeight>10,"unreadable Power B table");
+      (log.verifiedPowerBTables??=[]).push({slot:q.number,...table});
+      await shot("b-table-"+q.number,fig);
+    }
     if(i===knowledgeIndex){
       await shot("knowledge-question",page.locator("#question-heading"));
       await shot("knowledge-options",art.locator("fieldset label.choice").first());
