@@ -28,6 +28,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
   const completion = config.completion === true;
   let formalModes=config.formalModes===true;
   const options = catalog => ({
+    cf:false, // Local test metadata only; never populate it over HTTPS.
     ...(config.profileHeap===true ? {inspectorPort:0,inspectorHost:"127.0.0.1"} : {}),
     compatibilityDate:"2026-07-30", modulesRoot:resolve(url.pathname),
     modules:[

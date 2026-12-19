@@ -18,7 +18,11 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
   const localOverlay=ownerProductionFixture?.localOverlay??ownerProductionFixture?.studyPin;
   if(localOverlay&&!/^[a-f0-9]{64}$/.test(localOverlay))throw RangeError("local overlay digest required");
-  const options={compatibilityDate:"2026-07-30",modulesRoot:root,
+  const options={
+    // Keep Request.cf on Miniflare’s local defaults: its implicit default
+    // can fetch workers.cloudflare.com/cf.json when the cache is absent.
+    cf:false,
+    compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:productionModules ? Object.entries(productionModules).map(([name,contents])=>({
       type:"ESModule",path:resolve(root,name),contents
     })) : [{type:"ESModule",path:resolve(root,"local-private.mjs"),

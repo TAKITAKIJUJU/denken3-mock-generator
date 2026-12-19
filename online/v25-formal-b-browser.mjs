@@ -5,11 +5,20 @@ import {readFile,writeFile,mkdir} from "node:fs/promises";
 import {join} from "node:path";
 import {setupLocalB} from "./v25-formal-b-local.mjs";
 import {reviewWhite} from "./v25-white-review.mjs";
+import {checkSecondForm} from "./v25-second-form-fixture-gate.mjs";
 const env=process.env,sha=x=>createHash("sha256").update(x).digest("hex");
 if(!env.PRIVATE_EXAM||!env.REPORT||!env.PRIVATE_SCREEN_DIR)throw Error("Set private input/report/screenshot paths");
 const raw=await readFile(env.PRIVATE_EXAM),doc=JSON.parse(raw);
 const integrated=Boolean(env.V25_INTEGRATED_MODULES||env.V25_INTEGRATED_OWNER_BASE);
 if(integrated&&!(env.V25_INTEGRATED_MODULES&&env.V25_INTEGRATED_OWNER_BASE))throw Error("Both owner bundle and immutable owner catalog are required");
+let fixedFirstCheck=null;
+const finalPairs=["V25_FIRST_EXAM","V25_FIRST_PIN","V25_SECOND_PIN","V25_PAIR_PROOF","V25_PAIR_PROOF_PIN"];
+if(finalPairs.some(key=>env[key])){
+  assert(integrated&&finalPairs.every(key=>env[key]),"Final pair replay requires fully pinned isolated Worker inputs");
+  fixedFirstCheck=checkSecondForm({firstBytes:await readFile(env.V25_FIRST_EXAM),secondBytes:raw,
+    proofBytes:await readFile(env.V25_PAIR_PROOF),firstPin:env.V25_FIRST_PIN,secondPin:env.V25_SECOND_PIN,
+    proofPin:env.V25_PAIR_PROOF_PIN});
+}
 const app=await setupLocalB(doc,integrated?{integrated:true,
   integratedModules:JSON.parse(await readFile(env.V25_INTEGRATED_MODULES)),
   ownerBytes:await readFile(env.V25_INTEGRATED_OWNER_BASE)}:undefined),s=app.subject;
@@ -36,6 +45,7 @@ if(photographKnowledge){
 const log={subject:s,route:elect,mode:"B",variant:"original-mock-v1",viewport:[360,780],formalAdmission:false,
   fixtureReader:"isolated in-memory only; native production admission rejects fixture",integratedFixture:integrated,artifactSha256:sha(raw),screenshots:[],
   androidRealDevice:false,preSubmitKeys:false,externalRequests:0,errors:[],screenStyle:"light with white canvas review override"};
+if(fixedFirstCheck)log.fixedFirstCheck=fixedFirstCheck;
 let browser,page,stage="startup";
 try{
   const {chromium}=await import(env.PLAYWRIGHT_MODULE||"playwright");await mkdir(env.PRIVATE_SCREEN_DIR,{recursive:true,mode:0o700});
@@ -99,6 +109,30 @@ assert((await panel.innerText()).includes("完全オリジナル"));
       await tap("このB問題を選ぶ",art);
       if(q.number==="18"){await dlg.getByText(/これまでの選択Bの回答が消えます/).waitFor();await shot("switch-confirm");await tap("回答を消して変更",dlg);log.switchConfirmed=true;}
       if(q.number===elect)await shot("selected-"+q.number,art.locator(".route-panel"));
+    }
+    if(fixedFirstCheck){
+      const src=item.parts.find(x=>x.svg)?.svg;
+      const figures=art.locator("figure svg");
+      assert.equal(await figures.count(),src?1:0,"visible figure count differs from the mounted major");
+      if(src){
+        const fig=figures.first();await fig.waitFor({state:"visible"});
+        const metrics=await fig.evaluate((svg,raw)=>{
+          const source=new DOMParser().parseFromString(raw,"image/svg+xml");
+          const labels=[...svg.querySelectorAll("text")],rect=svg.getBoundingClientRect();
+          const clipping=labels.some(el=>{
+            const r=el.getBoundingClientRect();
+            return r.width<1||r.height<8||r.left<rect.left-1||r.right>rect.right+1||
+              r.top<rect.top-1||r.bottom>rect.bottom+1;
+          });
+          return {sameLabels:JSON.stringify(labels.map(x=>x.textContent))===
+            JSON.stringify([...source.querySelectorAll("text")].map(x=>x.textContent)),
+            n:labels.length,clipping,width:rect.width,overflows:rect.left<-.5||rect.right>innerWidth+.5};
+        },src);
+        assert(metrics.sameLabels&&!metrics.clipping&&!metrics.overflows&&metrics.width>40,
+          "unreadable rendered figure in slot "+q.number+": "+JSON.stringify(metrics));
+        (log.fixedFirstFigures??=[]).push({slot:q.number,...metrics});
+        if(i<14&&!log.fixedFirstFigureSample){await shot("new-a-figure-"+q.number,fig);log.fixedFirstFigureSample=true;}
+      }
     }
     // Optional private preparation figures: do not expose their content in logs.
     if(env.V25_LAB_CHECK_FIGURES==="1" && item.id?.startsWith("tb2-")){

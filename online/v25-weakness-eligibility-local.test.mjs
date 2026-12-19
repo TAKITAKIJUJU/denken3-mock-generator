@@ -46,3 +46,33 @@ test("second-form comparisons reject stale bytes, a matching family, or boundary
   const y=evaluate(x,rows=>rows.map((_,i)=>i===11?92:0));
   assert.equal(y.stats.qualified,22);assert.equal(y.stats.conflict,2);assert.equal(y.stats.unverified,11);
 });
+
+import {extendRemedial} from "./v25-weakness-eligibility-local.mjs";
+const pin=x=>{const bytes=Buffer.from(JSON.stringify(x));return {bytes,pin:createHash("sha256").update(bytes).digest("hex")};};
+const eBundle=()=>{
+ const x=build(),base=evaluate(x);
+ const mk=j=>({id:"rem"+j,kind:"new-local"+j,domain:j<3?"ac":"electronics",case_fingerprint:"rx"+j,stem:"local-test"+j,
+   presentation:"learner",status:"candidate",gates_passed:true,steps:["one"],choices:Array.from({length:5},(_,n)=>({text:"test"+n})),answer_index:0,svg:"figure"+j});
+ const items=Array.from({length:6},(_,j)=>mk(j));
+ const pack={presentation:"learner",scope:"local_only_no_registration",schema:"isolated-remedial-extension/1",subject:"theory",items,
+   evidence:items.map(r=>({id:r.id,corpus:30,blindUnique:true,pairwiseSeparated:true})),
+   compilation:{status:"PASS",sets:{ac:items.slice(0,3).map(r=>r.id),electronics:items.slice(3).map(r=>r.id)}}};
+ const secondA=pin(Array.from({length:14},(_,i)=>({number:i+1,kind:"se"+i,section:"A",parts:[{kind:"se"+i,id:"a"+i,case_fingerprint:"af"+i,stem:"A sample "+i}]})));
+ const learnerPacket=pin(items.map(r=>({stem:r.stem,figure:r.svg,options:r.choices.map(c=>c.text)})));
+ const independent=pin({independent_run_no_answer_access:true,learner_sha256:learnerPacket.pin,choice_ordinal_1based:items.map(()=>1)});
+ return {...x,base,secondA,learnerPacket,independent,additional:pin(pack)};
+};
+const ext=x=>extendRemedial(x,rows=>rows.map(()=>0));
+test("a separate remedial-only local input is independently bound to its visible projection and to a complete fourteen-position comparator",()=>{
+ const x=eBundle(),v=ext(x);assert.equal(v.stats.qualified,31);assert.equal(v.stats.remedialAdded,6);
+ const A=JSON.parse(x.secondA.bytes);A.pop();assert.throws(()=>ext({...x,secondA:pin(A)}));
+ assert.throws(()=>ext({...x,independent:pin({...JSON.parse(x.independent.bytes),choice_ordinal_1based:[5,1,1,1,1,1]})}));
+ assert.throws(()=>ext({...x,learnerPacket:pin([])}));
+ const d=JSON.parse(x.additional.bytes);d.evidence[0].corpus=92;assert.throws(()=>ext({...x,additional:pin(d)}));
+});
+test("second A conflicts remove legacy remedial selection; any new cross-purpose family conflict holds the extension",()=>{
+ const x=eBundle(),A=JSON.parse(x.secondA.bytes);A[0].kind=x.expansion.items[0].kind;
+ const a=ext({...x,secondA:pin(A)});assert.equal(a.stats.secondAConflict,1);assert.equal(a.stats.qualified,30);
+ const d=JSON.parse(x.additional.bytes);d.items[2].kind=A[2].kind;assert.throws(()=>ext({...x,additional:pin(d)}));
+ d.items[2].kind=d.items[3].kind;assert.throws(()=>ext({...x,additional:pin(d)}));
+});

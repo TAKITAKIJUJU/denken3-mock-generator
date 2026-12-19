@@ -16,7 +16,9 @@ export const expansionDomains=Object.freeze({electrostatics:"静電気",magnetis
 export function catalogFor(input,dir){return projectTheory(input,dir,domains,false);}
 // Local presentation only. The integrated adapter must first verify the private receipt.
 export function expandedCatalogFor(input,dir){return projectTheory(input,dir,expansionDomains,true);}
-async function projectTheory(input,dir,labelsByDomain,expanded){
+// Called only after validating the pinned remedial-only input; no ordinary drill grant is made.
+export function remedialCatalogFor(input,dir){return projectTheory(input,dir,domains,false,true);}
+async function projectTheory(input,dir,labelsByDomain,expanded,remedial=false){
   assert.equal(input.presentation,"learner","expected private learner projection (never the audit bank)");
   const sets=input.compilation?.sets;
   assert.equal(input.compilation?.status,"PASS");
@@ -26,7 +28,7 @@ async function projectTheory(input,dir,labelsByDomain,expanded){
   const memberRules={schema:"pool-member-v1",subject:"theory",legal_reference_day:null};
   const catalog={schema:2,members,courses:[],pools:[],enemies:[],retained:[]};
   for(const [domain,label] of Object.entries(labelsByDomain)){
-    const ids=sets[domain];assert(Array.isArray(ids)&&ids.length===5,"expected exactly five selected items");
+    const ids=sets[domain];assert(Array.isArray(ids)&&(remedial?ids.length>=3&&ids.length<=5:ids.length===5),"invalid domain count");
     const subset=ids.map(id=>{const i=items.get(id);assert(!seen.has(id)&&i?.domain===domain&&i.gates_passed===true&&i.status==="candidate","not an eligible unique candidate");seen.add(id);return i;});
     const projected=JSON.parse(execFileSync(process.env.PYTHON||"python3",[join(repo,"tools","v25_theory_cbt_svg.py")],{input:JSON.stringify(subset.map(i=>i.svg)),encoding:"utf8",maxBuffer:4194304}));
     for(const [n,i] of subset.entries()){

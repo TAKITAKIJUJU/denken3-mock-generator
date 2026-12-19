@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
-import {remedialEligibility} from "./v25-weakness-eligibility-local.mjs";
+import {remedialEligibility,extendRemedial} from "./v25-weakness-eligibility-local.mjs";
 import {readFile,mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {canonicalBytes,fingerprint,versions,validCIndex} from "./contracts.mjs";
-import {catalogFor as theory,expandedCatalogFor,expansionDomains} from "./v25-theory-practice-local.mjs";
+import {catalogFor as theory,expandedCatalogFor,remedialCatalogFor,expansionDomains} from "./v25-theory-practice-local.mjs";
 import {catalogFor as sector} from "./v25-sector-local.mjs";
 import {setupLocalB} from "./v25-formal-b-local.mjs";
 import {privateRuntime} from "./personal-test-runtime.mjs";
@@ -94,14 +94,19 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
         const bundle=readExpandedTheory(theoryExpansion,exam,d);
         if(weaknessLab){
           const {mixedBytes,mixedSha256,secondBytes,secondSha256}=weaknessLab;
-          eligibility=remedialEligibility({exam,practice:d,expansion:bundle,mixedBytes,mixedSha256,secondBytes,secondSha256});
+          const args={exam,practice:d,expansion:bundle,mixedBytes,mixedSha256,secondBytes,secondSha256};
+          eligibility=remedialEligibility(args);
+          if(weaknessLab.additional||weaknessLab.secondA){
+            eligibility=extendRemedial({...args,base:eligibility,additional:weaknessLab.additional,secondA:weaknessLab.secondA,learnerPacket:weaknessLab.learnerPacket,independent:weaknessLab.independent});
+            members.push(...Object.values((await remedialCatalogFor(eligibility.additional,scope)).members));
+          }
         }
         members.push(...Object.values((await expandedCatalogFor(bundle,scope)).members));
       }
       const rel=releases[subject]={rules:{profile:{subject,minutes:subject==="law"?65:90,maximum:100,legal_reference_day:day,session:day},
         slots:members.map((m,n)=>({number:String(n+1),points:[subject==="law"?6:5],section:"A",group:null}))},
         until,practice:[],admission:put({policy,subject,productionEligible:false}),tieWeights:{}};
-      assert.equal(members.length,subject==="theory"?(expanded?35:10):5);
+      assert.equal(members.length,subject==="theory"?(expanded?35+(eligibility?.stats.remedialAdded||0):10):5);
       for(const [i,{binding:{object,meta:old}}] of members.entries()){
         const raw=await readFile(join(scope,"objects",object));
         assert.equal(hex(raw),object);
@@ -111,16 +116,17 @@ export async function setupIntegratedC({docs,modules,ownerBytes,archiveObjects=[
         const k=put({row,meta});
         assert(!expected.has(row.stem));
         expected.set(row.stem,{row,meta});
-        rel.practice.push({mode:"E",subject,digest:k,id:meta.id,topic:field,number:row.number,
+        const singleGrant={mode:"E",subject,digest:k,id:meta.id,topic:field,number:row.number,
           legalAsOf:day,revision:meta.revision,scope:"owner-only",usageEvidence:put({policy,k}),
           attribution:"隔離候補・正式承認なし",family:meta.family,originRef:null,until,independent:true,standalone:true,
-          setApproved:false,versions:await versions(row,rel.rules)});
+          setApproved:false,versions:await versions(row,rel.rules)};
+        if(!eligibility?.additional?.items.some(x=>x.id===meta.id))rel.practice.push(singleGrant);
         if(eligibility?.selected.has(meta.id)){
           // Independent of the single-item grant; attached only after per-family
           // role/duplicate checks on the real, pinned local inputs. Never registered.
           const use=put({policy,usage:"isolated-remedial-set",item:k,family:eligibility.selected.get(meta.id),
-            comparator:eligibility.mixedSha256,secondForm:eligibility.secondSha256,expansion:theoryExpansion.sha256});
-          rel.practice.push({...rel.practice.at(-1),mode:"F",setApproved:true,usageEvidence:use});
+            comparator:eligibility.mixedSha256,secondForm:eligibility.secondSha256,expansion:theoryExpansion.sha256,...(eligibility.additionalPin?{remedial:eligibility.additionalPin,secondA:eligibility.secondAPin}:{})});
+          rel.practice.push({...singleGrant,mode:"F",setApproved:true,usageEvidence:use});
         }
       }
       rel.manifest=put({policy,scope:subject,grants:rel.practice});

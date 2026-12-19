@@ -18,11 +18,18 @@ const inputs={docs:[JSON.parse(practiceBytes)],exam:JSON.parse(mockBytes),ownerB
   theoryExpansion:{bytes,sha256:e.V25_THEORY_EXPANSION_SHA256,mockBytes,practiceBytes},
   weaknessLab:{mixedBytes,mixedSha256:e.V25_THEORY_MIXED_SHA256,secondBytes,secondSha256:e.V25_THEORY_SECOND_B_SHA256}};
 const expected=new Map([["静電気",5],["電磁気",5],["三相交流",5],["電気計測",5],["直流回路",3],["過渡現象",2],["電子回路",0],["単相交流",0]]);
+const extensions=e.V25_REMEDIAL_BUNDLE||e.V25_REMEDIAL_A||e.V25_REMEDIAL_BLIND||e.V25_REMEDIAL_LEARNER;
+if(extensions){
+  for(const [key,env] of Object.entries({additional:"V25_REMEDIAL_BUNDLE",secondA:"V25_REMEDIAL_A",learnerPacket:"V25_REMEDIAL_LEARNER",independent:"V25_REMEDIAL_BLIND"})){
+    inputs.weaknessLab[key]={bytes:await readFile(e[env]),pin:e[env+"_SHA256"]};
+  }
+  expected.set("電子回路",3);expected.set("単相交流",3);
+}
 const nonce=()=>({request:randomUUID()}), v2={"X-CBT-Mode-Version":"2"};
 const noKeys=v=>assert(!/"(?:correct|lines|rationales|answer_id|answer_index)"\s*:/u.test(JSON.stringify(v)),"pregrading disclosure");
 const hash=b=>createHash("sha256").update(b).digest("hex");
 const summary={status:"FAIL",scope:"isolated standalone owner Worker; not enabled on integrated cutover Worker",
-  mounted:35,production:false,device:false,topics:[],screens:[],networkOutside:0};
+  mounted:extensions?41:35,production:false,device:false,topics:[],screens:[],networkOutside:0};
 const {chromium}=await import(e.PLAYWRIGHT_MODULE||"playwright");
 const browser=await chromium.launch({executablePath:e.CHROMIUM,headless:true,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
 summary.browser=browser.version();
@@ -42,9 +49,9 @@ try{
     let ctx;
     try{
       const byTopic=Array.from(app.expected.values()).filter(x=>x.meta.topic===topic&&app.eligibleIds.has(x.meta.id));
-      assert.equal(byTopic.length,supply);assert.equal(app.expected.size,35);
+      assert.equal(byTopic.length,supply);assert.equal(app.expected.size,summary.mounted);
       assert.equal(new Set(byTopic.map(x=>x.meta.family)).size,supply);
-      assert.equal(app.eligibility.qualified,25);summary.eligibility=app.eligibility;
+      assert.equal(app.eligibility.qualified,extensions?31:25);summary.eligibility=app.eligibility;
       assert.equal((await send("instant",remedial(5))).reasonCode,"insufficient_data");
       // Generate legitimate weak evidence. Ten independent single-item sittings; actual
       // owner selectors and answer keys, including disclosed repeat encounters, not fabricated SQL.
@@ -53,6 +60,7 @@ try{
         assert.equal(plan.stage,"ready");
         const opened=await send("start",{planId:plan.planId,...nonce()});noKeys(opened);
         const [q]=opened.view.questions,src=source(q),[part]=q.parts;
+        if(extensions)assert(!JSON.parse(inputs.weaknessLab.additional.bytes).items.some(x=>x.id===src.meta.id),"remedial-only grant leaked into field practice");
         const wrong=String(src.row.parts[0].correct%5+1);
         const graded=await send("submit",{id:opened.id,flags:[],selected:null,answers:{[part.slot]:wrong},write_version:opened.write_version});
         assert.equal(graded.result.score,0);assert.equal(graded.result.unanswered,0);assert.equal(graded.result.maximum,5);

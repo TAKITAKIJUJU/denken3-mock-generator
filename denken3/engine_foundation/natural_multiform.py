@@ -274,6 +274,47 @@ def _run(model, max_seconds):
 
 
 def solve(subject, stock, targets, *, conflicts=(), max_seconds=15, require_power_sparse=False):
+    return _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse, None)
+
+
+def solve_frozen_pair(subject, stock, targets, *, frozen_keys, second_slot_keys,
+                      conflicts=(), max_seconds=15, require_power_sparse=False):
+    """Fix the exact first display order; restrict each second slot to audited item keys.
+
+    Stock must be projected *from* an immutable, independently pinned packet, including
+    the displayed choice positions. The witness is only an order of these unchanged
+    records: no permutations of choices or fabricated signatures are possible.
+    Each second-slot whitelist is mandatory: empty means shortage, not unrestricted.
+    This is a portfolio calculation, not admission or a legal/empirical calibration.
+    """
+    stock, targets = tuple(stock), tuple(targets)
+    size = 18 if subject == "theory" else 17
+    def ordered(x):
+        return isinstance(x, (list, tuple))
+    if (len(targets) != 2 or not ordered(frozen_keys) or len(frozen_keys) != size
+            or not ordered(second_slot_keys) or len(second_slot_keys) != size):
+        raise ValueError("expected two profiles and complete ordered first/second frame metadata")
+    keys = {s.key for s in stock}
+    if (any(not isinstance(k,str) or k not in keys for k in frozen_keys)
+            or len(set(frozen_keys)) != size):
+        raise ValueError("unknown or duplicate frozen first key")
+    domains = []
+    for cell in second_slot_keys:
+        if (not isinstance(cell,(list,tuple,set,frozenset))
+                or any(not isinstance(k,str) or k not in keys for k in cell)
+                or len(cell) != len(set(cell))):
+            raise ValueError("bad second slot whitelist")
+        domains.append(frozenset(cell))
+    x = _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse,
+               (tuple(frozenset((k,)) for k in frozen_keys), tuple(domains)))
+    if x["state"] == "FEASIBLE":
+        if (x["forms"][0]["keys"] != list(frozen_keys) or
+                any(k not in members for k,members in zip(x["forms"][1]["keys"],domains))):
+            raise RuntimeError("witness violates sealed portfolio order")
+    return {**x, "frozen_first": True, "second_slots_reviewed": True}
+
+
+def _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse, slot_keys):
     """Global witness on actual unmodified stock. No witness unless solved."""
     stock, targets = tuple(stock), tuple(targets)
     if type(require_power_sparse) is not bool or require_power_sparse and subject != "power":
@@ -289,6 +330,12 @@ def solve(subject, stock, targets, *, conflicts=(), max_seconds=15, require_powe
         return {**result, "state": "INFEASIBLE", "proof": "distinct_family_count"}
     model, slots, _ = _make_model(subject, stock, targets, conflicts,
                                     require_power_sparse=require_power_sparse)
+    if slot_keys is not None:
+        # Masks constrain the same model as normal assembly, not two independent
+        # solves with a subtract-and-refill pass. Never broaden a failed mask.
+        for frame, masks in zip(slots, slot_keys, strict=True):
+            for (physical, _, _), allowed in zip(frame, masks, strict=True):
+                model.add(sum(v for i,v in physical if stock[i].key in allowed) == 1)
     solver, state = _run(model, max_seconds)
     if state not in {"FEASIBLE", "OPTIMAL"}:
         return {**result, "state": state, "proof": "cp_sat"}
