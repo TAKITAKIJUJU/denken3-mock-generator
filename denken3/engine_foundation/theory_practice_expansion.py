@@ -74,6 +74,7 @@ def assemble_theory_domain_drill(
     seeds: tuple[int, ...] = (20261231, 20261232, 20261233, 20261234, 20261235),
     exclude_parts: tuple[dict, ...] = (),
     peer_parts: tuple[dict, ...] = (),
+    require_2way: bool = False,
 ) -> dict:
     """Build one fail-closed 5-question New C practice set for a Theory domain."""
     kinds = domain_families(domain)
@@ -82,7 +83,7 @@ def assemble_theory_domain_drill(
     guard_parts = tuple(exclude_parts) + tuple(peer_parts)
     for seed in seeds:
         for k in kinds:
-            row = make_extension(k, seed, corpus)
+            row = make_extension(k, seed, corpus, require_2way=True) if require_2way else make_extension(k, seed, corpus)
             if row.get("status") != "candidate" or row.get("gates_passed") is not True:
                 continue
             if row["case_fingerprint"] in seen_fp:
@@ -103,6 +104,8 @@ def assemble_theory_domain_drill(
     chosen = _select_five(domain, eligible)
 
     # Post-selection peer similarity & visible-only blind verification.
+    if require_2way:
+        from .explanation2way import VERSION as TWOWAY_VERSION, validate_explanation2way
     for idx, item in enumerate(chosen, 1):
         others = tuple(q["stem"] for q in chosen if q is not item)
         peer = max_similarity(item["stem"], others)
@@ -110,12 +113,16 @@ def assemble_theory_domain_drill(
             raise ValueError(f"HOLD: intra-drill peer collision in {domain}")
         if solve_visible({"stem": item["stem"], "choices": item["choices"]}) != item["answer_id"]:
             raise ValueError(f"HOLD: post-projection blind disagreement in {domain}")
+        if require_2way:
+            validate_explanation2way(
+                item.get("explanation2way"), expected_kind="calculation", correct_index=item["answer_index"]
+            )
         item["number"] = idx
         item["points"] = 5
         item["peer_score"] = peer
 
     pos_counts = dict(sorted(Counter(p["answer_index"] for p in chosen).items()))
-    return {
+    out = {
         "schema": "v25-theory-practice-expansion/1",
         "subject": "theory",
         "mode": "practice",
@@ -130,12 +137,16 @@ def assemble_theory_domain_drill(
             "cross_mode_guard": shared_guard(chosen, exclude_parts) if exclude_parts else {"status": "NOT_CHECKED", "pairs": 0},
         },
     }
+    if require_2way:
+        out["explanationPolicy"] = TWOWAY_VERSION
+    return out
 
 
 def assemble_all_expanded_theory_drills(
     corpus: tuple[str, ...],
     *,
     exclude_parts: tuple[dict, ...] = (),
+    require_2way: bool = False,
 ) -> dict:
     """Assemble all 5 expanded Theory New C drill sets (25 items total)."""
     sets = {}
@@ -149,10 +160,11 @@ def assemble_all_expanded_theory_drills(
             seeds=seeds,
             exclude_parts=exclude_parts,
             peer_parts=tuple(all_items),
+            require_2way=require_2way,
         )
         sets[domain] = drill
         all_items.extend(drill["items"])
-    return {
+    bundle = {
         "schema": "v25-theory-practice-expansion-bundle/1",
         "subject": "theory",
         "mode": "practice",
@@ -160,6 +172,10 @@ def assemble_all_expanded_theory_drills(
         "total_items": len(all_items),
         "sets": sets,
     }
+    if require_2way:
+        from .explanation2way import VERSION as TWOWAY_VERSION
+        bundle["explanationPolicy"] = TWOWAY_VERSION
+    return bundle
 
 
 def _active_inventories(exam, practice):

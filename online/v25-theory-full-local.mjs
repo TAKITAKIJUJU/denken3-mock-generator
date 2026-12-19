@@ -6,7 +6,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
-import {components,fingerprint,versions,requireDisplay,summary,inspectDisplayLabels} from "./contracts.mjs";
+import {projectTwoWay,twoWayRequested,components,fingerprint,versions,requireDisplay,summary,inspectDisplayLabels} from "./contracts.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {put} from "./synthetic.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
@@ -45,6 +45,7 @@ function fixtureRules(doc){
     slots:doc.items.map((x,i)=>({number:String(i+1),section:x.section,group:null,points:x.parts.map(()=>5)}))};
 }
 export async function catalogFor(doc,dir,opts={}){
+  const twoWay=twoWayRequested(doc);
   assertFrame(doc,opts);const original=doc.mode==="original",mode=original?"D":"C";
   const rules=fixtureRules(doc),ruleHash=await fingerprint(rules);
   const rawSvgs=doc.items.map(x=>{
@@ -71,7 +72,8 @@ export async function catalogFor(doc,dir,opts={}){
         assert(nonempty(prompt),"B must have a subquestion");
         const rationales=p.choices.map(c=>c.id===p.answer_id?"独立計算と表示値が一致する。":p.distractor_reasons[c.id]);
         assert(rationales.every(nonempty));
-        return {number:isB?["(a)","(b)"][j]:"",prompt,points:5,correct:p.answer_index+1,lines:p.steps,rationales,columns:[],formula:"",
+        return {number:isB?["(a)","(b)"][j]:"",prompt,points:5,correct:p.answer_index+1,lines:p.steps,rationales,
+          ...projectTwoWay(p,{required:twoWay,expectedKind:x.source_type==="knowledge"?"knowledge":x.source_type==="calculation"?"calculation":undefined}),columns:[],formula:"",
           choices:p.choices.map(c=>({id:c.id,text:c.text,math:"",cells:[]}))};
       })};
     requireDisplay(row,original?"original":"modified",{mode:"synthetic"});

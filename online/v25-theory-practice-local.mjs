@@ -5,7 +5,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
-import {fingerprint,components,versions,inspectDisplayLabels,requireDisplay} from "./contracts.mjs";
+import {projectTwoWay,twoWayRequested,fingerprint,components,versions,inspectDisplayLabels,requireDisplay} from "./contracts.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {put} from "./synthetic.mjs";
 
@@ -19,6 +19,7 @@ export function expandedCatalogFor(input,dir){return projectTheory(input,dir,exp
 // Called only after validating the pinned remedial-only input; no ordinary drill grant is made.
 export function remedialCatalogFor(input,dir){return projectTheory(input,dir,domains,false,true);}
 async function projectTheory(input,dir,labelsByDomain,expanded,remedial=false){
+  const twoWay=!remedial&&twoWayRequested(input);
   assert.equal(input.presentation,"learner","expected private learner projection (never the audit bank)");
   const sets=input.compilation?.sets;
   assert.equal(input.compilation?.status,"PASS");
@@ -40,6 +41,7 @@ async function projectTheory(input,dir,labelsByDomain,expanded,remedial=false){
       const ordered=inspect.errors.includes("E_NUMERIC_ORDER")?inspect.permutation.map(k=>i.choices[k]):i.choices;
       const p={number:"",prompt:"最も適切なものを一つ選べ。",points:5,columns:[],choices:ordered.map(({id,text})=>({id,text,cells:[],math:""})),
         correct:1+ordered.findIndex(c=>c.id===i.answer_id),lines:[...i.steps],formula:"",
+        ...(!remedial ? projectTwoWay(i,{required:twoWay,ordered,expectedKind:"calculation"}) : {}),
         rationales:ordered.map(c=>c.id===i.answer_id?"独立計算と表示値が一致する。":i.distractor_reasons[c.id])};
       assert(p.lines.length&&p.lines.every(s=>typeof s==="string"&&s.trim())&&p.rationales.every(s=>typeof s==="string"&&s.trim()));
       const row={number:"",stem:i.stem,figure:projected[n],solution_figure:"",parts:[p]};

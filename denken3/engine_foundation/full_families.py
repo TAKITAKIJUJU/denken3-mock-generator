@@ -591,7 +591,7 @@ def _reference(k,params):
     return good[0],'lcapy_meter_inverse'
 
 
-def make_extension(kind,seed,corpus,peer_stems=()):
+def make_extension(kind,seed,corpus,peer_stems=(),*,require_2way=False):
     from .full_family_blind import solve_visible
     if kind not in SPEC or type(seed) is not int or not 0<=seed<2**64:raise ValueError('invalid family/seed')
     if not isinstance(corpus,tuple) or len(corpus)!=579:raise ValueError('579 private occurrences required')
@@ -622,14 +622,20 @@ def make_extension(kind,seed,corpus,peer_stems=()):
         row['gates'][stage]='exactly_one_displayed_choice'
         stage='svg';row['svg']=sketch(kind);row['gates'][stage]='schemdraw_generated'
         row.update(status='candidate',gates_passed=True)
+        if require_2way:
+            stage='explanation2way'
+            from .twoway_calculation import project_calculation_2way
+            row=project_calculation_2way(row)
+            row['gates'][stage]='validated'
     except (ArithmeticError,KeyError,TypeError,ValueError,RuntimeError) as exc:
+        if stage=='explanation2way':row.update(status='HOLD',gates_passed=False)
         row['hold']={'stage':stage,'reason':str(exc)};row['gates'][stage]='HOLD'
     return row
 
 
-def generate_extensions(seed,corpus,peer_stems=()):
+def generate_extensions(seed,corpus,peer_stems=(),*,require_2way=False):
     stems=list(peer_stems);out=[]
     for k in KINDS:
-        row=make_extension(k,seed,corpus,stems);out.append(row)
+        row=make_extension(k,seed,corpus,stems,require_2way=require_2way);out.append(row)
         if row['status']=='candidate':stems.append(row['stem'])
     return out

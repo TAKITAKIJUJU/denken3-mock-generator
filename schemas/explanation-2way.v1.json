@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Post-submission two-way explanation v1",
+  "description": "Structural checks only. Additionally call validate_explanation2way with the trusted item kind and zero-based answer index. This checks language, route duplication, numeric substitution, distinct formulas and answer binding; subject correctness is independently verified upstream.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "kind",
+    "fast",
+    "detailed"
+  ],
+  "properties": {
+    "schema": {
+      "const": "explanation-2way/v1"
+    },
+    "kind": {
+      "enum": [
+        "calculation",
+        "knowledge"
+      ]
+    },
+    "fast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "look",
+        "steps",
+        "shortcut",
+        "conditions",
+        "pitfalls"
+      ],
+      "properties": {
+        "look": {
+          "$ref": "#/$defs/plainText"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/plainText"
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "shortcut": {
+          "$ref": "#/$defs/plainText"
+        },
+        "conditions": {
+          "$ref": "#/$defs/plainText"
+        },
+        "pitfalls": {
+          "$ref": "#/$defs/plainText"
+        }
+      }
+    },
+    "detailed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intuition",
+        "symbols",
+        "steps"
+      ],
+      "properties": {
+        "intuition": {
+          "$ref": "#/$defs/plainText"
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "symbol",
+              "meaning"
+            ],
+            "properties": {
+              "symbol": {
+                "$ref": "#/$defs/plainText"
+              },
+              "meaning": {
+                "$ref": "#/$defs/plainText"
+              }
+            }
+          },
+          "minItems": 0,
+          "maxItems": 32
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/plainText"
+              },
+              "math": {
+                "$ref": "#/$defs/plainText"
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 40
+        }
+      }
+    },
+    "select": {
+      "enum": [
+        "true",
+        "false"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/judgment"
+      },
+      "minItems": 5,
+      "maxItems": 5,
+      "prefixItems": [
+        {
+          "properties": {
+            "index": {
+              "const": 0
+            }
+          }
+        },
+        {
+          "properties": {
+            "index": {
+              "const": 1
+            }
+          }
+        },
+        {
+          "properties": {
+            "index": {
+              "const": 2
+            }
+          }
+        },
+        {
+          "properties": {
+            "index": {
+              "const": 3
+            }
+          }
+        },
+        {
+          "properties": {
+            "index": {
+              "const": 4
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "calculation"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "choices": false,
+          "select": false,
+          "detailed": {
+            "properties": {
+              "symbols": {
+                "minItems": 1
+              },
+              "steps": {
+                "minItems": 2,
+                "contains": {
+                  "required": [
+                    "math"
+                  ]
+                },
+                "minContains": 2
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "required": [
+          "select",
+          "choices"
+        ],
+        "if": {
+          "properties": {
+            "select": {
+              "const": "true"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "choices": {
+              "contains": {
+                "properties": {
+                  "correct": {
+                    "const": true
+                  }
+                }
+              },
+              "minContains": 1,
+              "maxContains": 1
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "choices": {
+              "contains": {
+                "properties": {
+                  "correct": {
+                    "const": false
+                  }
+                }
+              },
+              "minContains": 1,
+              "maxContains": 1
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "plainText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "pattern": "\\S"
+    },
+    "judgment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "correct",
+        "reason",
+        "correction"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "correct": {
+          "type": "boolean"
+        },
+        "reason": {
+          "$ref": "#/$defs/plainText"
+        },
+        "correction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/plainText"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "correct": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "correction": {
+                "$ref": "#/$defs/plainText"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "correction": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

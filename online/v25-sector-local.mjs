@@ -5,7 +5,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
-import {components,fingerprint,versions,summary,requireDisplay,inspectDisplayLabels} from "./contracts.mjs";
+import {projectTwoWay,twoWayRequested,components,fingerprint,versions,summary,requireDisplay,inspectDisplayLabels} from "./contracts.mjs";
 import {runtime} from "./test-runtime.mjs";
 import {put} from "./synthetic.mjs";
 const repo=fileURLToPath(new URL("../",import.meta.url));
@@ -50,6 +50,7 @@ function nativeFrame(d){
     a:slots.filter(s=>s.section==="A").map(s=>s.points[0]),required_b:slots.filter(s=>s.section==="B").map(s=>s.points),optional_b:[]},slots};
 }
 export async function catalogFor(d,dir){
+  const twoWay=twoWayRequested(d);
   validateFrame(d);
   const full=d.mode==="original",sub=d.subject,day=d.law_date,label=subjectLabel[sub];
   const rules=full?nativeFrame(d):{schema:"pool-member-v1",subject:sub,legal_reference_day:day};
@@ -67,6 +68,7 @@ export async function catalogFor(d,dir){
         const prompt=b?p.stem.slice(stem.length).trim():"最も適切なものを一つ選べ。";assert(text(prompt));
         const {errors}=inspectDisplayLabels(p.choices.map(c=>c.text),"D");assert(!errors.length,errors.join(";"));
         return {number:b?["(a)","(b)"][i]:"",prompt,points:p.points,correct:p.answer_index+1,lines:p.steps,
+          ...projectTwoWay(p,{required:twoWay,expectedKind:q.source_type==="knowledge"?"knowledge":q.source_type==="calculation"?"calculation":undefined}),
           rationales:p.choices.map(c=>c.id===p.answer_id?"独立検算と表示選択肢が一致する。":p.distractor_reasons[c.id]),
           columns:[],formula:"",choices:p.choices.map(({id,text})=>({id,text,cells:[],math:""}))};
       })};

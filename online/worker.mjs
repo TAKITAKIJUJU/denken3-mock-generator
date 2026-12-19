@@ -1,6 +1,6 @@
 import {analysis} from "./analysis.mjs";
 import {describePools} from "./assembly.mjs";
-import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -97,12 +97,15 @@ function boundedLoader(env) {
 }
 
 function projection(plan, rows) {
+  const twoWayReview=!plan.archive && plan.edition?.mode!=="A" && plan.edition?.mode!=="F" &&
+    plan.assembly?.kind!=="weakness_drill" && plan.generated?.mode!=="F";
   const keys = {};
   const questions = rows.map((q,i) => ({
     ...pick(q,["stem","figure"]), number:q.number || String(i+1), optional:plan.choices.includes(i),
     parts:q.parts.map((p,j) => {
       const slot = `${i+1}.${j+1}`;
       keys[slot] = {...pick(p,["correct","lines","rationales","formula"]), figure:q.solution_figure,
+        ...(twoWayReview && Object.hasOwn(p,"explanation2way") ? {explanation2way:requireTwoWay(p.explanation2way,p.correct-1)} : {}),
         ...(Object.hasOwn(p,"teaching") ? {teaching:pick(p.teaching,["mathml","basis","referenceDay","afterIdea"])} : {})};
       // The display position (not a stable/private choice ID) is the radio value.
       return {...pick(p,["number","prompt","columns","points"]),

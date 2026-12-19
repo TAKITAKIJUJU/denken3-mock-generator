@@ -260,6 +260,265 @@ def _make_model(subject, stock, targets, conflicts, extra_signatures=None, cap=N
     return model, fslots, all_extras
 
 
+def _make_factored_actual_model(subject, stock, targets, conflicts, *,
+                                require_power_sparse=False, fixed_forms=(),
+                                form_symmetry_keys=None):
+    """Exact zero-relaxation reformulation for actual-stock multi-form solves.
+
+    For unfixed forms, all form-level constraints on section A depend only on the
+    chosen set of 14 A items; only the 3-consecutive answer-position constraint
+    depends on A-slot order, and solely through each item's 1..5 answer position.
+    Factoring section A into item-presence booleans yA[j, i] and slot-position
+    booleans pA[j, n, k] eliminates intra-form A-slot permutation symmetries and
+    keeps every 3-consecutive constraint to 3 variables without relaxing any hard
+    constraint. Inter-form symmetry breaking applies solely to unfixed forms with
+    identical targets and caller-verified identical extra constraints.
+    """
+    from ortools.sat.python import cp_model as cp
+
+    model = cp.CpModel()
+    domains = SUBJECT_DOMAINS[subject]
+    nslots = 18 if subject == "theory" else 17
+    key_to_idx = {item.key: idx for idx, item in enumerate(stock)}
+    item_uses = defaultdict(list)
+    fslots = []
+    a_pos_vars = []
+    b_slot_vars = []
+    slot14_idx = [None] * len(targets)
+    factored_a_forms = 0
+
+    for j, target in enumerate(targets):
+        if j < len(fixed_forms):
+            fkeys = fixed_forms[j]
+            if len(fkeys) != nslots or any(k not in key_to_idx for k in fkeys):
+                raise ValueError("invalid fixed form keys")
+            slots = []
+            for n, key in enumerate(fkeys):
+                idx = key_to_idx[key]
+                item = stock[idx]
+                features = defaultdict(list)
+                physical = []
+                if _candidate_fits(item, subject, target, n):
+                    x = model.new_bool_var(f"fix_f{j}_n{n}_i{idx}")
+                    model.add(x == 1)
+                    physical.append((idx, x))
+                    item_uses[idx].append(x)
+                    if item.sparse_verified:
+                        features["sparse", True].append(x)
+                    for name, value in zip(("kind", "domain", "first", "second"),
+                                           (item.kind, item.domain, *item.field_positions)):
+                        features[name, value].append(x)
+                model.add_exactly_one(x for _, x in physical)
+                slots.append((physical, None, features))
+            fslots.append(slots)
+            a_pos_vars.append(None)
+            b_slot_vars.append(None)
+            if require_power_sparse:
+                model.add(sum(v for _, _, fs in slots for v in fs["sparse", True]) >= 1)
+            for section, expect in (("A", target.a), ("B", target.b)):
+                indices = range(14) if section == "A" else range(14, nslots)
+                for k in TYPES:
+                    model.add(sum(v for n in indices for v in slots[n][2]["kind", k]) == expect.get(k, 0))
+            if subject == "theory":
+                for d in domains:
+                    model.add(sum([*slots[16][2]["domain", d], *slots[17][2]["domain", d]]) <= 1)
+            for scored in _routes(subject).values():
+                for d in domains:
+                    c = sum(v for n in scored for v in slots[n][2]["domain", d])
+                    model.add(c >= (2 if subject == "theory" else 1))
+                    model.add(c <= 4)
+                ordered = [(n, p) for n in scored for p in (("first",) if n < 14 else ("first", "second"))]
+                for k in range(1, 6):
+                    counts = [sum(slots[n][2][p, k]) for n, p in ordered]
+                    total = sum(counts)
+                    model.add(total >= (3 if subject == "theory" else 4))
+                    model.add(total <= (5 if subject == "theory" else 4))
+                    for start in range(len(counts) - 2):
+                        model.add(sum(counts[start:start + 3]) <= 2)
+            continue
+
+        factored_a_forms += 1
+        a_phys = []
+        a_by_kind = defaultdict(list)
+        a_by_domain = defaultdict(list)
+        a_by_pos = defaultdict(list)
+        sparse_vars = []
+        for idx, item in enumerate(stock):
+            if not _candidate_fits(item, subject, target, 0):
+                continue
+            y = model.new_bool_var(f"yA_f{j}_i{idx}")
+            a_phys.append((idx, y))
+            item_uses[idx].append(y)
+            a_by_kind[item.kind].append(y)
+            a_by_domain[item.domain].append(y)
+            a_by_pos[item.field_positions[0]].append(y)
+            if item.sparse_verified:
+                sparse_vars.append(y)
+        model.add(sum(y for _, y in a_phys) == 14)
+        for k in TYPES:
+            model.add(sum(a_by_kind[k]) == target.a.get(k, 0))
+
+        p_a = {}
+        for n in range(14):
+            row_p = []
+            for k in range(1, 6):
+                pv = model.new_bool_var(f"pA_f{j}_n{n}_k{k}")
+                p_a[n, k] = pv
+                row_p.append(pv)
+            model.add_exactly_one(row_p)
+        for k in range(1, 6):
+            model.add(sum(p_a[n, k] for n in range(14)) == sum(a_by_pos[k]))
+
+        b_by_kind = defaultdict(list)
+        b_domain_at = defaultdict(lambda: defaultdict(list))
+        b_pos_var = {}
+        b_slots_j = {}
+        slots = [(a_phys, None, {})]
+        for n in range(14, nslots):
+            phys = []
+            pos_lists = {(p_idx, k): [] for p_idx in (0, 1) for k in range(1, 6)}
+            for idx, item in enumerate(stock):
+                if not _candidate_fits(item, subject, target, n):
+                    continue
+                x = model.new_bool_var(f"xB_f{j}_n{n}_i{idx}")
+                phys.append((idx, x))
+                item_uses[idx].append(x)
+                b_by_kind[item.kind].append(x)
+                b_domain_at[n][item.domain].append(x)
+                pos_lists[0, item.field_positions[0]].append(x)
+                pos_lists[1, item.field_positions[1]].append(x)
+                if item.sparse_verified:
+                    sparse_vars.append(x)
+            model.add_exactly_one(x for _, x in phys)
+            b_slots_j[n] = phys
+            slots.append((phys, None, {}))
+            for p_idx in (0, 1):
+                for k in range(1, 6):
+                    if pos_lists[p_idx, k]:
+                        bv = model.new_bool_var(f"pB_f{j}_n{n}_p{p_idx}_k{k}")
+                        model.add(bv == sum(pos_lists[p_idx, k]))
+                    else:
+                        bv = model.new_constant(0)
+                    b_pos_var[n, p_idx, k] = bv
+            if n == 14 and phys:
+                slot14_idx[j] = sum(idx * x for idx, x in phys)
+
+        for k in TYPES:
+            model.add(sum(b_by_kind[k]) == target.b.get(k, 0))
+        if require_power_sparse:
+            model.add(sum(sparse_vars) >= 1)
+        if subject == "theory":
+            for d in domains:
+                model.add(sum(b_domain_at[16][d]) + sum(b_domain_at[17][d]) <= 1)
+
+        for scored in _routes(subject).values():
+            b_scored = [n for n in scored if n >= 14]
+            for d in domains:
+                c = sum(a_by_domain[d]) + sum(v for n in b_scored for v in b_domain_at[n][d])
+                model.add(c >= (2 if subject == "theory" else 1))
+                model.add(c <= 4)
+            for k in range(1, 6):
+                seq = [p_a[n, k] for n in range(14)]
+                for n in b_scored:
+                    seq.append(b_pos_var[n, 0, k])
+                    seq.append(b_pos_var[n, 1, k])
+                total = sum(a_by_pos[k]) + sum(b_pos_var[n, p_idx, k] for n in b_scored for p_idx in (0, 1))
+                model.add(total >= (3 if subject == "theory" else 4))
+                model.add(total <= (5 if subject == "theory" else 4))
+                for start in range(len(seq) - 2):
+                    model.add(seq[start] + seq[start + 1] + seq[start + 2] <= 2)
+
+        fslots.append(slots)
+        a_pos_vars.append(p_a)
+        b_slot_vars.append(b_slots_j)
+
+    u = {}
+    by_family = defaultdict(list)
+    for idx, item in enumerate(stock):
+        xs = item_uses[idx]
+        if not xs:
+            continue
+        if len(xs) == 1:
+            u[idx] = xs[0]
+        else:
+            uv = model.new_bool_var(f"u_{idx}")
+            model.add(sum(xs) == uv)
+            u[idx] = uv
+        by_family[item.family].append(u[idx])
+    for fvars in by_family.values():
+        if len(fvars) > 1:
+            model.add_at_most_one(fvars)
+    for left, right in conflicts:
+        li, ri = key_to_idx[left], key_to_idx[right]
+        if li in u and ri in u:
+            model.add(u[li] + u[ri] <= 1)
+
+    symmetry_pairs = 0
+    if form_symmetry_keys is not None:
+        if len(form_symmetry_keys) != len(targets):
+            raise ValueError("invalid form symmetry metadata")
+        groups = defaultdict(list)
+        for j in range(len(fixed_forms), len(targets)):
+            if slot14_idx[j] is None:
+                continue
+            t = targets[j]
+            sig = (tuple(sorted(t.a.items())), tuple(sorted(t.b.items())), t.b_slots, form_symmetry_keys[j])
+            groups[sig].append(j)
+        for js in groups.values():
+            for j1, j2 in zip(js, js[1:]):
+                model.add(slot14_idx[j1] < slot14_idx[j2])
+                symmetry_pairs += 1
+
+    return model, fslots, a_pos_vars, b_slot_vars, factored_a_forms, symmetry_pairs
+
+
+def _verify_actual_witness(subject, stock, targets, conflicts, chosen_forms, *,
+                           require_power_sparse=False, fixed_forms=()):
+    """Independent post-solve verification of every hard assembly constraint."""
+    domains = SUBJECT_DOMAINS[subject]
+    nslots = 18 if subject == "theory" else 17
+    used_keys, used_families = set(), set()
+    if len(chosen_forms) != len(targets):
+        raise RuntimeError("witness form count mismatch")
+    for j, (target, chosen) in enumerate(zip(targets, chosen_forms, strict=True)):
+        if len(chosen) != nslots:
+            raise RuntimeError("witness slot count mismatch")
+        if j < len(fixed_forms) and tuple(item.key for item in chosen) != tuple(fixed_forms[j]):
+            raise RuntimeError("witness violates fixed prefix order")
+        for item in chosen:
+            if item.key in used_keys or item.family in used_families:
+                raise RuntimeError("witness repeats item or family")
+            used_keys.add(item.key)
+            used_families.add(item.family)
+        if any(item.section != "A" for item in chosen[:14]) or any(item.section != "B" for item in chosen[14:]):
+            raise RuntimeError("witness section mismatch")
+        for sec_items, expect in ((chosen[:14], target.a), (chosen[14:], target.b)):
+            c = Counter(item.kind for item in sec_items)
+            if any(c[k] != expect.get(k, 0) for k in TYPES):
+                raise RuntimeError("witness kind count mismatch")
+        if subject == "theory":
+            if tuple(item.kind for item in chosen[14:]) != target.b_slots:
+                raise RuntimeError("witness B slot kind mismatch")
+            if chosen[16].domain == chosen[17].domain:
+                raise RuntimeError("witness elective B domains collide")
+        if require_power_sparse and not any(item.sparse_verified for item in chosen):
+            raise RuntimeError("witness missing sparse-LU requirement")
+        for scored in _routes(subject).values():
+            dc = Counter(chosen[n].domain for n in scored)
+            if any(not ((2 if subject == "theory" else 1) <= dc[d] <= 4) for d in domains):
+                raise RuntimeError("witness domain count out of bounds")
+            seq = [pos for n in scored for pos in chosen[n].field_positions]
+            pc = Counter(seq)
+            lo, hi = (3, 5) if subject == "theory" else (4, 4)
+            if any(not (lo <= pc[k] <= hi) for k in range(1, 6)):
+                raise RuntimeError("witness answer position count out of bounds")
+            if any(seq[i] == seq[i + 1] == seq[i + 2] for i in range(len(seq) - 2)):
+                raise RuntimeError("witness has three consecutive identical answer positions")
+    for left, right in conflicts:
+        if left in used_keys and right in used_keys:
+            raise RuntimeError("witness violates conflict pair")
+
+
 def _run(model, max_seconds):
     from ortools.sat.python import cp_model as cp
 
@@ -314,7 +573,8 @@ def solve_frozen_pair(subject, stock, targets, *, frozen_keys, second_slot_keys,
     return {**x, "frozen_first": True, "second_slots_reviewed": True}
 
 
-def _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse, slot_keys):
+def _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse, slot_keys,
+           *, constrain_actual=None, fixed_forms=(), form_symmetry_keys=None):
     """Global witness on actual unmodified stock. No witness unless solved."""
     stock, targets = tuple(stock), tuple(targets)
     if type(require_power_sparse) is not bool or require_power_sparse and subject != "power":
@@ -328,20 +588,68 @@ def _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse
               "requires_verified_sparse_lu": require_power_sparse}
     if lower > 0:
         return {**result, "state": "INFEASIBLE", "proof": "distinct_family_count"}
-    model, slots, _ = _make_model(subject, stock, targets, conflicts,
-                                    require_power_sparse=require_power_sparse)
     if slot_keys is not None:
+        model, slots, _ = _make_model(subject, stock, targets, conflicts,
+                                      require_power_sparse=require_power_sparse)
         # Masks constrain the same model as normal assembly, not two independent
         # solves with a subtract-and-refill pass. Never broaden a failed mask.
         for frame, masks in zip(slots, slot_keys, strict=True):
             for (physical, _, _), allowed in zip(frame, masks, strict=True):
-                model.add(sum(v for i,v in physical if stock[i].key in allowed) == 1)
+                model.add(sum(v for i, v in physical if stock[i].key in allowed) == 1)
+        if constrain_actual is not None:
+            constrain_actual(model, slots)
+        a_pos_vars = b_slot_vars = None
+        factored_a_forms = symmetry_pairs = 0
+    else:
+        sym_keys = form_symmetry_keys
+        if sym_keys is None and constrain_actual is None:
+            sym_keys = (None,) * len(targets)
+        model, slots, a_pos_vars, b_slot_vars, factored_a_forms, symmetry_pairs = _make_factored_actual_model(
+            subject, stock, targets, conflicts,
+            require_power_sparse=require_power_sparse,
+            fixed_forms=fixed_forms,
+            form_symmetry_keys=sym_keys,
+        )
+        if constrain_actual is not None:
+            # The guarded unified path adds constraints to THIS actual-stock model.
+            # Never apply them to the hypothetical shortage/extra-signature model.
+            constrain_actual(model, slots)
     solver, state = _run(model, max_seconds)
+    diagnostics = {
+        "raw_status": state,
+        "variables": len(model.proto.variables),
+        "constraints": len(model.proto.constraints),
+        "branches": solver.num_branches,
+        "conflicts": solver.num_conflicts,
+        "wall_seconds": round(solver.wall_time, 6),
+        "factored_a_forms": factored_a_forms,
+        "symmetry_pairs": symmetry_pairs,
+    }
     if state not in {"FEASIBLE", "OPTIMAL"}:
-        return {**result, "state": state, "proof": "cp_sat"}
+        return {**result, "state": state, "proof": "cp_sat", "solver_diagnostics": diagnostics}
+    nslots = 18 if subject == "theory" else 17
+    chosen_forms = []
     forms = []
-    for target, rows in zip(targets, slots):
-        chosen = [next(stock[i] for i,v in pairs if solver.value(v)) for pairs,_,_ in rows]
+    for j, (target, rows) in enumerate(zip(targets, slots, strict=True)):
+        if a_pos_vars is None or a_pos_vars[j] is None:
+            chosen = [next(stock[i] for i, v in pairs if solver.value(v)) for pairs, _, _ in rows]
+        else:
+            a_phys = rows[0][0]
+            by_pos = defaultdict(list)
+            for idx, y in a_phys:
+                if solver.value(y):
+                    by_pos[stock[idx].field_positions[0]].append(stock[idx])
+            p_a = a_pos_vars[j]
+            a_chosen = []
+            for n in range(14):
+                k = next(k for k in range(1, 6) if solver.value(p_a[n, k]))
+                a_chosen.append(by_pos[k].pop(0))
+            b_chosen = [
+                next(stock[idx] for idx, x in b_slot_vars[j][n] if solver.value(x))
+                for n in range(14, nslots)
+            ]
+            chosen = a_chosen + b_chosen
+        chosen_forms.append(chosen)
         form = {"sitting": target.sitting, "keys": [item.key for item in chosen],
                 "offered_majors": len(chosen), "scored_routes": {},
                 "verified_sparse_lu_majors": sum(item.sparse_verified for item in chosen)}
@@ -350,7 +658,11 @@ def _solve(subject, stock, targets, conflicts, max_seconds, require_power_sparse
                 "scored_majors": len(seq), "score_fields": sum(len(chosen[n].field_positions) for n in seq),
                 "points": 100, "time_minutes": 90}
         forms.append(form)
-    return {**result, "state": "FEASIBLE", "solver_state": state, "forms": forms, "proof": "cp_sat"}
+    _verify_actual_witness(subject, stock, targets, conflicts, chosen_forms,
+                           require_power_sparse=require_power_sparse,
+                           fixed_forms=fixed_forms if slot_keys is None else ())
+    return {**result, "state": "FEASIBLE", "solver_state": state, "forms": forms,
+            "proof": "cp_sat", "solver_diagnostics": diagnostics}
 
 
 def shortfall(subject, stock, targets, *, extras_cap=48, signatures=None, conflicts=(),

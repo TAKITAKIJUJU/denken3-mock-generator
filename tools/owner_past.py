@@ -14,6 +14,10 @@ parser.add_argument("pdfdir", type=Path)
 parser.add_argument("law_links", type=Path)
 parser.add_argument("--extend31", action="store_true")
 parser.add_argument("--law-review-zip", type=Path, help="audited private review; separate staging outputs")
+parser.add_argument("--html-explanations-only", action="store_true",
+                    help="post-cutover private staging only; suppress all non-HTML explanation channels")
+parser.add_argument("--html-export-manifest-sha256",
+                    help="independently verified raw SHA-256 of the owner's 550-source manifest.json")
 args = parser.parse_args()
 root, pdfdir, extend = args.root, args.pdfdir, args.extend31
 
@@ -24,9 +28,53 @@ if len(registry) != 119 or len(links) != 253:
     raise ValueError('law registry mismatch')
 review = load_review(args.law_review_zip, registry) if args.law_review_zip else None
 protected = registry.keys() - (review.released if review else set())
-out=root/'owner'
+strict = args.html_explanations_only
+if bool(args.html_export_manifest_sha256) != strict:
+    parser.error("--html-explanations-only and --html-export-manifest-sha256 must be supplied together")
+
+SUBJECTS = (("power", "電力"), ("theory", "理論"), ("law", "法規"))
+HTML_MAJOR_COUNTS = {"theory":306, "power":153, "law":91}
+
+def verified_export():
+    """Pin original HTML-derived packet, not a count from the DB. No ID list in Git."""
+    raw = (root/"manifest.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != args.html_export_manifest_sha256:
+        raise ValueError("HTML export manifest digest")
+    manifest = json.loads(raw)
+    files = {row["file"]:row for row in manifest["files"]}
+    needed = {"law_svg_figures.json", "assets_manifest.json",
+              *(sub+"_explanations.json" for sub in HTML_MAJOR_COUNTS)}
+    if (set(files) != needed or len(files) != len(manifest["files"]) or
+        manifest["total_problems"] != sum(HTML_MAJOR_COUNTS.values()) or
+        set(manifest["subjects"]) != set(HTML_MAJOR_COUNTS)):
+        raise ValueError("HTML export inventory")
+    docs = {}
+    for name in sorted(needed):  # fixed allowlist, never paths from export
+        payload = gzip.decompress((root/(name+".gz")).read_bytes())
+        if len(payload) != files[name]["bytes"] or hashlib.sha256(payload).hexdigest() != files[name]["sha256"]:
+            raise ValueError("HTML source digest")
+        docs[name[:-5]] = json.loads(payload)
+    for sub, expected in HTML_MAJOR_COUNTS.items():
+        name = sub+"_explanations"
+        spec = manifest["subjects"][sub]
+        rows = docs[name]["problems"]
+        if (spec["file"] != name+".json" or spec["problems"] != expected or
+            len(rows) != expected or any(r.get("subject") != sub or not isinstance(r.get("id"),str)
+                or not r["id"].strip() for r in rows) or len({r["id"] for r in rows}) != expected):
+            raise ValueError("HTML source identities or counts")
+    return docs
+
+verified = verified_export() if strict else {}
+# Never overwrite the fixed release pack, previously frozen attempts or another staged run.
+target = root
+if strict:
+    target = root/("html-only-"+("31" if extend else "15")+("-reviewed" if review else ""))
+    target.mkdir(mode=0o700, exist_ok=False)
+out = target/"owner"
 out.mkdir(exist_ok=True)
 def read(n):
+    if strict:
+        return verified[n]
     return json.loads(gzip.decompress((root/(n+'.json.gz')).read_bytes()))
 def flatten(x):
     if isinstance(x,str):return [normalize_reason(x.strip())] if x.strip() else []
@@ -102,7 +150,62 @@ def math_block(s):
 
 active=json.loads((root/'active.json').read_text())
 pin=active[0]['pin']
-if args.law_review_zip and extend:
+def official_html_free(record):
+    """The four nonarchive courses otherwise bypass this importer and expose static lessons."""
+    sub, year, term = record["subject"], record["year"], record["term"]
+    if sub not in ("power", "theory") or record.get("kind") != "past" or record.get("archive"):
+        raise ValueError("unexpected launch edition")
+    matches = [a for a in active if a["p"]["subject"] == sub and a["year"] == year and a["term"] == term]
+    if (len(matches) != 1 or matches[0]["pin"] != record["catalog"] or
+        matches[0]["keys"] != record["keys"] or matches[0]["index"] != record["index"]):
+        raise ValueError("unverified launch binding")
+    src = matches[0]
+    day = str(src["p"]["session"]).replace("-","")
+    key = day+"-"+sub
+    pins = json.loads((Path(__file__).resolve().parents[1]/"online"/"official-digests.json").read_text())
+    if key not in pins:
+        raise ValueError("unrecognized official asset")
+    raw = (root/(key+".json")).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != pins[key]:
+        raise ValueError("official asset digest")
+    data = json.loads(raw)
+    qs = data["questions"]
+    if (data["subject"] != sub or str(data["day"]) != day or
+        not len(qs) == len(src["answers"]) == len(record["keys"]) == (18 if sub=="theory" else 17)):
+        raise ValueError("official edition shape")
+    found = index(read(sub+"_explanations"))
+    rows = []
+    for i,q in enumerate(qs,1):
+        # This legacy key-only path is verified rich-free by past_launch.stage.
+        if found.get((year,term,i)) or q["number"] != i:
+            raise ValueError("unresolved official HTML source or order")
+        answers = src["answers"][i-1]
+        if [p["correct"] for p in q["parts"]] != answers or len(answers) != (1 if i<=14 else 2):
+            raise ValueError("official answer drift")
+        parts = []
+        for j,qp in enumerate(q["parts"]):
+            n = "" if i<=14 else ("(a)","(b)")[j]
+            if qp["number"] != n or qp["points"] != 5 or type(qp["correct"]) is not int or not 1<=qp["correct"]<=5:
+                raise ValueError("official rubric drift")
+            parts.append(dict(number=n,points=5,correct=qp["correct"],prompt="原図"+n+"の選択肢番号を選んでください。",
+                columns=[],choices=[dict(id="printed-"+str(k),text="原図の（"+str(k)+"）",cells=[],math="") for k in range(1,6)],
+                lines=[],rationales=[],formula="",conclusion="",imported=None))
+        stem = ("出典：令和"+str(year-2018)+"年度"+("上期" if term=="first" else "下期")+
+                " 第三種電気主任技術者試験（筆記）"+dict(SUBJECTS)[sub]+" 問"+str(i)+"（電気技術者試験センター）")
+        rows.append(dict(number=str(i),stem=stem,figure=q["figure"],solution_figure="",parts=parts))
+    blob = gzip.compress(json.dumps(rows,ensure_ascii=False,separators=(",",":")).encode(),mtime=0)
+    digest = hashlib.sha256(blob).hexdigest()
+    (out/(digest+".gz")).write_bytes(blob)
+    choices = [16,17] if sub=="theory" else []
+    counts = [len(q["parts"]) for q in rows]
+    return dict(index=record["index"],catalog=record["catalog"],subject=sub,year=year,term=term,title=record["title"],
+                kind="past",archive=digest,choices=choices,maximum=100,count=len(rows),listed=sum(counts),graded=20,
+                seconds=5400,optional=len(choices),numbers=[q["number"] for q in rows],partCounts=counts)
+
+if strict:
+    # Rebuild from origin for both year windows; never inherit resolved/old archive explanations.
+    manifest = [official_html_free(r) for r in json.loads((root/"launch.json").read_text())]
+elif args.law_review_zip and extend:
     # The first reviewed pass resolves displayed MathML directly. Do not run the
     # historical 239-reference retrofit or reuse the unreviewed resolved.json.
     manifest=json.loads((root/'papers-reviewed.json').read_text())
@@ -112,7 +215,8 @@ else:
         raise ValueError('expected released 15-year base with restored math')
 holds=[]
 stats=collections.Counter()
-for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
+windows = (False,True) if strict and extend else (extend,)
+for old,sub,ja in ((window,s,j) for window in windows for s,j in SUBJECTS):
     law=sub=='law'
     data=read(sub+'_explanations')
     rich=index(data)
@@ -120,7 +224,7 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
     with Path('data/past_exams', sub+'.jsonl').open() as source:
         for r in map(json.loads,source):
             y,t,n=r['year'],r['period'],r['question_no']
-            if ((1996<=(y or 0)<=2011) if extend else (2012<=(y or 0)<=2026)) and t!='unknown':
+            if ((1996<=(y or 0)<=2011) if old else (2012<=(y or 0)<=2026)) and t!='unknown':
                 db[y,t,n].append(r)
     courses=collections.defaultdict(list)
     for k,rows in sorted(db.items()):
@@ -158,7 +262,8 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         if official:
             label='公式筆記'
             q=json.loads((root/(str(official['day'])+'-law.json')).read_text())['questions'][n-1]
-            lesson=json.load(open('online/official-lessons.json'))[str(official['day'])+'-law'][n-1]
+            lesson=([None]*(len(keys)+2) if strict else
+                    json.loads(Path('online/official-lessons.json').read_text())[str(official['day'])+'-law'][n-1])
             parts=[dict(prompt='',choices=['原図の（'+str(i)+'）' for i in range(1,6)],explanation=lesson[2+j]) for j in range(len(keys))]
             stem='電気技術者試験センター　'+str(y)+'年度'+('上期' if t=='first' else '下期')+' 筆記 法規 問'+str(n)
             figure=q['figure']
@@ -170,20 +275,34 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
         assert len(keys)==len(parts) and len(figure)<=500000
         body=[]
         for j,(key,p) in enumerate(zip(keys,parts)):
-            lines=flatten(p['explanation']) or flatten(p.get('reasons'))
-            if not lines:lines=['DB収録解説なし']
+            lines=[] if strict else (flatten(p['explanation']) or flatten(p.get('reasons')) or ['DB収録解説なし'])
             tabs=None
-            if x and j in valid:
+            # Non-law HTML tabs are major-wide, not per subpart. Do not show a sibling's
+            # explanation for partial/multiple/held grading or ambiguous subpart order.
+            covered = True
+            if strict and x and law:
+                part = x['subquestions'][j]
+                covered = (review is not None and len(x['subquestions'])==len(keys) and
+                           part.get('allowed') is True and not part.get('hold') and
+                           type(part.get('key')) is int and part['key']==key)
+            if strict and x and not law:
+                ans = x['answers']
+                labels = [str(a[0]).strip('()').lower() for a in ans]
+                covered = (len(ans)==len(keys) and len(valid)==len(keys) and
+                           ((len(keys)==1 and labels[0] not in ('a','b')) or labels==['a','b']) and
+                           all(len(a[1])==1 and type(a[1][0]) is int for a in ans))
+            if x and j in valid and covered:
                 tabs=lawtabs(x['subquestions'][j],data['common_blocks']) if law else [x['tabs'][a+'_html'] for a in ['easy','tactical']]
                 assert all(tabs)
             points=([6] if n<=10 else [6,7] if n<13 else [7,7])[j] if law and y>=2003 else 5
             conclusion='正答は'+chr(0x245f+key)+'です。'
             lint_knowledge(key,conclusion,[])
+            if strict: conclusion=''
             assert len(p['choices'])==5 and all(p['choices'])
             body.append(dict(number=('(a)','(b)')[j] if len(keys)>1 else '',correct=key,points=points,
                 choices=[dict(text=s,cells=[],math='') for s in p['choices']],columns=[],prompt=p['prompt'] or '',
                 lines=lines,formula='',rationales=[],imported=tabs,conclusion=conclusion,**({"day":src["p"]["legal_reference_day"]} if official else {})))
-        stats[sub,bool(x)]+=1
+        stats[sub,any(part["imported"] for part in body) if strict else bool(x)]+=1
         if y<2003:label+='　'+r['section']+'問題'
         courses[y,t].append(dict(number=str(n),stem=label+'　'+stem,figure=figure,solution_figure='',parts=body))
     for (year,term),rows in courses.items():
@@ -200,6 +319,6 @@ for sub,ja in [('power','電力'),('theory','理論'),('law','法規')]:
             archive=digest,choices=choices,maximum=maximum,count=len(rows),listed=listed,graded=listed-(2 if choices else 0),
             seconds=3900 if law else 5400,optional=len(choices),numbers=[r['number'] for r in rows],partCounts=[len(r['parts']) for r in rows]))
 suffix = "-reviewed" if args.law_review_zip else ""
-(root/(('all31' if extend else 'papers')+suffix+'.json')).write_text(json.dumps(manifest,ensure_ascii=False))
-(root/(('holds31extra' if extend else 'holds')+suffix+'.json')).write_text(json.dumps(holds))
+(target/(('all31' if extend else 'papers')+suffix+'.json')).write_text(json.dumps(manifest,ensure_ascii=False))
+(target/(('holds31extra' if extend else 'holds')+suffix+'.json')).write_text(json.dumps(holds))
 print(stats,collections.Counter((x[0],x[-1])for x in holds))

@@ -303,7 +303,8 @@ export async function versions(q,rules) {
     // Keep old editions byte-identical. For new rows, math, basis, applicability
     // date and reading order are part of the separately versioned explanation.
     explanation:await fingerprint(parts.map(p=>[p.lines,p.rationales,p.formula,
-      ...(Object.hasOwn(p,"teaching") ? [p.teaching] : [])])),
+      ...(Object.hasOwn(p,"teaching") ? [p.teaching] : []),
+      ...(Object.hasOwn(p,"explanation2way") ? [{explanation2way:p.explanation2way}] : [])])),
     scoring:await fingerprint([rules,parts.map(({points,correct})=>[points,correct])]),
   };
 }
@@ -577,7 +578,84 @@ export function inspectDisplayLabels(options,mode="D") {
   return {kind,values,order,permutation,errors,review_required:Boolean(review || errors.length)};
 }
 
+// Plain data only; never embed learner-provided HTML into an explanation.
+export const twoWaySchema = "explanation-2way/v1";
+function validTwoWayView(v, oneBasedKey) {
+  const keys = (o, req, opt = []) => o != null && typeof o === "object" && !Array.isArray(o)
+    && req.every(k => Object.hasOwn(o, k)) && Object.keys(o).every(k => req.includes(k) || opt.includes(k));
+  const key = s => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{S}]/gu, "");
+  const validText = s => typeof s === "string" && s.length > 0 && [...s].length <= 2048
+    && /[\p{L}\p{N}]/u.test(s) && !/[\p{Cf}\p{Cs}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(s)
+    && !/<\s*(?:\/?[a-z][\w:-]*(?:\s+[^<>]*?)?\/?|![^<>]*)\s*>/iu.test(s.normalize("NFKC"))
+    && !/微積分|微分|積分|積和公式|非負|偶関数/.test(key(s))
+    && !["tbd","todo","none","null","未記入","未確認","省略","同上","略","なし","na","未作成","該当なし","dummy"].includes(key(s));
+  const sized = (a, min, max) => Array.isArray(a) && a.length >= min && a.length <= max
+    && Array.from({length:a.length}, (_,i) => Object.hasOwn(a,i)).every(Boolean);
+  const unique = a => new Set(a.map(key)).size === a.length;
+  if (!keys(v, ["schema","kind","fast","detailed"], ["select","choices"]) || v.schema !== "explanation-2way/v1"
+      || !["calculation","knowledge"].includes(v.kind) || !/^[1-5]$/.test(String(oneBasedKey))) return false;
+  const f = v.fast, d = v.detailed, calc = v.kind === "calculation";
+  if (!keys(f,["look","steps","shortcut","conditions","pitfalls"]) || !keys(d,["intuition","symbols","steps"])
+      || ![f.look,f.shortcut,f.conditions,f.pitfalls,d.intuition].every(validText)
+      || !sized(f.steps,1,5) || !f.steps.every(validText) || !unique(f.steps)
+      || !sized(d.symbols,calc ? 1 : 0,32) || !d.symbols.every(r => keys(r,["symbol","meaning"])
+            && validText(r.symbol) && validText(r.meaning) && key(r.symbol) !== key(r.meaning))
+      || !unique(d.symbols.map(r => r.symbol))
+      || !sized(d.steps,calc ? 2 : 1,40) || !d.steps.every(r => keys(r,["text"],["math"])
+            && validText(r.text) && (!Object.hasOwn(r,"math") || validText(r.math)))
+      || !unique(d.steps.map(r => r.text))) return false;
+  const details = [d.intuition,...d.steps.map(r=>r.text)].map(key);
+  const shortKeys=f.steps.map(key), longKey=details.join("");
+  if (longKey.includes(shortKeys.join("")) || [f.look,f.shortcut,f.conditions,f.pitfalls,...f.steps].some(t=>details.includes(key(t)))
+    || shortKeys.every(t=>[...t].length>=8&&longKey.includes(t))) return false;
+  if (calc) {
+    const equations = d.steps.filter(r=>Object.hasOwn(r,"math")).map(r=>r.math.normalize("NFKC"));
+    const sides = eq => eq.split(/[=≈≒]/u);
+    return !Object.hasOwn(v,"select") && !Object.hasOwn(v,"choices") && equations.length >= 2 &&
+      new Set(equations.map(eq=>eq.replace(/\s/gu,""))).size===equations.length
+      && equations.every(eq=>sides(eq).length >= 2 && sides(eq).every(s=>/[\p{L}\p{N}]/u.test(s)))
+      && equations.some(eq=>sides(eq).some(s=>
+            (s.match(/(?<![\p{L}\p{N}_.])(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?/gu)||[]).length >= 2
+            && /[+×÷*/^√²³−–-]|(?:sqrt|sin|cos|tan)\s*\(/.test(s)));
+  }
+  if (!["true","false"].includes(v.select) || !sized(v.choices,5,5)
+      || !v.choices.every((r,i)=>keys(r,["index","correct","reason","correction"]) && r.index === i
+        && typeof r.correct === "boolean" && validText(r.reason) && (r.correct ? r.correction === null :
+           validText(r.correction) && key(r.correction) !== key(r.reason))) || !unique(v.choices.map(r=>r.reason))) return false;
+  const matches = v.choices.filter(r=>r.correct === (v.select === "true"));
+  return matches.length === 1 && matches[0].index + 1 === Number(oneBasedKey);
+}
+export function requireTwoWay(x, correctIndex, expectedKind) {
+  assert(Number.isSafeInteger(correctIndex) && correctIndex>=0 && correctIndex<5 &&
+    (expectedKind===undefined||expectedKind===x?.kind) && validTwoWayView(x,correctIndex+1),
+    "HOLD_EXPLANATION_2WAY");
+  return x;
+}
+// Bind to display order, not authored array position. New-format objects may
+// not fall back to single-track rendering if any scored subpart is missing.
+export function twoWayRequested(doc){
+  const parts=(doc?.items??[]).flatMap(q=>q.parts??[q]);
+  if(Object.hasOwn(doc,"explanationPolicy"))assert(doc.explanationPolicy===twoWaySchema,"HOLD_EXPLANATION_2WAY");
+  return doc.explanationPolicy===twoWaySchema||parts.some(p=>Object.hasOwn(p,"explanation2way"));
+}
+export function projectTwoWay(part,{required=false,ordered=part.choices,expectedKind}={}){
+  if(!required&&!Object.hasOwn(part,"explanation2way"))return {};
+  const x=requireTwoWay(part.explanation2way,part.answer_index,expectedKind);
+  const indices=ordered.map(c=>part.choices.findIndex(p=>p.id===c.id));
+  assert(indices.length===5&&new Set(indices).size===5&&indices.every(i=>i>=0)&&
+    typeof part.answer_id==="string"&&part.choices[part.answer_index]?.id===part.answer_id,"HOLD_EXPLANATION_2WAY");
+  const y=x.kind==="knowledge"?{...x,choices:indices.map((k,i)=>({...x.choices[k],index:i}))}:x;
+  return {explanation2way:requireTwoWay(y,indices.indexOf(part.answer_index),expectedKind)};
+}
+
 export function requireDisplay(q,origin,auth) {
+  const hasTwoWay=q.parts.some(p=>Object.hasOwn(p,"explanation2way"));
+  if(hasTwoWay||Object.hasOwn(q,"explanationPolicy")){
+    // A future mixed form may include a past-sourced row; origin is not
+    // its presentation mode. The Worker withholds this in past-only mode.
+    assert(!Object.hasOwn(q,"explanationPolicy")||q.explanationPolicy===twoWaySchema,"HOLD_EXPLANATION_2WAY");
+    for(const part of q.parts)requireTwoWay(part.explanation2way,part.correct-1);
+  }
   // New-format post-submit supplements are version-bound. Do not reinterpret
   // legacy parts that never included them; validate even a signed new part.
   for (const part of q.parts) {

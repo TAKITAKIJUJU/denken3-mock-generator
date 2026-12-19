@@ -103,6 +103,15 @@ def project_question(entry: VerifiedItem, slot: dict):
 
 def schema2_versions(question: dict, sitting_rules: dict):
     """Compute the 4 component SHA-256 digests expected by online/contracts.mjs."""
+    from .engine_foundation.explanation2way import validate_explanation2way
+    parts = question["parts"]
+    if "explanationPolicy" in question or any("explanation2way" in p for p in parts):
+        if question.get("explanationPolicy", "explanation-2way/v1") != "explanation-2way/v1":
+            raise ValueError("HOLD_EXPLANATION_2WAY")
+        for part in parts:
+            if "explanation2way" not in part:
+                raise ValueError("HOLD_EXPLANATION_2WAY")
+            validate_explanation2way(part["explanation2way"], correct_index=part["correct"] - 1)
     return {
         "body": digest([
             question["number"],
@@ -112,6 +121,7 @@ def schema2_versions(question: dict, sitting_rules: dict):
         "figures": digest([question["figure"], question["solution_figure"]]),
         "explanation": digest([[p["lines"], p["rationales"], p["formula"]]
                                + ([p["teaching"]] if "teaching" in p else [])
+                               + ([{"explanation2way": p["explanation2way"]}] if "explanation2way" in p else [])
                                for p in question["parts"]]),
         "scoring": digest([sitting_rules, [[p["points"], p["correct"]] for p in question["parts"]]]),
     }

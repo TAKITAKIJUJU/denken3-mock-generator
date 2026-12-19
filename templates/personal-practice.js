@@ -1163,6 +1163,115 @@ function reviewMath(markup, parent, index) {
   box.append(math);
 }
 
+// Post-submission display boundary. These checks complement, not replace, the
+// independent content/engineering checks at generation/admission time.
+let twoWaySequence = 0;
+function validTwoWayView(v, oneBasedKey) {
+  const keys = (o, req, opt = []) => o != null && typeof o === "object" && !Array.isArray(o)
+    && req.every(k => Object.hasOwn(o, k)) && Object.keys(o).every(k => req.includes(k) || opt.includes(k));
+  const key = s => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{S}]/gu, "");
+  const validText = s => typeof s === "string" && s.length > 0 && [...s].length <= 2048
+    && /[\p{L}\p{N}]/u.test(s) && !/[\p{Cf}\p{Cs}\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/u.test(s)
+    && !/<\s*(?:\/?[a-z][\w:-]*(?:\s+[^<>]*?)?\/?|![^<>]*)\s*>/iu.test(s.normalize("NFKC"))
+    && !/微積分|微分|積分|積和公式|非負|偶関数/.test(key(s))
+    && !["tbd","todo","none","null","未記入","未確認","省略","同上","略","なし","na","未作成","該当なし","dummy"].includes(key(s));
+  const sized = (a, min, max) => Array.isArray(a) && a.length >= min && a.length <= max
+    && Array.from({length:a.length}, (_,i) => Object.hasOwn(a,i)).every(Boolean);
+  const unique = a => new Set(a.map(key)).size === a.length;
+  if (!keys(v, ["schema","kind","fast","detailed"], ["select","choices"]) || v.schema !== "explanation-2way/v1"
+      || !["calculation","knowledge"].includes(v.kind) || !/^[1-5]$/.test(String(oneBasedKey))) return false;
+  const f = v.fast, d = v.detailed, calc = v.kind === "calculation";
+  if (!keys(f,["look","steps","shortcut","conditions","pitfalls"]) || !keys(d,["intuition","symbols","steps"])
+      || ![f.look,f.shortcut,f.conditions,f.pitfalls,d.intuition].every(validText)
+      || !sized(f.steps,1,5) || !f.steps.every(validText) || !unique(f.steps)
+      || !sized(d.symbols,calc ? 1 : 0,32) || !d.symbols.every(r => keys(r,["symbol","meaning"])
+            && validText(r.symbol) && validText(r.meaning) && key(r.symbol) !== key(r.meaning))
+      || !unique(d.symbols.map(r => r.symbol))
+      || !sized(d.steps,calc ? 2 : 1,40) || !d.steps.every(r => keys(r,["text"],["math"])
+            && validText(r.text) && (!Object.hasOwn(r,"math") || validText(r.math)))
+      || !unique(d.steps.map(r => r.text))) return false;
+  const details = [d.intuition,...d.steps.map(r=>r.text)].map(key);
+  const shortKeys=f.steps.map(key), longKey=details.join("");
+  if (longKey.includes(shortKeys.join("")) || [f.look,f.shortcut,f.conditions,f.pitfalls,...f.steps].some(t=>details.includes(key(t)))
+    || shortKeys.every(t=>[...t].length>=8&&longKey.includes(t))) return false;
+  if (calc) {
+    const equations = d.steps.filter(r=>Object.hasOwn(r,"math")).map(r=>r.math.normalize("NFKC"));
+    const sides = eq => eq.split(/[=≈≒]/u);
+    return !Object.hasOwn(v,"select") && !Object.hasOwn(v,"choices") && equations.length >= 2 &&
+      new Set(equations.map(eq=>eq.replace(/\s/gu,""))).size===equations.length
+      && equations.every(eq=>sides(eq).length >= 2 && sides(eq).every(s=>/[\p{L}\p{N}]/u.test(s)))
+      && equations.some(eq=>sides(eq).some(s=>
+            (s.match(/(?<![\p{L}\p{N}_.])(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?/gu)||[]).length >= 2
+            && /[+×÷*/^√²³−–-]|(?:sqrt|sin|cos|tan)\s*\(/.test(s)));
+  }
+  if (!["true","false"].includes(v.select) || !sized(v.choices,5,5)
+      || !v.choices.every((r,i)=>keys(r,["index","correct","reason","correction"]) && r.index === i
+        && typeof r.correct === "boolean" && validText(r.reason) && (r.correct ? r.correction === null :
+           validText(r.correction) && key(r.correction) !== key(r.reason))) || !unique(v.choices.map(r=>r.reason))) return false;
+  const matches = v.choices.filter(r=>r.correct === (v.select === "true"));
+  return matches.length === 1 && matches[0].index + 1 === Number(oneBasedKey);
+}
+
+function renderTwoWayView(v, target) {
+  const host = element("section", undefined, target);
+  host.setAttribute("data-explanation-2way","");
+  const base = "explanation2way-" + ++twoWaySequence;
+  const bar = element("div", undefined, host);
+  bar.setAttribute("role","tablist"); bar.setAttribute("aria-label","解説の読み方");
+  const tabs = [], panels = [];
+  const labels = ["最速・割り切り解法","詳しい解説・正攻法"];
+  function activate(index, focus) {
+    tabs.forEach((t,i) => {
+      t.setAttribute("aria-selected", String(i === index)); t.tabIndex = i === index ? 0 : -1;
+      panels[i].hidden = i !== index;
+    });
+    if (focus) tabs[index].focus();
+  }
+  labels.forEach((label,i)=>{
+    const tab = button(bar,label,()=>activate(i,false));
+    tab.id = base+"-tab-"+i; tab.setAttribute("role","tab"); tab.setAttribute("aria-controls",base+"-panel-"+i);
+    const panel = element("div",undefined,host);
+    panel.id = base+"-panel-"+i; panel.setAttribute("role","tabpanel"); panel.setAttribute("aria-labelledby",tab.id); panel.tabIndex = 0;
+    tab.addEventListener("keydown",ev=>{
+      if (!["ArrowLeft","ArrowRight","Home","End"].includes(ev.key)) return;
+      ev.preventDefault(); activate(ev.key === "Home" ? 0 : ev.key === "End" ? 1 : 1-i,true);
+    });
+    tabs.push(tab); panels.push(panel);
+  });
+  const label = (parent,title) => element("h4",title,parent);
+  const note = (parent,title,body) => { label(parent,title); element("p",body,parent); };
+  const f = v.fast, d = v.detailed, [fast,detail] = panels;
+  note(fast,"最初に見るところ",f.look);
+  label(fast,"最短手順"); const short = element("ol",undefined,fast);
+  f.steps.forEach(text=>element("li",text,short));
+  note(fast,v.kind === "calculation" ? "単位の近道" : "判断の近道",f.shortcut);
+  note(fast,"使える条件",f.conditions); note(fast,"落とし穴",f.pitfalls);
+  note(detail,"考え方",d.intuition);
+  if (d.symbols.length) {
+    label(detail,"記号の意味"); const glossary = element("dl",undefined,detail);
+    d.symbols.forEach(row=>{element("dt",row.symbol,glossary); element("dd",row.meaning,glossary);});
+  }
+  label(detail,"順を追って確認"); const steps = element("ol",undefined,detail);
+  d.steps.forEach((row,i)=>{
+    const li = element("li",row.text,steps);
+    if (row.math !== undefined) {
+      const eq = element("div",row.math,li);
+      eq.className = "math-display"; eq.tabIndex = 0; eq.setAttribute("role","region"); eq.setAttribute("aria-label","手順"+(i+1)+"の式");
+    }
+  });
+  if (v.kind === "knowledge") {
+    label(detail,"五つの選択肢を確認");
+    element("p", v.select === "true" ? "正しい記述を選ぶ問題です。" : "誤っている記述を選ぶ問題です。",detail);
+    const list = element("ol",undefined,detail);
+    v.choices.forEach(r=>{
+      const li = element("li",undefined,list);
+      element("strong",r.correct ? "記述は正しい" : "記述は誤り",li); element("p",r.reason,li);
+      if (!r.correct) element("p","正しく直すと："+r.correction,li);
+    });
+  }
+  activate(0,false);
+}
+
 function renderReview(review, target, points) {
   const details = element("details", undefined, target);
   details.className = "review-details";
@@ -1181,6 +1290,12 @@ function renderReview(review, target, points) {
   }
   if(review.legal){
     element("p","条文根拠　"+review.legal.basis+"　法令基準日　"+review.legal.day,details).className="law-reference";
+  }
+  // Never substitute an unvalidated legacy explanation for a held 2WAY payload.
+  if (Object.hasOwn(review, "explanation2way")) {
+    if (validTwoWayView(review.explanation2way, review.correct)) renderTwoWayView(review.explanation2way, details);
+    else element("p", "この解説は確認中です。", details).dataset.explanationHold = "";
+    return;
   }
   const notes = review.teaching;
   const split = notes?.afterIdea ? 1 : 0;

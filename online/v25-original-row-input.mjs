@@ -4,9 +4,10 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
-import {canonicalBytes,fingerprint,summary,requireDisplay} from "./contracts.mjs";
+import {projectTwoWay,twoWayRequested,canonicalBytes,fingerprint,summary,requireDisplay} from "./contracts.mjs";
 const clean=x=>typeof x==="string"&&x.trim()&&!/(?:回路型|問い|条件)\s*[:：]|(?:c_f|vbe|v_rms|rin|rf)\s*=/.test(x);
 export async function originalRows(doc,{courseRules=null,expectedRulesSha=null}={}){
+  const twoWay=twoWayRequested(doc);
   const subject=doc.subject??(doc.schema==="v25-theory-elective-exam/1"?"theory":null);
   assert(["theory","power","law"].includes(subject)&&doc.mode==="original"&&doc.presentation==="learner","original learner inputs only");
   const {law,power}=JSON.parse(await readFile(new URL("./completion-shapes.json",import.meta.url)));
@@ -51,6 +52,7 @@ export async function originalRows(doc,{courseRules=null,expectedRulesSha=null}=
         assert(p.steps?.length&&p.steps.every(x=>typeof x==="string"&&x.trim()));
         const rationales=p.choices.map(c=>c.id===p.answer_id?"表示された選択肢を独立に照合済み。":p.distractor_reasons[c.id]);assert(rationales.every(clean));
         return {number:b?["(a)","(b)"][j]:"",prompt,points:s.points[j],correct:p.answer_index+1,lines:p.steps,rationales,
+          ...projectTwoWay(p,{required:twoWay,expectedKind:q.source_type==="knowledge"?"knowledge":q.source_type==="calculation"?"calculation":undefined}),
           columns:[],formula:"",choices:p.choices.map(({id,text})=>({id,text,cells:[],math:""}))};
       })};
     requireDisplay(row,"original",{enforceDisplay:true});

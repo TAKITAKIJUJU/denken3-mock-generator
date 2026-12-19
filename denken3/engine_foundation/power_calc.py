@@ -216,7 +216,7 @@ def sketch(name):
 
 def _finger(x):return sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
-def generate_power_groups(seed,corpus,*,holds=None):
+def generate_power_groups(seed,corpus,*,holds=None,require_2way=False):
     if type(seed)!=int or not 0<=seed<2**64 or type(corpus)!=tuple or len(corpus)!=539 or not all(isinstance(z,str) and z.strip() for z in corpus):raise ValueError('need 539 complete power occurrence stems and integer seed')
     groups=[];holds=[] if holds is None else holds
     for k,f in F.items():
@@ -254,6 +254,11 @@ def generate_power_groups(seed,corpus,*,holds=None):
                     expect=({'turbine_pair':lambda:z0*(1-p[2]),'heat_pair':lambda:z0*p[3],'feeder_pair':lambda:(p[0]-z0)*p[2]/z0}[k])()
                     if s.simplify(expect-answers[1])!=0:raise ValueError('unrounded dependency')
                     group['dependency']={'from':'a','to':'b','basis':'exact_unrounded','verified':True}
+                if require_2way:
+                    from .twoway_calculation import project_calculation_2way
+                    group["parts"]=[project_calculation_2way(part) for part in parts]
+                    for part in group["parts"]:
+                        part["gates"]={**part["gates"],"explanation2way":"validated"}
                 groups.append(group);break
             except (ValueError,ArithmeticError,TypeError,RuntimeError) as ex:
                 holds.append({'kind':k,'sample':_finger(raw)[:12],'reason':str(ex)})
