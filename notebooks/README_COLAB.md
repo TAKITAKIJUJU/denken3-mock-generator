@@ -13,7 +13,14 @@ Google Drive のマイドライブ直下にフォルダ `denken3_v4_private` を
 - 配置パス：`/content/drive/MyDrive/denken3_v4_private/v25-theory-power-corpus-replay-private-20261219.zip`
 - 必須SHA-256：`4e2cbeb3739915e265b72a3b0262bce27216be1d1730fb5899089a3c7b8c5ed6`
 
-※ 各ノートのセル2が上記SHA-256とコード固定SHA（`bcb68debcda3797858cf4e0ec60c865d1ea6d38a`）および11個の主要ライブラリバージョンを厳密検証し、不一致時は即停止（Fail-Closed）します。
+※ 各ノートのセル2が上記SHA-256とコード固定SHA（`bcb68debcda3797858cf4e0ec60c865d1ea6d38a`）および必須ライブラリバージョンを厳密検証し、不一致時は即停止（Fail-Closed）します。
+
+### Python 3.12 / 3.13 ランタイム両対応について（重要）
+Google Colab の現行標準ランタイム（2026.10 / 最新）が Python 3.13 等であっても、そのまま「すべてのセルを実行」1タップで動作します（エンジン固定SHA本体は不変更）。
+- **NB01**（`lcapy` 不使用）：`tools/prepare_v25_lcapy.py` の呼び出しを完全撤去済み。Python 3.13 等ではセル2が `uv` で独立 CPython 3.12 venv（`/content/py312-v25`）を自動構築し、必要7パッケージ（`ortools`, `sympy`, `pint`, `rapidfuzz`, `numpy`, `scipy`, `pandas`）のみで実行します。
+- **NB02**（`lcapy` 必須）：Python 3.13 等ではセル2が `uv` で独立 CPython 3.12 venv（`/content/py312-v25`）を自動構築し、その中で `prepare_v25_lcapy.py`＋ロック済み全11依存を導入して全監査を Python 3.12 で実行します。
+- **NB03**（L4 GPU 推論）：メインカーネル（`torch` / `sentence-transformers` / `faiss-cpu`）では `prepare_v25_lcapy.py` を呼ばずネイティブGPU環境を保持。Python 3.13 等では公開合成校正プールの生成のみ `uv` の独立 CPython 3.12 venv へ隔離委任します。
+- いずれのノートも、`manifest.json` の `runtime` 欄に `kernel_python` と実際の実行側 Python（`executor_python` または `pool_generator_python`）および依存バージョンを記録します。
 
 ---
 
