@@ -206,29 +206,49 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
         const unattempted = document.querySelector(".past-badge-unattempted");
         const passBadge = document.querySelector(".picker .past-badge-pass");
         const failBadge = document.querySelector(".picker .past-badge-fail");
+        const deltaUp = document.querySelector(".picker .past-delta-chip.past-delta-up");
+        const sumBox = document.querySelector(".past-subject-summary");
+        const sumBar = sumBox?.querySelector(".past-progress-track");
+        const scoreTicks = [...document.querySelectorAll(".picker .past-scorebar-tick")];
         return {
           scrollWidth: document.documentElement.scrollWidth,
           bodyBg: getComputedStyle(document.body).backgroundColor,
+          bodyText: document.body.innerText,
           minBtnHeight: Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
           allManipulation: buttons.every(b => getComputedStyle(b).touchAction === "manipulation"),
+          summaryText: sumBox?.textContent || "",
+          summaryNow: sumBar?.getAttribute("aria-valuenow"),
+          summaryMax: sumBar?.getAttribute("aria-valuemax"),
           strongTitles: rows.map(r => r.querySelector("strong")?.textContent),
+          rowStates: rows.map(r => r.dataset.pastState),
+          rowAccents: rows.map(r => getComputedStyle(r).borderLeftColor),
           rowTexts: rows.map(r => r.textContent),
+          tickLefts: scoreTicks.map(t => t.style.left),
           unattemptedContrast: contrast(getComputedStyle(unattempted).color, getComputedStyle(unattempted).backgroundColor),
           passContrast: contrast(getComputedStyle(passBadge).color, getComputedStyle(passBadge).backgroundColor),
           failContrast: contrast(getComputedStyle(failBadge).color, getComputedStyle(failBadge).backgroundColor),
+          deltaContrast: contrast(getComputedStyle(deltaUp).color, getComputedStyle(deltaUp).backgroundColor),
         };
       });
       assert.equal(listMetrics.scrollWidth, 360, "list overflow");
       assert.equal(listMetrics.bodyBg, "rgb(255, 255, 255)");
+      assert(!/[★☆🏆🎯🔥]/.test(listMetrics.bodyText), "no stars or emojis allowed");
       assert(listMetrics.minBtnHeight >= 44, `picker minBtnHeight=${listMetrics.minBtnHeight}`);
       assert.equal(listMetrics.allManipulation, true);
+      assert.equal(listMetrics.summaryNow, "1");
+      assert.equal(listMetrics.summaryMax, "3");
+      assert(listMetrics.summaryText.includes("1 / 3回 合格") && listMetrics.summaryText.includes("2 / 3") && listMetrics.summaryText.includes("85点"));
       assert(listMetrics.unattemptedContrast >= 7.0, `unattemptedContrast=${listMetrics.unattemptedContrast}`);
       assert(listMetrics.passContrast >= 7.0);
       assert(listMetrics.failContrast >= 7.0);
+      assert(listMetrics.deltaContrast >= 7.0, `deltaContrast=${listMetrics.deltaContrast}`);
       assert.deepEqual(listMetrics.strongTitles, ["理論 2024年度下期", "理論 2024年度上期", "理論 2023年度下期"]);
+      assert.deepEqual(listMetrics.rowStates, ["unattempted", "pass", "fail"]);
+      assert.equal(new Set(listMetrics.rowAccents).size, 3, "three distinct left accent colors");
+      assert.deepEqual(listMetrics.tickLefts, ["60%", "60%"]);
       assert(listMetrics.rowTexts[0].includes("未受験") && !listMetrics.rowTexts[0].includes("履歴"));
-      assert(listMetrics.rowTexts[1].includes("合格ライン") && listMetrics.rowTexts[1].includes("最高 85点・3回") && listMetrics.rowTexts[1].includes("50 → 70 → 85点"));
-      assert(listMetrics.rowTexts[2].includes("60点未満") && listMetrics.rowTexts[2].includes("最高 50点・1回") && listMetrics.rowTexts[2].includes("50点"));
+      assert(listMetrics.rowTexts[1].includes("合格ライン") && listMetrics.rowTexts[1].includes("85") && listMetrics.rowTexts[1].includes("最高・3回") && listMetrics.rowTexts[1].includes("50 → 70 → 85点") && listMetrics.rowTexts[1].includes("前回比 +15点"));
+      assert(listMetrics.rowTexts[2].includes("60点未満") && listMetrics.rowTexts[2].includes("50") && listMetrics.rowTexts[2].includes("最高・1回") && listMetrics.rowTexts[2].includes("50点"));
 
       // 2. 1-tap per-sitting detail history from the Theory R6上 row!
       await page.getByRole("button", {name: "理論 2024年度上期 点数履歴", exact: true}).click();
@@ -243,6 +263,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           banner: dlg.querySelector(".past-sitting-banner").textContent,
           cardCount: dlg.querySelectorAll(".past-history-card").length,
           cardsText: [...dlg.querySelectorAll(".past-history-card")].map(c => c.textContent),
+          scoreBarCount: dlg.querySelectorAll(".past-scorebar-track").length,
           scrollWidth: document.documentElement.scrollWidth,
           dlgOverflow: dlg.scrollWidth - dlg.clientWidth,
           minBtnHeight: Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
@@ -252,9 +273,10 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert.equal(detailCheck.title, "理論 R6上 · 点数履歴");
       assert.equal(detailCheck.banner, "点数推移：50 → 70 → 85点");
       assert.equal(detailCheck.cardCount, 3);
+      assert.equal(detailCheck.scoreBarCount, 3);
       assert(detailCheck.cardsText[0].includes("3回目") && detailCheck.cardsText[0].includes("85 / 100点") && detailCheck.cardsText[0].includes("前回比 +15点"));
       assert(detailCheck.cardsText[1].includes("2回目") && detailCheck.cardsText[1].includes("70 / 100点") && detailCheck.cardsText[1].includes("前回比 +20点"));
-      assert(detailCheck.cardsText[2].includes("1回目") && detailCheck.cardsText[2].includes("50 / 100点") && detailCheck.cardsText[2].includes("前回比 初回"));
+      assert(detailCheck.cardsText[2].includes("1回目") && detailCheck.cardsText[2].includes("50 / 100点") && detailCheck.cardsText[2].includes("初回"));
       assert(detailCheck.scrollWidth <= 360 && detailCheck.dlgOverflow <= 1);
       assert(detailCheck.minBtnHeight >= 44);
       assert.equal(detailCheck.dlgBg, "rgb(255, 255, 255)");
@@ -289,11 +311,12 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
         unattemptedContrast: listMetrics.unattemptedContrast,
         passContrast: listMetrics.passContrast,
         failContrast: listMetrics.failContrast,
+        deltaContrast: listMetrics.deltaContrast,
       });
       await context.close();
     }
 
-    assert(formalPage.includes("appendPastRowMeta") && formalCsp.includes("sha256-"));
+    assert(formalPage.includes("renderPastSubjectSummary") && formalPage.includes("renderPastSittingCard") && formalCsp.includes("sha256-"));
     console.log(JSON.stringify({status: "PASS", viewport: "360x780", checks: report}));
   } finally {
     if (browser) await browser.close();

@@ -58,6 +58,7 @@ function productionCourses(){
         if(key==="year" && picker.year) results.scrollIntoView({block:"nearest"});
       };
     }
+    const subjectAllRows=rows;
     if(picker.kind==="past"){
       const years=[...new Set(rows.map(r=>r.year))].sort((a,b)=>b-a);
       select("年度","year",[["","全年度"],...years.map(year=>[year,year+"年度"])]);
@@ -77,23 +78,23 @@ function productionCourses(){
     const visible=rows.filter(r=>!picker.topic || r.topic===picker.topic);
     element("h3",name+" ｜ "+courseKinds[picker.kind],results);
     element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
-    if(picker.kind==="past") element("p",pastReviewNotice,results).className="secondary";
-    for(const r of visible){
-      const row=element("div",undefined,results);
-      row.className="course-row";
-      const description=element("div",undefined,row);
-      element("strong",r.label,description);
-      element("p",courseFacts(r),description);
-      if(picker.kind==="past"){
-        const actions=element("div",undefined,row);
-        actions.className="past-row-actions";
-        button(actions,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
-        appendPastRowMeta(description,actions,r);
-      } else {
+    if(picker.kind==="past"){
+      element("p",pastReviewNotice,results).className="secondary";
+      renderPastSubjectSummary(results,name,subjectAllRows);
+      const listWrap=element("div",undefined,results);
+      listWrap.className="past-sitting-list";
+      for(const r of visible) renderPastSittingCard(listWrap,r,()=>startConfirmation(r.i));
+      ensurePastScoreCache(()=>{if(box.isConnected && picker.kind==="past") refresh();});
+    } else {
+      for(const r of visible){
+        const row=element("div",undefined,results);
+        row.className="course-row";
+        const description=element("div",undefined,row);
+        element("strong",r.label,description);
+        element("p",courseFacts(r),description);
         button(row,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
       }
     }
-    if(picker.kind==="past") ensurePastScoreCache(()=>{if(box.isConnected && picker.kind==="past") refresh();});
   }
   refresh();
 }

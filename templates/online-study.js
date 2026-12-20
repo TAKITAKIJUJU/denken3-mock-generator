@@ -236,17 +236,14 @@ function studyPastArchive() {
   const render=()=>{
     results.replaceChildren();
     const term={second:2,first:1,annual:0};
-    const rows=chosen().filter(c=>!year.value||c.year===Number(year.value))
+    const allRows=chosen();
+    const rows=allRows.filter(c=>!year.value||c.year===Number(year.value))
       .sort((a,b)=>b.year-a.year||(term[b.term]??0)-(term[a.term]??0));
     element("p",rows.length+"件",results);
-    for(const row of rows){
-      const line=element("div",undefined,results);line.className="course-row";
-      const summary=element("div",undefined,line);
-      element("p",row.label,summary);studyNote(summary,courseFacts(row));
-      const actions=element("div",undefined,line);actions.className="past-row-actions";
-      button(actions,"開始",()=>startConfirmation(row.i),true).setAttribute("aria-label",row.label+" 開始");
-      appendPastRowMeta(summary,actions,row);
-    }
+    renderPastSubjectSummary(results,studySubjects.get(subject.value)||"",allRows);
+    const listWrap=element("div",undefined,results);
+    listWrap.className="past-sitting-list";
+    for(const row of rows) renderPastSittingCard(listWrap,row,()=>startConfirmation(row.i));
     ensurePastScoreCache(()=>{if(section.isConnected) render();});
   };
   const reset=()=>{

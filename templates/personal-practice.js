@@ -526,36 +526,137 @@ function findPastSittingSummary(course) {
   return sittings.find(s => s.subject === course.subject && s.label === course.label) || null;
 }
 
-function appendPastRowMeta(description, actionsHost, course) {
-  const st = findPastSittingSummary(course);
-  const scoreBox = element("div", undefined, description);
-  scoreBox.className = "past-row-score";
-  if (!st) {
-    const badges = element("div", undefined, scoreBox);
-    badges.className = "past-row-badges";
-    element("span", "未受験", badges).className = "past-badge past-badge-unattempted";
-    return;
-  }
-  const badges = element("div", undefined, scoreBox);
-  badges.className = "past-row-badges";
-  const badge = element("span", st.passed ? "合格ライン" : (st.passLine === 60 ? "60点未満" : st.passLine + "点未満"), badges);
-  badge.className = "past-badge " + (st.passed ? "past-badge-pass" : "past-badge-fail");
-  element("span", "最高 " + st.bestScore + "点・" + st.attemptCount + "回", badges).className = "past-row-best";
-  const prog = element("div", undefined, scoreBox);
-  prog.className = "past-row-prog";
-  element("span", "推移", prog).className = "past-row-prog-label";
-  element("span", st.progression, prog).className = "past-row-prog-val";
-  const histBtn = button(actionsHost, "履歴", () => openPastScoreHistory({
-    subject: course.subject, sitting: st.sitting, sittingTitle: course.label,
-  }));
-  histBtn.className = "past-row-history-btn";
-  histBtn.setAttribute("aria-label", course.label + " 点数履歴");
+function appendPastScoreBar(parent, score, maximum, passLine) {
+  const max = maximum > 0 ? maximum : 100;
+  const line = passLine > 0 ? passLine : 60;
+  const pct = Math.max(0, Math.min(100, Math.round(score * 100 / max)));
+  const passPct = Math.max(0, Math.min(100, Math.round(line * 100 / max)));
+  const wrap = element("div", undefined, parent);
+  wrap.className = "past-scorebar-wrap";
+  const track = element("div", undefined, wrap);
+  track.className = "past-scorebar-track";
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", "得点バー");
+  track.setAttribute("aria-valuemin", "0");
+  track.setAttribute("aria-valuemax", String(max));
+  track.setAttribute("aria-valuenow", String(score));
+  const fill = element("div", undefined, track);
+  fill.className = "past-scorebar-fill" + (score < line ? " is-fail" : "");
+  fill.style.width = pct + "%";
+  const tick = element("span", undefined, track);
+  tick.className = "past-scorebar-tick";
+  tick.style.left = passPct + "%";
+  tick.setAttribute("aria-hidden", "true");
+  const label = element("span", line + "点", wrap);
+  label.className = "past-scorebar-tick-label";
+  label.style.left = passPct + "%";
+  label.setAttribute("aria-hidden", "true");
+  return wrap;
 }
 
-function appendPastDelta(parent, delta) {
-  const node = element("span", delta === null ? "前回比 初回" : delta > 0 ? "前回比 +" + delta + "点" : delta < 0 ? "前回比 " + delta + "点" : "前回比 ±0点", parent);
-  node.className = delta === null || delta === 0 ? "past-delta-even" : delta > 0 ? "past-delta-up" : "past-delta-down";
+function appendPastDeltaChip(parent, delta) {
+  const text = delta === null ? "初回" : delta > 0 ? "前回比 +" + delta + "点" : delta < 0 ? "前回比 " + delta + "点" : "前回比 ±0点";
+  const node = element("span", text, parent);
+  node.className = "past-delta-chip " + (delta === null || delta === 0 ? "past-delta-even" : delta > 0 ? "past-delta-up" : "past-delta-down");
   return node;
+}
+
+function renderPastSubjectSummary(parent, subjectName, subjectCourses) {
+  if (!subjectCourses || !subjectCourses.length) return null;
+  const total = subjectCourses.length;
+  let attempted = 0;
+  let passed = 0;
+  let best = null;
+  for (const c of subjectCourses) {
+    const st = findPastSittingSummary(c);
+    if (!st) continue;
+    attempted++;
+    if (st.passed) passed++;
+    if (best === null || st.bestScore > best) best = st.bestScore;
+  }
+  const box = element("section", undefined, parent);
+  box.className = "past-subject-summary";
+  box.setAttribute("aria-label", subjectName + "の成績サマリー");
+  const head = element("div", undefined, box);
+  head.className = "past-sum-head";
+  element("span", subjectName + "の達成状況", head).className = "past-sum-title";
+  const frac = element("span", undefined, head);
+  frac.className = "past-sum-fraction";
+  element("b", String(passed), frac);
+  frac.append(" / " + total + "回 合格");
+  const track = element("div", undefined, box);
+  track.className = "past-progress-track";
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", subjectName + "の合格進捗");
+  track.setAttribute("aria-valuemin", "0");
+  track.setAttribute("aria-valuemax", String(total));
+  track.setAttribute("aria-valuenow", String(passed));
+  const fill = element("div", undefined, track);
+  fill.className = "past-progress-fill";
+  fill.style.width = Math.round(passed * 100 / total) + "%";
+  const kpis = element("dl", undefined, box);
+  kpis.className = "past-sum-kpis";
+  for (const [k, v, cls] of [
+    ["受験済み", attempted + " / " + total, ""],
+    ["合格達成", passed + "回", passed > 0 ? "is-pass" : ""],
+    ["最高得点", best !== null ? best + "点" : "—", ""],
+  ]) {
+    const cell = element("div", undefined, kpis);
+    cell.className = "past-sum-kpi";
+    element("dt", k, cell);
+    const dd = element("dd", v, cell);
+    if (cls) dd.className = cls;
+  }
+  return box;
+}
+
+function renderPastSittingCard(parent, course, onStart) {
+  const st = findPastSittingSummary(course);
+  const state = !st ? "unattempted" : st.passed ? "pass" : "fail";
+  const card = element("div", undefined, parent);
+  card.className = "course-row past-sitting-item";
+  card.dataset.pastState = state;
+  const head = element("div", undefined, card);
+  head.className = "past-item-head";
+  const heading = element("div", undefined, head);
+  heading.className = "past-item-heading";
+  element("strong", course.label, heading);
+  element("p", courseFacts(course), heading).className = "past-item-facts";
+  const badgeText = !st ? "未受験" : st.passed ? "合格ライン" : (st.passLine === 60 ? "60点未満" : st.passLine + "点未満");
+  const badge = element("span", badgeText, head);
+  badge.className = "past-badge " + (!st ? "past-badge-unattempted" : st.passed ? "past-badge-pass" : "past-badge-fail");
+
+  if (st) {
+    const metrics = element("div", undefined, card);
+    metrics.className = "past-item-metrics";
+    const scoreLine = element("div", undefined, metrics);
+    scoreLine.className = "past-item-scoreline";
+    const hero = element("span", undefined, scoreLine);
+    hero.className = "past-hero-wrap";
+    element("span", String(st.bestScore), hero).className = "past-hero-score";
+    element("span", "/ " + st.maximum + "点", hero).className = "past-hero-unit";
+    element("span", "最高・" + st.attemptCount + "回", hero).className = "past-hero-sub";
+    appendPastDeltaChip(scoreLine, st.latestDelta);
+    appendPastScoreBar(metrics, st.bestScore, st.maximum, st.passLine);
+    const prog = element("div", undefined, metrics);
+    prog.className = "past-row-prog";
+    const progMain = element("span", undefined, prog);
+    progMain.className = "past-row-prog-main";
+    element("span", "推移", progMain).className = "past-row-prog-label";
+    element("span", st.progression, progMain).className = "past-row-prog-val";
+  }
+
+  const actions = element("div", undefined, card);
+  actions.className = "past-row-actions" + (st ? "" : " is-single");
+  if (st) {
+    const histBtn = button(actions, "履歴", () => openPastScoreHistory({
+      subject: course.subject, sitting: st.sitting, sittingTitle: course.label,
+    }));
+    histBtn.className = "past-row-history-btn";
+    histBtn.setAttribute("aria-label", course.label + " 点数履歴");
+  }
+  button(actions, "開始", onStart, true).setAttribute("aria-label", course.label + " 開始");
+  return card;
 }
 
 function openPastScoreHistory(options = "all") {
@@ -599,6 +700,7 @@ function openPastScoreHistory(options = "all") {
       card.className = "past-history-card";
       card.dataset.attemptId = item.id;
       card.dataset.subject = item.subject;
+      card.dataset.pastState = item.passed ? "pass" : "fail";
       if (item.sitting) card.dataset.sitting = item.sitting;
       const head = element("div", undefined, card);
       head.className = "past-card-head";
@@ -614,11 +716,12 @@ function openPastScoreHistory(options = "all") {
         ? "正答 " + item.correctCount + "/" + item.questionCount + "問（" + Number(item.accuracyPercent).toFixed(1) + "%）"
         : "正答率 " + Number(item.accuracyPercent).toFixed(1) + "%";
       element("span", acc, scoreRow).className = "past-score-acc";
+      appendPastScoreBar(card, item.score, item.maximum, item.passLine);
       const meta = element("div", undefined, card);
       meta.className = "past-card-meta";
       if (showSittingHeading) element("span", item.attemptNumber + "回目（計" + item.sittingAttemptCount + "回）", meta);
       element("span", "最高 " + item.sittingBestScore + "点", meta);
-      appendPastDelta(meta, item.deltaFromPrevious);
+      appendPastDeltaChip(meta, item.deltaFromPrevious);
       const cardActions = element("div", undefined, card);
       cardActions.className = "past-card-actions";
       button(cardActions, "結果を見る", () => {
@@ -713,6 +816,7 @@ function openPastScoreHistory(options = "all") {
           card.className = "past-history-card past-sitting-card";
           card.dataset.sitting = st.sitting;
           card.dataset.subject = st.subject;
+          card.dataset.pastState = st.passed ? "pass" : "fail";
           const head = element("div", undefined, card);
           head.className = "past-card-head";
           const headText = element("div", undefined, head);
@@ -724,14 +828,14 @@ function openPastScoreHistory(options = "all") {
           scoreRow.className = "past-card-score";
           element("span", "最高 " + st.bestScore + " / " + st.maximum + "点", scoreRow).className = "past-score-main";
           element("span", "受験 " + st.attemptCount + "回", scoreRow).className = "past-score-acc";
+          appendPastScoreBar(card, st.bestScore, st.maximum, st.passLine);
           const prog = element("div", undefined, card);
           prog.className = "past-row-prog";
-          element("span", "推移", prog).className = "past-row-prog-label";
-          element("span", st.progression, prog).className = "past-row-prog-val";
-          const meta = element("div", undefined, card);
-          meta.className = "past-card-meta";
-          element("span", "最新 " + st.latestScore + "点", meta);
-          appendPastDelta(meta, st.latestDelta);
+          const progMain = element("span", undefined, prog);
+          progMain.className = "past-row-prog-main";
+          element("span", "推移", progMain).className = "past-row-prog-label";
+          element("span", st.progression, progMain).className = "past-row-prog-val";
+          appendPastDeltaChip(prog, st.latestDelta);
           const cardActions = element("div", undefined, card);
           cardActions.className = "past-card-actions";
           button(cardActions, "詳細履歴を見る", () => {
