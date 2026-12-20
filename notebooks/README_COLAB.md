@@ -20,8 +20,8 @@ Google Colab の現行標準ランタイム（2026.10 / 最新）が Python 3.13
 - **NB01**（`lcapy` 不使用）：`tools/prepare_v25_lcapy.py` の呼び出しを完全撤去済み。Python 3.13 等ではセル2が `uv` で独立 CPython 3.12 venv（`/content/py312-v25`）を自動構築し、必要7パッケージ（`ortools`, `sympy`, `pint`, `rapidfuzz`, `numpy`, `scipy`, `pandas`）のみで実行します。
 - **NB02**（`lcapy` 必須）：Python 3.13 等ではセル2が `uv` で独立 CPython 3.12 venv（`/content/py312-v25`）を自動構築し、その中で `prepare_v25_lcapy.py`＋ロック済み全11依存を導入して全監査を Python 3.12 で実行します（最大4並列リサイクル＋1ルート単位保存）。
 - **NB03**（L4 GPU 推論）：メインカーネル（`torch` / `sentence-transformers` / `faiss-cpu`）では `prepare_v25_lcapy.py` を呼ばずネイティブGPU環境を保持。Python 3.13 等では公開合成校正プールの生成のみ `uv` の独立 CPython 3.12 venv へ隔離委任します。
-- **NB04 / NB05**（A100 40GB ローカルLLM / VLM）：メインカーネルの CUDA `torch` / `transformers` を保持したまま、Python 3.13 等では3モード問題・SVG生成のみ `uv` の独立 CPython 3.12 venv へ隔離委任します。
-- **NB06**（A100 40GB 公式PDF VLM救済）：`lcapy` 不使用（`annual_pdf_validator`＋`pymupdf`＋ローカルVLMのみで動作）。
+- **NB04 / NB05**（A100 40GB ローカルLLM / VLM）：メインカーネルの CUDA `torch` / `transformers` を保持したまま、Python 3.13 等では3モード問題・SVG生成のみ `uv` の独立 CPython 3.12 venv へ隔離委任します。NB04 は AWQ / `gptqmodel` 非依存（`transformers` + `accelerate` + `bitsandbytes` のみ）で、Phase 1 事前チェックにより VRAM ≧ 35GB かつ `bitsandbytes` 可なら `Qwen/Qwen2.5-32B-Instruct`（4bit NF4）、VRAM ≧ 16GB かつ可なら `Qwen/Qwen2.5-14B-Instruct`（4bit NF4）、不可時は純粋 `torch.bfloat16` の `Qwen/Qwen2.5-7B-Instruct` を自動選定します。
+- **NB06**（A100 40GB 公式PDF VLM救済）：`lcapy` 不使用（`annual_pdf_validator`＋`pymupdf`＋純粋 `torch.bfloat16` の `Qwen/Qwen2.5-VL-7B-Instruct` のみで動作）。
 - いずれのノートも、`manifest.json` の `runtime` 欄に `kernel_python` と実際の実行側 Python および依存バージョンを記録します。
 
 ### NB06 専用の事前準備（公式過去問PDF配置）
