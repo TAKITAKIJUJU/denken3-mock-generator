@@ -251,6 +251,21 @@ main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom
 .past-badge { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: .8rem; font-weight: 700; white-space: nowrap; border: 1px solid }
 .past-badge-pass { background: #e6f7ef; color: #075d42; border-color: #24705f }
 .past-badge-fail { background: #fff0ec; color: #8c2414; border-color: #c95440 }
+.past-badge-unattempted { background: #f1f5f9; color: #334155; border-color: #94a3b8 }
+.past-row-score { margin-top: 6px; display: grid; gap: 5px; min-width: 0 }
+.past-row-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
+.past-row-best { font-size: .86rem; font-weight: 700; color: #102d49; font-variant-numeric: tabular-nums }
+.past-row-prog { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; font-size: .84rem; color: #102d49; background: #f4f8fc; border: 1px solid #c5d4e4; border-radius: 7px; padding: 4px 7px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.past-row-prog-label { font-size: .76rem; font-weight: 700; color: #364d63 }
+.past-row-prog-val { font-weight: 700; color: #102d49 }
+.past-row-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; align-items: stretch }
+.past-row-history-btn { min-height: 44px; padding: 6px 10px; font-size: .86rem; border: 1px solid #8296a8; border-radius: 8px; background: #fff; color: #155598; font-weight: 650; touch-action: manipulation }
+.past-history-views { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px }
+.past-history-views button { min-height: 44px; min-width: 0; padding: 6px 8px; font-size: .9rem; font-weight: 650; border: 1px solid #7f95ab; border-radius: 8px; background: #fff; color: #16264a; touch-action: manipulation }
+.past-history-views button[aria-pressed="true"] { background: #102d49; color: #fff; border-color: #102d49 }
+.past-history-back { min-height: 44px; width: 100%; margin-bottom: 8px; padding: 6px 10px; font-size: .9rem; font-weight: 650; border: 1px solid #155598; border-radius: 8px; background: #eef5ff; color: #103a60; touch-action: manipulation }
+.past-sitting-banner { background: #f4f8fc; border: 1px solid #c3d2e2; border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; font-size: .9rem; color: #102d49; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.past-sitting-banner strong { color: #102d49 }
 .past-card-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 4px 0 }
 .past-score-main { font-size: 1.25rem; font-weight: 750; color: #102d49; font-variant-numeric: tabular-nums }
 .past-score-acc { font-size: .88rem; color: #243b53; font-variant-numeric: tabular-nums }
@@ -258,7 +273,7 @@ main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom
 .past-delta-up { color: #075d42; font-weight: 700 }
 .past-delta-down { color: #8c2414; font-weight: 700 }
 .past-delta-even { color: #364d63; font-weight: 600 }
-.past-card-actions { margin-top: 8px; display: flex; justify-content: flex-end }
+.past-card-actions { margin-top: 8px; display: flex; justify-content: flex-end; gap: 6px; flex-wrap: wrap }
 .past-card-actions button { min-height: 44px; padding: 6px 12px; font-size: .88rem; border: 1px solid #8296a8; border-radius: 8px; background: #fff; color: #155598; font-weight: 650; touch-action: manipulation }
 .past-history-empty { color: #364d63; background: #f4f8fc; border: 1px solid #c3d2e2; border-radius: 8px; padding: 12px; margin: 4px 0 }
 </style>

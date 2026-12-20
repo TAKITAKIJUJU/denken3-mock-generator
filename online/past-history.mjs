@@ -177,14 +177,17 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
   }
 
   const enriched = [];
-  for (const group of bySitting.values()) {
+  const sittingSummaries = [];
+  for (const [sittingKey, group] of bySitting.entries()) {
     const sittingAttemptCount = group.length;
     let sittingBestScore = -1;
     for (const item of group) {
       if (item.score > sittingBestScore) sittingBestScore = item.score;
     }
+    const scores = [];
     for (let i = 0; i < group.length; i++) {
       const item = group[i];
+      scores.push(item.score);
       const deltaFromPrevious = i === 0 ? null : item.score - group[i - 1].score;
       enriched.push({
         ...item,
@@ -195,11 +198,38 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
         isBest: item.score === sittingBestScore,
       });
     }
+    const latest = group[group.length - 1];
+    const prev = group.length > 1 ? group[group.length - 2] : null;
+    sittingSummaries.push({
+      _latestRowid: latest._rowid,
+      sitting: latest.sitting ?? sittingKey,
+      subject: latest.subject,
+      subjectLabel: latest.subjectLabel,
+      year: latest.year,
+      term: latest.term,
+      sittingLabel: latest.sittingLabel,
+      label: latest.label,
+      attemptCount: sittingAttemptCount,
+      bestScore: sittingBestScore,
+      maximum: latest.maximum,
+      passLine: latest.passLine,
+      passed: sittingBestScore >= latest.passLine,
+      latestScore: latest.score,
+      latestFinished: latest.finished,
+      latestFinishedJst: latest.finishedJst,
+      latestDelta: prev ? latest.score - prev.score : null,
+      scores,
+      progression: scores.join(" → ") + "点",
+      latestAttemptId: latest.id,
+    });
   }
 
   // Display order: newest first.
   enriched.sort((a, b) => (b.finished - a.finished) || (b._rowid - a._rowid));
   const entries = enriched.map(({_rowid, _sittingKey, ...pub}) => pub);
+
+  sittingSummaries.sort((a, b) => (b.latestFinished - a.latestFinished) || (b._latestRowid - a._latestRowid));
+  const sittings = sittingSummaries.map(({_latestRowid, ...pub}) => pub);
 
   let passedAttempts = 0;
   let bestScore = null;
@@ -207,6 +237,7 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
     if (entry.passed) passedAttempts++;
     if (bestScore === null || entry.score > bestScore) bestScore = entry.score;
   }
+  const passedSittings = sittings.filter(s => s.passed).length;
 
   return {
     kind: "past",
@@ -215,10 +246,12 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
       totalAttempts: entries.length,
       passedAttempts,
       uniqueSittings: bySitting.size,
+      passedSittings,
       bestScore,
       latestScore: entries.length ? entries[0].score : null,
       subjectCounts,
     },
+    sittings,
     entries,
   };
 }

@@ -78,8 +78,17 @@ test("aggregatePastHistory: pass line boundary, multi-attempt deltas, non-past e
   assert.equal(all.entries[2].questionCount, 20);
   assert.equal(all.entries[2].accuracyPercent, 55.0);
   assert.equal(all.summary.passedAttempts, 2);
+  assert.equal(all.summary.passedSittings, 1);
   assert.equal(all.summary.bestScore, 60);
   assert.deepEqual(all.summary.subjectCounts, {all: 3, theory: 3, power: 0, law: 0});
+  assert.equal(all.sittings.length, 1);
+  assert.equal(all.sittings[0].sitting, "theory:2024:first");
+  assert.equal(all.sittings[0].attemptCount, 3);
+  assert.equal(all.sittings[0].bestScore, 60);
+  assert.equal(all.sittings[0].passed, true);
+  assert.deepEqual(all.sittings[0].scores, [59, 60, 60]);
+  assert.equal(all.sittings[0].progression, "59 → 60 → 60点");
+  assert.equal(all.sittings[0].latestDelta, 0);
 });
 
 function makePaperRows(tag, count, pointsEach = 10) {
@@ -267,16 +276,28 @@ export default integratedHandler({
   const unfinishedPlan = await api("plans", {index: 10002, ...rn()});
   await api("start", {planId: unfinishedPlan.planId, ...rn()});
 
-  // 4. Verify full history (newest first, complete stats, zero private text leak).
+  // 4. Verify full history (newest first, per-sitting progression, zero private text leak).
   const full = await api("past-history");
   assert.equal(full.entries.length, 5);
   assert.deepEqual(full.entries.map(e => e.id), [idTheory3, idPower1, idTheory2, idLaw1, idTheory1]);
   assert.equal(full.summary.totalAttempts, 5);
   assert.equal(full.summary.passedAttempts, 3);
   assert.equal(full.summary.uniqueSittings, 3);
+  assert.equal(full.summary.passedSittings, 2);
   assert.equal(full.summary.bestScore, 80);
   assert.equal(full.summary.latestScore, 70);
   assert.deepEqual(full.summary.subjectCounts, {all: 5, theory: 3, power: 1, law: 1});
+  assert.equal(full.sittings.length, 3);
+  const sTheory = full.sittings.find(s => s.sitting === "theory:2024:first");
+  assert.equal(sTheory.attemptCount, 3);
+  assert.equal(sTheory.bestScore, 80);
+  assert.equal(sTheory.passed, true);
+  assert.deepEqual(sTheory.scores, [50, 80, 70]);
+  assert.equal(sTheory.progression, "50 → 80 → 70点");
+  assert.equal(sTheory.latestDelta, -10);
+  const sLaw = full.sittings.find(s => s.sitting === "law:2021:annual");
+  assert.equal(sLaw.passed, false);
+  assert.equal(sLaw.progression, "40点");
 
   const [eT3, eP1, eT2, eL1, eT1] = full.entries;
   assert.equal(eT3.subjectLabel, "理論");

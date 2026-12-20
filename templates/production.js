@@ -84,8 +84,16 @@ function productionCourses(){
       const description=element("div",undefined,row);
       element("strong",r.label,description);
       element("p",courseFacts(r),description);
-      button(row,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
+      if(picker.kind==="past"){
+        const actions=element("div",undefined,row);
+        actions.className="past-row-actions";
+        button(actions,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
+        appendPastRowMeta(description,actions,r);
+      } else {
+        button(row,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");
+      }
     }
+    if(picker.kind==="past") ensurePastScoreCache(()=>{if(box.isConnected && picker.kind==="past") refresh();});
   }
   refresh();
 }

@@ -1,5 +1,6 @@
 // Chromium 360x780 (AQUOS R6 portrait, white light mode) UI verification for
-// "過去問そのまま" score history. Offline loopback + real Miniflare Worker.
+// "過去問そのまま" per-sitting score history & progression UI.
+// Offline loopback + real Miniflare Worker.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash,randomBytes,randomUUID} from "node:crypto";
@@ -31,7 +32,7 @@ function buildPage(kind) {
   return JSON.parse(execFileSync(python, ["-c", expr], {cwd: repoRoot, encoding: "utf8"}));
 }
 
-function makePaperRows(tag, count, pointsEach = 10) {
+function makePaperRows(tag, count = 20, pointsEach = 5) {
   return Array.from({length: count}, (_, i) => ({
     number: String(i + 1),
     stem: `合成過去問 ${tag} ${i + 1}`,
@@ -64,18 +65,20 @@ async function main() {
     members: {}, pools: [], enemies: [], retained: [], courses: [],
   });
   const mkArchive = (index, subject, year, term, title) => {
-    const rows = makePaperRows(`${subject}-${year}-${term}`, 10, 10);
+    const rows = makePaperRows(`${subject}-${year}-${term}`, 20, 5);
     return {
       kind: "past", catalog, index, subject, year, term, title,
       numbers: rows.map(r => r.number), choices: [], partCounts: rows.map(() => 1),
-      maximum: 100, count: 10, listed: 10, graded: 10, seconds: 5400, optional: 0,
+      maximum: 100, count: 20, listed: 20, graded: 20, seconds: 5400, optional: 0,
       archive: store(gzipSync(canonicalBytes(rows))),
     };
   };
   const papers = [
-    mkArchive(10001, "theory", 2024, "first", "理論 2024年度上期"),
-    mkArchive(10002, "power", 2023, "second", "電力 2023年度下期"),
-    mkArchive(10003, "law", 2021, "annual", "法規 2021年度"),
+    mkArchive(10001, "theory", 2024, "second", "理論 2024年度下期"), // 未受験
+    mkArchive(10002, "theory", 2024, "first", "理論 2024年度上期"),  // 50 → 70 → 85点
+    mkArchive(10003, "theory", 2023, "second", "理論 2023年度下期"), // 50点 (60点未満)
+    mkArchive(10004, "power", 2023, "second", "電力 2023年度下期"),  // 60点 (合格ライン)
+    mkArchive(10005, "law", 2021, "annual", "法規 2021年度"),        // 40点 (60点未満)
   ];
 
   const modNames = [...runtimeModules, "guest-entry", "unified-entry", "owner-past", "publication"];
@@ -142,14 +145,15 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
     const submitPast = async (index, correct) => {
       const p = await api("plans", {index, ...rn()});
       const s = await api("start", {planId: p.planId, ...rn()});
-      const answers = Object.fromEntries(Array.from({length: 10}, (_, i) => [`${i + 1}.1`, i < correct ? "1" : "2"]));
+      const answers = Object.fromEntries(Array.from({length: 20}, (_, i) => [`${i + 1}.1`, i < correct ? "1" : "2"]));
       await api("submit", {id: s.id, selected: null, answers, flags: [], write_version: s.write_version});
     };
-    await submitPast(10001, 5); // Theory R6上: 50
-    await submitPast(10003, 4); // Law R3: 40
-    await submitPast(10001, 8); // Theory R6上: 80 (+30)
-    await submitPast(10002, 6); // Power R5下: 60
-    await submitPast(10001, 7); // Theory R6上: 70 (-10)
+    await submitPast(10002, 10); // Theory R6上: 50
+    await submitPast(10003, 10); // Theory R5下: 50 (60点未満)
+    await submitPast(10004, 12); // Power R5下: 60 (合格ライン)
+    await submitPast(10002, 14); // Theory R6上: 70 (+20)
+    await submitPast(10005, 8);  // Law R3: 40 (60点未満)
+    await submitPast(10002, 17); // Theory R6上: 85 (+15)
 
     browser = await chromium.launch({executablePath: chromiumPath});
     const report = [];
@@ -182,33 +186,10 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       });
 
       await page.goto(origin + "/");
-      const openBtn = page.getByRole("button", {name: "点数履歴", exact: true});
-      await openBtn.waitFor({state: "visible"});
+      await page.locator(".past-row-prog-val").first().waitFor({state: "visible"});
 
-      // Verify home/past picker metrics before opening history.
-      const pickerMetrics = await page.evaluate(() => {
-        const btn = document.querySelector(".past-history-open");
-        const rect = btn.getBoundingClientRect();
-        const cs = getComputedStyle(btn);
-        return {
-          scrollWidth: document.documentElement.scrollWidth,
-          bodyBg: getComputedStyle(document.body).backgroundColor,
-          btnHeight: rect.height,
-          touchAction: cs.touchAction,
-        };
-      });
-      assert.equal(pickerMetrics.scrollWidth, 360, "picker overflow");
-      assert.equal(pickerMetrics.bodyBg, "rgb(255, 255, 255)", "white background");
-      assert(pickerMetrics.btnHeight >= 44, `open button height ${pickerMetrics.btnHeight} < 44`);
-      assert.equal(pickerMetrics.touchAction, "manipulation");
-
-      // 1-tap open 点数履歴.
-      await openBtn.click();
-      const dialog = page.locator("dialog.past-history-dialog");
-      await dialog.waitFor({state: "visible"});
-      await page.locator(".past-history-card").first().waitFor({state: "visible"});
-
-      const uiCheck = await page.evaluate(() => {
+      // 1. Verify per-sitting progression & 未受験 directly on the past-exam course list!
+      const listMetrics = await page.evaluate(() => {
         const lum = rgb => {
           const [r, g, b] = rgb.match(/\d+/g).map(n => {
             const x = Number(n) / 255;
@@ -220,61 +201,81 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           const [l1, l2] = [lum(fg), lum(bg)].sort((a, b) => b - a);
           return Number(((l1 + 0.05) / (l2 + 0.05)).toFixed(2));
         };
-        const dlg = document.querySelector("dialog.past-history-dialog");
-        const inner = dlg.querySelector(".dialog-inner");
-        const buttons = [...dlg.querySelectorAll("button")];
-        const minBtnHeight = Math.min(...buttons.map(b => b.getBoundingClientRect().height));
-        const allManipulation = buttons.every(b => getComputedStyle(b).touchAction === "manipulation");
-        const activeFilter = dlg.querySelector(".past-history-filters button[aria-pressed='true']");
-        const inactiveFilter = dlg.querySelector(".past-history-filters button[aria-pressed='false']");
-        const passBadge = dlg.querySelector(".past-badge-pass");
-        const failBadge = dlg.querySelector(".past-badge-fail");
-        const titles = [...dlg.querySelectorAll(".past-card-title")].map(n => n.textContent);
-        const cardsText = [...dlg.querySelectorAll(".past-history-card")].map(n => n.textContent);
+        const rows = [...document.querySelectorAll(".picker .course-row")];
+        const buttons = [...document.querySelectorAll(".picker button")];
+        const unattempted = document.querySelector(".past-badge-unattempted");
+        const passBadge = document.querySelector(".picker .past-badge-pass");
+        const failBadge = document.querySelector(".picker .past-badge-fail");
         return {
-          docScrollWidth: document.documentElement.scrollWidth,
-          dlgScrollWidth: dlg.scrollWidth,
-          dlgClientWidth: dlg.clientWidth,
-          innerScrollWidth: inner.scrollWidth,
-          innerClientWidth: inner.clientWidth,
-          dlgBg: getComputedStyle(dlg).backgroundColor,
-          minBtnHeight,
-          allManipulation,
-          activeContrast: contrast(getComputedStyle(activeFilter).color, getComputedStyle(activeFilter).backgroundColor),
-          inactiveContrast: contrast(getComputedStyle(inactiveFilter).color, getComputedStyle(inactiveFilter).backgroundColor),
+          scrollWidth: document.documentElement.scrollWidth,
+          bodyBg: getComputedStyle(document.body).backgroundColor,
+          minBtnHeight: Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
+          allManipulation: buttons.every(b => getComputedStyle(b).touchAction === "manipulation"),
+          strongTitles: rows.map(r => r.querySelector("strong")?.textContent),
+          rowTexts: rows.map(r => r.textContent),
+          unattemptedContrast: contrast(getComputedStyle(unattempted).color, getComputedStyle(unattempted).backgroundColor),
           passContrast: contrast(getComputedStyle(passBadge).color, getComputedStyle(passBadge).backgroundColor),
           failContrast: contrast(getComputedStyle(failBadge).color, getComputedStyle(failBadge).backgroundColor),
-          titles,
-          cardsText,
         };
       });
+      assert.equal(listMetrics.scrollWidth, 360, "list overflow");
+      assert.equal(listMetrics.bodyBg, "rgb(255, 255, 255)");
+      assert(listMetrics.minBtnHeight >= 44, `picker minBtnHeight=${listMetrics.minBtnHeight}`);
+      assert.equal(listMetrics.allManipulation, true);
+      assert(listMetrics.unattemptedContrast >= 7.0, `unattemptedContrast=${listMetrics.unattemptedContrast}`);
+      assert(listMetrics.passContrast >= 7.0);
+      assert(listMetrics.failContrast >= 7.0);
+      assert.deepEqual(listMetrics.strongTitles, ["理論 2024年度下期", "理論 2024年度上期", "理論 2023年度下期"]);
+      assert(listMetrics.rowTexts[0].includes("未受験") && !listMetrics.rowTexts[0].includes("履歴"));
+      assert(listMetrics.rowTexts[1].includes("合格ライン") && listMetrics.rowTexts[1].includes("最高 85点・3回") && listMetrics.rowTexts[1].includes("50 → 70 → 85点"));
+      assert(listMetrics.rowTexts[2].includes("60点未満") && listMetrics.rowTexts[2].includes("最高 50点・1回") && listMetrics.rowTexts[2].includes("50点"));
 
-      assert(uiCheck.docScrollWidth <= 360, `doc overflow ${uiCheck.docScrollWidth}`);
-      assert(uiCheck.dlgScrollWidth <= uiCheck.dlgClientWidth + 1, `dialog overflow ${uiCheck.dlgScrollWidth}>${uiCheck.dlgClientWidth}`);
-      assert(uiCheck.innerScrollWidth <= uiCheck.innerClientWidth + 1, `inner overflow ${uiCheck.innerScrollWidth}>${uiCheck.innerClientWidth}`);
-      assert.equal(uiCheck.dlgBg, "rgb(255, 255, 255)");
-      assert(uiCheck.minBtnHeight >= 44, `min button height ${uiCheck.minBtnHeight} < 44`);
-      assert.equal(uiCheck.allManipulation, true, "all buttons must use touch-action: manipulation");
-      assert(uiCheck.activeContrast >= 7.0, `activeContrast=${uiCheck.activeContrast}`);
-      assert(uiCheck.inactiveContrast >= 7.0, `inactiveContrast=${uiCheck.inactiveContrast}`);
-      assert(uiCheck.passContrast >= 7.0, `passContrast=${uiCheck.passContrast}`);
-      assert(uiCheck.failContrast >= 7.0, `failContrast=${uiCheck.failContrast}`);
-      assert.deepEqual(uiCheck.titles, ["理論 R6上", "電力 R5下", "理論 R6上", "法規 R3", "理論 R6上"]);
-      assert(uiCheck.cardsText[0].includes("JST") && uiCheck.cardsText[0].includes("70 / 100点") &&
-        uiCheck.cardsText[0].includes("正答 7/10問（70.0%）") && uiCheck.cardsText[0].includes("合格ライン") &&
-        uiCheck.cardsText[0].includes("3回目（計3回）") && uiCheck.cardsText[0].includes("最高 80点") &&
-        uiCheck.cardsText[0].includes("前回比 -10点"));
-      assert(uiCheck.cardsText[2].includes("前回比 +30点"));
-      assert(uiCheck.cardsText[3].includes("60点未満"));
-      assert(uiCheck.cardsText[4].includes("前回比 初回"));
+      // 2. 1-tap per-sitting detail history from the Theory R6上 row!
+      await page.getByRole("button", {name: "理論 2024年度上期 点数履歴", exact: true}).click();
+      const dialog = page.locator("dialog.past-history-dialog");
+      await dialog.waitFor({state: "visible"});
+      await page.locator(".past-sitting-banner").waitFor({state: "visible"});
+      const detailCheck = await page.evaluate(() => {
+        const dlg = document.querySelector("dialog.past-history-dialog");
+        const buttons = [...dlg.querySelectorAll("button")].filter(b => !b.hidden && b.offsetParent !== null);
+        return {
+          title: dlg.querySelector("#dialog-title").textContent,
+          banner: dlg.querySelector(".past-sitting-banner").textContent,
+          cardCount: dlg.querySelectorAll(".past-history-card").length,
+          cardsText: [...dlg.querySelectorAll(".past-history-card")].map(c => c.textContent),
+          scrollWidth: document.documentElement.scrollWidth,
+          dlgOverflow: dlg.scrollWidth - dlg.clientWidth,
+          minBtnHeight: Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
+          dlgBg: getComputedStyle(dlg).backgroundColor,
+        };
+      });
+      assert.equal(detailCheck.title, "理論 R6上 · 点数履歴");
+      assert.equal(detailCheck.banner, "点数推移：50 → 70 → 85点");
+      assert.equal(detailCheck.cardCount, 3);
+      assert(detailCheck.cardsText[0].includes("3回目") && detailCheck.cardsText[0].includes("85 / 100点") && detailCheck.cardsText[0].includes("前回比 +15点"));
+      assert(detailCheck.cardsText[1].includes("2回目") && detailCheck.cardsText[1].includes("70 / 100点") && detailCheck.cardsText[1].includes("前回比 +20点"));
+      assert(detailCheck.cardsText[2].includes("1回目") && detailCheck.cardsText[2].includes("50 / 100点") && detailCheck.cardsText[2].includes("前回比 初回"));
+      assert(detailCheck.scrollWidth <= 360 && detailCheck.dlgOverflow <= 1);
+      assert(detailCheck.minBtnHeight >= 44);
+      assert.equal(detailCheck.dlgBg, "rgb(255, 255, 255)");
 
-      // Filter buttons: 理論 -> 3, 電力 -> 1, 法規 -> 1, すべて -> 5.
-      for (const [label, expectedCount] of [["理論", 3], ["電力", 1], ["法規", 1], ["すべて", 5]]) {
+      // 3. Return to full 年度回別 summary, test subject filters, and toggle 時系列!
+      await dialog.getByRole("button", {name: "← すべての年度回に戻る", exact: true}).click();
+      await page.locator(".past-sitting-card").first().waitFor({state: "visible"});
+      assert.equal(await dialog.locator(".past-sitting-card").count(), 4);
+      assert((await dialog.locator(".past-sitting-card").first().textContent()).includes("50 → 70 → 85点"));
+
+      // Filter by subject in 年度回別 view.
+      for (const [label, expectedSittings] of [["理論", 2], ["電力", 1], ["法規", 1], ["すべて", 4]]) {
         await dialog.getByRole("button", {name: label, exact: true}).click();
-        await page.waitForFunction(n => document.querySelectorAll(".past-history-card").length === n, expectedCount);
-        const sw = await page.evaluate(() => document.documentElement.scrollWidth);
-        assert(sw <= 360, `overflow after filter ${label}: ${sw}`);
+        await page.waitForFunction(n => document.querySelectorAll(".past-sitting-card").length === n, expectedSittings);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
       }
+
+      // Switch to 時系列 view (6 chronological attempts).
+      await dialog.getByRole("button", {name: "時系列", exact: true}).click();
+      await page.waitForFunction(() => document.querySelectorAll(".past-history-card:not(.past-sitting-card)").length === 6);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
 
       await dialog.getByRole("button", {name: "閉じる", exact: true}).click();
       await dialog.waitFor({state: "detached"});
@@ -282,17 +283,17 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert.deepEqual(errors, []);
       report.push({
         colorScheme,
-        scrollWidth: uiCheck.docScrollWidth,
-        minBtnHeight: uiCheck.minBtnHeight,
-        activeContrast: uiCheck.activeContrast,
-        passContrast: uiCheck.passContrast,
-        failContrast: uiCheck.failContrast,
+        scrollWidth: listMetrics.scrollWidth,
+        listMinBtnHeight: listMetrics.minBtnHeight,
+        dialogMinBtnHeight: detailCheck.minBtnHeight,
+        unattemptedContrast: listMetrics.unattemptedContrast,
+        passContrast: listMetrics.passContrast,
+        failContrast: listMetrics.failContrast,
       });
       await context.close();
     }
 
-    // Also smoke-verify the formal owner shell (/mock -> studyPastArchive -> 点数履歴).
-    assert(formalPage.includes("openPastScoreHistory") && formalCsp.includes("sha256-"));
+    assert(formalPage.includes("appendPastRowMeta") && formalCsp.includes("sha256-"));
     console.log(JSON.stringify({status: "PASS", viewport: "360x780", checks: report}));
   } finally {
     if (browser) await browser.close();

@@ -243,8 +243,11 @@ function studyPastArchive() {
       const line=element("div",undefined,results);line.className="course-row";
       const summary=element("div",undefined,line);
       element("p",row.label,summary);studyNote(summary,courseFacts(row));
-      button(line,"開始",()=>startConfirmation(row.i),true).setAttribute("aria-label",row.label+" 開始");
+      const actions=element("div",undefined,line);actions.className="past-row-actions";
+      button(actions,"開始",()=>startConfirmation(row.i),true).setAttribute("aria-label",row.label+" 開始");
+      appendPastRowMeta(summary,actions,row);
     }
+    ensurePastScoreCache(()=>{if(section.isConnected) render();});
   };
   const reset=()=>{
     year.replaceChildren();element("option","全年度",year).value="";
