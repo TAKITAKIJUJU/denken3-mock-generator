@@ -26,16 +26,45 @@ Checkpoint 1 は `3a9696974ca596224a7ef7da369352fca9713075`。本体に採用で
 
 各条件で本試験由来の構造帯域に18/18回・6/6組が適合、組内系列共有0。比較間で制約モデル一致、前後の採用キー順も一致。計算は編成とは別に両科目計183欄を再検算して欠陥0、意図的HOLD解除0/3。実在庫の速度・難度・承認は未確定。4並列は合成データの速度だけでは採用しない。
 
-## 残タスクと再開
+## Checkpoint 3 進行中
 
-Checkpoint 3で全回帰とDot手順を確定する。私有作業先のNB01〜04直下にfullの各ファイルを置き、PACKを照合ZIPのパスとする。
+Checkpoint 2 は `3e2a7661f3e2e448c7aaaa2f7d2efb5d256c3104`。同期先 `c78e9864a68f43853c00bac697dda385b61ce2bf` の差分はNB08のみ。NB04は現行コードで123経路の形式を再検証し、既報113件と警告62件の経路を照合。未実施のモデル評価10件は未確定。
+
+- Python は初回2,815合格、非公開カタログからテスト用に抽出した入力で残り12件合格。合算2,827合格、失敗・未実行0。追加のDot用7件を含む関連70件合格。Chromium 360×780で4モードの入口、白背景、横方向のはみ出しなしを確認。
+- Node／Miniflare は184合格、切替互換1件を追加確認、合算185合格・失敗0・未実行6。非公開の3科目統合原本と理論拡張原本・独立照合済みSHA-256が必要。全件合格まで完了扱いにしない。
+
+### 再開コマンド
+
+統合入力ディレクトリには base.json、modules.json、各科目（theory、power、law）の科目名.json と科目名-exam.json を配置。理論の拡張25件はこの版に対応するものを使用。下記のテストは原本を公開せず、結果件数だけを確認する。
 
 ```bash
+set -euo pipefail
 git switch v2.5/engine-foundation
-git log -1 --format=%H -- docs/phase2a_handoff_status.md
-for n in NB01 NB02 NB03 NB04; do
-  python tools/audit_colab_proposals.py "$PRIVATE/$n" --require "$n" --json-out "$PRIVATE/$n.json" --md-out "$PRIVATE/$n.md" || echo "$n HOLD"
-done
-python -m tools.phase2a_review "$PRIVATE" "$PACK"
-python -m pytest -q tests/test_phase2a_mutations.py tests/test_audit_colab_proposals.py tests/test_v25_*2way*.py tests/test_v25_mixed_assembly.py tests/test_phase2a_retest.py
+git fetch origin
+git pull --rebase origin v2.5/engine-foundation
+export V25_INTEGRATED_C_INPUTS="${V25_INTEGRATED_C_INPUTS:?}"
+export V25_THEORY_EXPANSION="${V25_THEORY_EXPANSION:?}"
+export V25_THEORY_EXPANSION_SHA256="${V25_THEORY_EXPANSION_SHA256:?}"
+node --test --test-reporter=tap online/v25-{integrated-c,expanded-c-guards}.test.mjs |
+  awk '/^# (tests|pass|fail|skipped|cancelled) /{print} /^# pass 6$/{ok=1} END{exit !ok}'
 ```
+
+## Phase 2B（Dot）用コマンド
+
+Checkpoint 3 完了後に限り、過去問傾向の自然再現模試を理論3回・電力3回まとめて新規編成する。非公開の隔離審査用。受験者向け公開・承認・デプロイは含まない。
+
+1. Git外の非公開フォルダを DOT_INPUT とする。theory/ と power/ にそれぞれ stock.json、usage.json、checkpoint.json、structure.json、plan.json、fixed.json、objects/ を用意する。照合ZIP単独では不足する。Colab提案や合成テストの承認資料を使わない。
+2. stock.json は `{"items":[...],"targets":[...]}`。unified_adapters が実教材から読み取った UnifiedItem と、今回の順に並べた Target 3件を dataclasses.asdict でJSON化する。objects/ には各 content_sha256 をファイル名とした .json を配置。過去問そのままは大問行（固定版は原バイト）、年度別過去問改変模試は row を含む項目、独自作成分は大問グループを使用。計算・解説の独立照合と権利確認は入力確定前に行う。
+3. [編成契約](design/v25-mixed-assembly.md)の用途承認、途中手順、構造、編成計画、固定原本をそれぞれ独立に入手。fixed.json は forms が空配列。plan.json は全3回 fixed が null、新しい版・出自別件数・対象回のダイジェストを明示。既存回の固定や再利用は不可。
+4. DOT_INPUT/pins.json は theory と power をキーとし、各値は stock、usage、checkpoint、structure、plan、fixed の6キーから各原本バイトのSHA-256への対応表。別経路で照合済みの一覧自体のSHA-256を DOT_PIN に設定。入力から自己発行しない。DOT_OUTPUT は Git外の所有者専用ディレクトリ内の未使用ファイル名。
+
+```bash
+set -euo pipefail
+umask 077
+git log -1 --format=%H -- docs/phase2a_handoff_status.md
+python -m pytest -q --tb=no tests/test_phase2a_dot.py tests/test_phase2a_mutations.py tests/test_v25_mixed_assembly.py
+python -m tools.phase2a_dot generate "${DOT_INPUT:?}" "${DOT_PIN:?}" "${DOT_OUTPUT:?}"
+python -m tools.phase2a_dot verify "$DOT_INPUT" "$DOT_PIN" "$DOT_OUTPUT"
+```
+
+理論18大問×3・電力17大問×3の出自、版、系列非共有、解法衝突、構造帯域、採点ルート、電力の疎行列検証、意図的HOLDと原本照合を確認。両科目の合格と一時ファイルの読戻し検証後に限り、指定先に所有者限定の単一JSONを作成。既存ファイルは上書きしない。片方でも不合格なら停止。成功表示は `PASS theory=3 power=3 approval=false`。出力は非公開の原本を含むためGit・ログに載せない。
