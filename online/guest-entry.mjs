@@ -48,6 +48,11 @@ export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,rel
   return {async fetch(req,env){
     const u=new URL(req.url);
     if(u.pathname==="/private-login"||await hasPrivateSession(req,env))return owner.fetch(req,env);
+    if(u.origin==="https://"+env.HOST&&u.pathname==="/api/past-history")
+      return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,
+        headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
+          "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY",
+          "X-Robots-Tag":"noindex, nofollow, noarchive"}});
     if(u.origin!=="https://"+env.HOST||env.GUEST_READY!=="yes"||!pin.test(env.GUEST_CATALOG||"")||
       env.GUEST_CATALOG===env.CATALOG||!env.GUEST_DB||!env.GUEST_BANK||
       !env.GUEST_API_LIMIT||!env.GUEST_START_LIMIT||!env.GUEST_TOTAL_LIMIT||

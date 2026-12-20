@@ -8,7 +8,7 @@ const root=fileURLToPath(new URL("./",import.meta.url));
 const host="denken3-final.test";
 const origin="https://"+host;
 export const runtimeModules=[
-  "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","completion-study",
+  "personal-entry","worker","browser-owner","contracts","plans","assembly","analysis","past-history","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
 export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture}){

@@ -15,7 +15,7 @@ const [flag,input,...other]=process.argv.slice(2);
 assert(flag==="--owner-hold" && input && !other.length,"Expected --owner-hold PRIVATE_D_ROOT");
 const pack=await ownerPack(resolve(input));
 const root=fileURLToPath(new URL(".",import.meta.url)),token=randomBytes(32).toString("hex");
-const modules=["worker","browser-owner","contracts","plans","assembly","analysis","completion-admission",
+const modules=["worker","browser-owner","contracts","plans","assembly","analysis","past-history","completion-admission",
   "completion-authority","completion-multi","completion-shards","completion-jobs","completion-study","owner-hold-entry"];
 const mf=new Miniflare({
   compatibilityDate:"2026-07-30",modulesRoot:root,

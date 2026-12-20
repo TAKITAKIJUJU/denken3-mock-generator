@@ -81,7 +81,11 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
         return new Response(null,{status:303,headers:{...headers,Location:"/",
           "Set-Cookie":cookieName+"="+env.PERSONAL_KEY+"; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict"}});
       }
-      if(!signedIn)return req.method==="GET"&&!u.pathname.startsWith("/api/")?login():denied();
+      if(!signedIn){
+        if(u.pathname==="/api/past-history")
+          return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
+        return req.method==="GET"&&!u.pathname.startsWith("/api/")?login():denied();
+      }
       // Preserve the existing browser recovery identity on the production domain.
       // A newly authenticated browser defaults to the stable owner identity.
       let forwarded=req;

@@ -353,6 +353,189 @@ function startConfirmation(value, {question = null} = {}) {
   });
 }
 
+function formatPastJst(epochSeconds) {
+  const d = new Date((Math.floor(epochSeconds) + 9 * 3600) * 1000);
+  const p = n => String(n).padStart(2, "0");
+  return d.getUTCFullYear() + "/" + p(d.getUTCMonth() + 1) + "/" + p(d.getUTCDate()) + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes());
+}
+
+function formatPastSitting(year, term, fallback) {
+  if (Number.isInteger(year) && year >= 1900 && year <= 2200) {
+    const era = year >= 2019 ? "R" + (year - 2018) : year >= 1989 ? "H" + (year - 1988) : year + "年";
+    return era + ({first:"上", second:"下", annual:""}[term] || "");
+  }
+  return fallback || "過去問";
+}
+
+function localPastScoreHistory(subjectFilter = "all") {
+  const labels = {theory:"理論", power:"電力", law:"法規"};
+  const subjectCounts = {all:0, theory:0, power:0, law:0};
+  const rows = [];
+  for (const [id, item] of Object.entries(sessions)) {
+    if (!validSession(item)) continue;
+    const s = localSession(id);
+    if (!s.result) continue;
+    const course = offline.courses[item.index];
+    if (course.kind && course.kind !== "past") continue;
+    const subject = course.subject || ({理論:"theory",電力:"power",法規:"law"})[s.view.label.match(/^(理論|電力|法規)/)?.[1]] || null;
+    if (!subject || !labels[subject]) continue;
+    subjectCounts.all++;
+    subjectCounts[subject]++;
+    if (subjectFilter !== "all" && subject !== subjectFilter) continue;
+    const values = Object.values(s.review || {});
+    const correctCount = values.filter(r => r.chosen === String(r.correct)).length;
+    const questionCount = values.length + (s.result.unselected || 0);
+    const finished = Math.floor((s.finished || s.started) / 1000);
+    const maximum = s.result.maximum;
+    const score = s.result.score;
+    const passLine = maximum === 100 ? 60 : Math.ceil(maximum * 3 / 5);
+    const accuracyPermille = questionCount > 0 ? Math.round(correctCount * 1000 / questionCount) : Math.round(score * 1000 / maximum);
+    rows.push({
+      id, subject, subjectLabel: labels[subject],
+      sitting: course.year ? subject + ":" + course.year + ":" + (course.term || "annual") : subject + ":" + s.view.label,
+      year: course.year || null, term: course.term || null,
+      sittingLabel: formatPastSitting(course.year, course.term, s.view.label),
+      label: s.view.label, finished, finishedJst: formatPastJst(finished),
+      score, maximum, correctCount, questionCount, accuracyPermille,
+      accuracyPercent: Number((accuracyPermille / 10).toFixed(1)),
+      passLine, passed: score >= passLine,
+    });
+  }
+  rows.sort((a, b) => a.finished - b.finished);
+  const bySitting = new Map();
+  for (const r of rows) {
+    if (!bySitting.has(r.sitting)) bySitting.set(r.sitting, []);
+    bySitting.get(r.sitting).push(r);
+  }
+  const entries = [];
+  for (const group of bySitting.values()) {
+    const best = Math.max(...group.map(x => x.score));
+    group.forEach((item, idx) => entries.push({
+      ...item, attemptNumber: idx + 1, sittingAttemptCount: group.length,
+      sittingBestScore: best, deltaFromPrevious: idx === 0 ? null : item.score - group[idx - 1].score,
+      isBest: item.score === best,
+    }));
+  }
+  entries.sort((a, b) => b.finished - a.finished);
+  return {
+    kind: "past", subject: subjectFilter, truncated: false,
+    summary: {
+      totalAttempts: entries.length,
+      passedAttempts: entries.filter(x => x.passed).length,
+      uniqueSittings: bySitting.size,
+      bestScore: entries.length ? Math.max(...entries.map(x => x.score)) : null,
+      latestScore: entries.length ? entries[0].score : null,
+      subjectCounts,
+    },
+    entries,
+  };
+}
+
+function openPastScoreHistory(initialSubject = "all") {
+  let activeSubject = ["all","theory","power","law"].includes(initialSubject) ? initialSubject : "all";
+  let requestSeq = 0;
+  let reopenId = null;
+  createDialog("過去問そのまま · 点数履歴", "sheet past-history-dialog", (inner, dialog) => {
+    const filters = element("div", undefined, inner);
+    filters.className = "past-history-filters";
+    filters.setAttribute("role", "group");
+    filters.setAttribute("aria-label", "点数履歴の科目フィルタ");
+    const filterButtons = new Map();
+    const content = element("div", undefined, inner);
+    content.setAttribute("aria-live", "polite");
+    function renderData(data) {
+      content.replaceChildren();
+      const s = data.summary || {};
+      const summary = element("dl", undefined, content);
+      summary.className = "past-history-summary";
+      for (const [k, v] of [
+        ["受験数", (s.totalAttempts ?? 0) + "回"],
+        ["合格ライン", (s.passedAttempts ?? 0) + "回"],
+        ["最高点", s.bestScore != null ? s.bestScore + "点" : "—"],
+      ]) {
+        const box = element("div", undefined, summary);
+        box.className = "past-history-stat";
+        element("dt", k, box);
+        element("dd", v, box);
+      }
+      const list = data.entries || [];
+      if (!list.length) {
+        element("p", "この条件の採点済み履歴はまだありません。", content).className = "past-history-empty";
+        return;
+      }
+      const ol = element("ol", undefined, content);
+      ol.className = "past-history-list";
+      for (const item of list) {
+        const card = element("li", undefined, ol);
+        card.className = "past-history-card";
+        card.dataset.attemptId = item.id;
+        card.dataset.subject = item.subject;
+        const head = element("div", undefined, card);
+        head.className = "past-card-head";
+        const headText = element("div", undefined, head);
+        element("p", item.subjectLabel + " " + item.sittingLabel, headText).className = "past-card-title";
+        element("p", item.finishedJst + " JST", headText).className = "past-card-date";
+        const badge = element("span", item.passed ? "合格ライン" : (item.passLine === 60 ? "60点未満" : item.passLine + "点未満"), head);
+        badge.className = "past-badge " + (item.passed ? "past-badge-pass" : "past-badge-fail");
+        const scoreRow = element("div", undefined, card);
+        scoreRow.className = "past-card-score";
+        element("span", item.score + " / " + item.maximum + "点", scoreRow).className = "past-score-main";
+        const acc = item.questionCount != null && item.correctCount != null
+          ? "正答 " + item.correctCount + "/" + item.questionCount + "問（" + Number(item.accuracyPercent).toFixed(1) + "%）"
+          : "正答率 " + Number(item.accuracyPercent).toFixed(1) + "%";
+        element("span", acc, scoreRow).className = "past-score-acc";
+        const meta = element("div", undefined, card);
+        meta.className = "past-card-meta";
+        element("span", item.attemptNumber + "回目（計" + item.sittingAttemptCount + "回）", meta);
+        element("span", "最高 " + item.sittingBestScore + "点", meta);
+        const delta = item.deltaFromPrevious;
+        const deltaNode = element("span", delta === null ? "前回比 初回" : delta > 0 ? "前回比 +" + delta + "点" : delta < 0 ? "前回比 " + delta + "点" : "前回比 ±0点", meta);
+        deltaNode.className = delta === null || delta === 0 ? "past-delta-even" : delta > 0 ? "past-delta-up" : "past-delta-down";
+        const cardActions = element("div", undefined, card);
+        cardActions.className = "past-card-actions";
+        button(cardActions, "結果を見る", () => {
+          reopenId = item.id;
+          dialog.close();
+        });
+      }
+    }
+    async function load(subject) {
+      activeSubject = subject;
+      for (const [key, btn] of filterButtons) btn.setAttribute("aria-pressed", String(key === activeSubject));
+      const seq = ++requestSeq;
+      content.replaceChildren();
+      element("p", "点数履歴を読み込んでいます…", content).className = "secondary";
+      try {
+        const data = offline
+          ? localPastScoreHistory(activeSubject)
+          : await api(activeSubject === "all" ? "past-history" : "past-history?subject=" + encodeURIComponent(activeSubject));
+        if (seq !== requestSeq || !dialog.open) return;
+        renderData(data);
+      } catch (err) {
+        if (seq !== requestSeq || !dialog.open) return;
+        content.replaceChildren();
+        element("p", err?.status === 401
+          ? "本人認証が必要です。ログインし直してください。"
+          : "点数履歴を読み込めませんでした。通信状態を確認して再試行してください。", content).className = "message";
+      }
+    }
+    for (const [key, label] of [["all","すべて"],["theory","理論"],["power","電力"],["law","法規"]]) {
+      const btn = button(filters, label, () => load(key));
+      btn.dataset.subject = key;
+      filterButtons.set(key, btn);
+    }
+    load(activeSubject);
+  }, () => {
+    if (reopenId) {
+      const id = reopenId;
+      reopenId = null;
+      open(id, false);
+      return true;
+    }
+    return false;
+  });
+}
+
 function historyRows(parent, rows, title) {
   const section = element("section", undefined, parent);
   const heading = element("h2", title, section);
@@ -1538,6 +1721,7 @@ function renderResult() {
     questionIndex = 0;
     renderFrame("review");
   }, true);
+  if (answerOnly) button(actions, "点数履歴を見る", () => openPastScoreHistory(current.analysisSubject || "all")).className = "past-history-open";
   const index = courseList.findIndex(c => c.label === view.label);
   if (index >= 0) button(actions,"再受験へ",() => startConfirmation(index));
   const alternate = view.questions.find(q => q.optional && q.number !== current.selected);

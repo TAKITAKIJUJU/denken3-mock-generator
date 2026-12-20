@@ -221,6 +221,10 @@ function renderStudy(data) {
 // The preserved source archive is neither formal A (modified) nor formal B.
 function studyPastArchive() {
   const section=studyPanel("その他の模試 · 過去問そのまま");
+  const bar=element("div",undefined,section);
+  bar.className="actions";
+  const histBtn=button(bar,"点数履歴",()=>openPastScoreHistory("all"));
+  histBtn.className="past-history-open";
   const subjects=[...studySubjects].filter(([id])=>courseList.some(c=>c.subject===id));
   const preferred=new URLSearchParams(location.search).get("subject");
   const subject=studySelect(section,"過去問の科目",subjects,subjects.some(([id])=>id===preferred)?preferred:subjects[0][0]);

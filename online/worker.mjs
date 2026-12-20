@@ -1,4 +1,5 @@
 import {analysis} from "./analysis.mjs";
+import {pastHistory} from "./past-history.mjs";
 import {describePools} from "./assembly.mjs";
 import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
@@ -202,7 +203,7 @@ async function start(db, catalog, input, owner, load) {
   throw new RangeError();
 }
 
-const reads = ["/api/courses","/api/history","/api/analysis"];
+const reads = ["/api/courses","/api/history","/api/analysis","/api/past-history"];
 const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
 // Read an immutable sidecar, not a replacement owner catalog. The D1 head
@@ -294,6 +295,7 @@ async function api(request, env, path, extension, verifyRelease) {
     response.headers.set("Set-Cookie",cookie(doc.code));
     return response;
   }
+  if (path === "/api/past-history" && !existing) return reply(401,{error:"本人認証が必要です。"});
   if (!code) return reply(409,{error:"受験入口を開き直してください。"});
   if (path === "/api/recovery-code") {
     if (Object.keys(doc).length) throw new RangeError();
@@ -302,6 +304,9 @@ async function api(request, env, path, extension, verifyRelease) {
   const owner = await ownerHash(code);
   if (life && path==="/api/material-life")
     return reply(200,await life.change(db,env.BANK,owner,doc));
+  if (path === "/api/past-history") {
+    return reply(200,await pastHistory(db,owner,params));
+  }
   if (path === "/api/analysis") {
     if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
     const response = reply(200,await analysis(db,owner,params,nowSeconds(),{activity:Boolean(study)}));

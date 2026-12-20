@@ -26,8 +26,8 @@ assert(inline&&csp.includes("sha256-"+createHash("sha256").update(inline).digest
 async function replace(names, prefix=""){
   for(const name of names)modules[prefix+name+".mjs"]=await readFile(join(root,name+".mjs"),"utf8");
 }
-await replace(["guest-entry","worker","plans","contracts","unified-entry"]);
-await replace(["personal-entry","worker","plans","contracts","personal-generation","empirical-d","empirical-runtime"],"owner/");
+await replace(["guest-entry","worker","past-history","plans","contracts","unified-entry"]);
+await replace(["personal-entry","worker","past-history","plans","contracts","personal-generation","empirical-d","empirical-runtime"],"owner/");
 modules["personal-entry.mjs"]='import {personalHandler as owner,hasPrivateSession} from "./owner/personal-entry.mjs";\nexport {hasPrivateSession};\nexport function personalHandler(page,csp,{retireSource,formalModes}){return owner(page,csp,{retireSource,retireAuthored:true,formalModes});}\n';
 modules["entry.mjs"]='import {guestHandler} from "./guest-entry.mjs";\nimport {hasPrivateSession} from "./personal-entry.mjs";\nimport {unifiedHandler} from "./unified-entry.mjs";\nexport default unifiedHandler(guestHandler('+JSON.stringify(page)+','+JSON.stringify(csp)+',{retireSource:true,formalModes:true}),hasPrivateSession,{formalModes:true});\n';
 const hashes=inventory(modules);

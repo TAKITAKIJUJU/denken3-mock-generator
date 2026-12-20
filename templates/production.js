@@ -66,6 +66,8 @@ function productionCourses(){
         refresh();
         filter.querySelector("select").focus();
       });
+      const histBtn=button(filter,"点数履歴",()=>openPastScoreHistory("all"));
+      histBtn.className="past-history-open";
       rows=rows.filter(r=>!picker.year || r.year===+picker.year)
         .sort((a,b)=>b.year-a.year || pastTermRank(b)-pastTermRank(a));
     } else if(picker.kind==="topic" && rows.length){

@@ -35,7 +35,7 @@ export async function runtime(html = "", csp = "", phase1 = false, config = {}) 
       {type:"ESModule",path:resolve(url.pathname,"entry.mjs"),contents:`import {${completion ? "completionHandler as handler" : "handler"}} from "./${completion ? "completion-entry" : "worker"}.mjs";
       ${formalModes&&!completion?'import {unifiedHandler} from "./unified-entry.mjs";':''}
       export default ${formalModes&&!completion?'unifiedHandler(':''}handler(${JSON.stringify(html)},${JSON.stringify(csp)}${formalModes&&!completion?', {formalModes:true}), async()=>false, {formalModes:true}':""});`},
-      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs",...(formalModes&&!completion?["unified-entry.mjs"]:[]),...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-authority.mjs","completion-multi.mjs","completion-shards.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
+      ...["worker.mjs","browser-owner.mjs","contracts.mjs","plans.mjs","assembly.mjs","analysis.mjs","past-history.mjs",...(formalModes&&!completion?["unified-entry.mjs"]:[]),...(completion ? ["completion-entry.mjs","completion-admission.mjs","completion-authority.mjs","completion-multi.mjs","completion-shards.mjs","completion-jobs.mjs","completion-study.mjs"] : [])].map(path=>({type:"ESModule",path:resolve(url.pathname,path)})),
     ],
     bindings:{
       ISOLATED:isolated,

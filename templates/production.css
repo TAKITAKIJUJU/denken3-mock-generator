@@ -3,10 +3,12 @@ html,body,main {background:white;color:#16264a}
 .picker {min-width:0;overflow-wrap:anywhere}
 .picker [role=group] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .picker [aria-label="出題形式"] {grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
-.picker button,.picker select {min-height:44px;min-width:0;padding:8px;border:1px solid #bac9e8;border-radius:10px;background:white;color:#183d8b;font-weight:600}
+.picker button,.picker select {min-height:44px;min-width:0;padding:8px;border:1px solid #bac9e8;border-radius:10px;background:white;color:#183d8b;font-weight:600;touch-action:manipulation}
 .picker button[aria-pressed=true],.picker .primary {background:#224bbd;color:white;border-color:#224bbd}
-.picker label {display:inline-grid;gap:4px;margin:12px 8px 0 0;font-size:.88rem}
+.picker .course-filter {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:10px}
+.picker label {display:inline-grid;gap:4px;margin:0;font-size:.88rem}
 .picker select {font-size:1rem}
+.picker .past-history-open {background:#eef5ff;color:#103a60;border-color:#155598;font-weight:700}
 .picker .supply,.law-reference {background:#eff5ff;color:#183d8b;padding:12px;border-radius:8px}
 .review-details {overflow-wrap:anywhere;min-width:0}
 .review-summary[data-correct=true] {color:#075d42;background:#e9faf2}
