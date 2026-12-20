@@ -41,7 +41,8 @@ def test_legal_hold():
             build([r | defect])
 
 
-def test_production_mobile():
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+def test_production_mobile(color_scheme):
     html, csp = _page(public_online=True, unified_entry=True, production=True)
     def route(r):
         if r.request.url.endswith("/"):
@@ -54,7 +55,7 @@ def test_production_mobile():
             r.abort()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-        page = browser.new_page(viewport=dict(width=360, height=780), color_scheme="dark")
+        page = browser.new_page(viewport=dict(width=360, height=780), color_scheme=color_scheme)
         page.set_default_timeout(3500)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -63,7 +64,8 @@ def test_production_mobile():
         assert not errors, errors
         for subject in ("理論", "電力", "法規"):
             page.get_by_role("button", name=subject, exact=True).click()
-            for kind in ("過去問そのまま", "年度別改変模試", "本試験再現模試（オリジナル）", "分野別演習"):
+            for kind in ("過去問そのまま", "年度別過去問改変模試",
+                         "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"):
                 page.get_by_role("button", name=kind, exact=True).click()
                 assert page.locator(".picker h3").inner_text() == subject+" ｜ "+kind
                 assert page.locator(".supply").inner_text() == "準備中／0件"

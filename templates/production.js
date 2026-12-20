@@ -4,8 +4,8 @@ const examProfiles = {
   law:["法規","65分　A問題60点・B問題40点","復習で条文根拠と法令基準日を確認"]
 };
 const courseKinds = {
-  past:"過去問そのまま",annual:"年度別改変模試",
-  original:"本試験再現模試（オリジナル）",topic:"分野別演習"
+  past:"過去問そのまま",annual:"年度別過去問改変模試",
+  original:"過去問傾向の自然再現模試",topic:"分野別演習（計算分野特化）"
 };
 function pastTermRank(course) {
   if (course.term === "second" || /下期/.test(course.label)) return 2;
