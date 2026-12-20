@@ -138,7 +138,7 @@ def test_completion_browser_entry(completion_mobile,width,subject,label,optional
             page.get_by_role("button",name="このB問題を選ぶ",exact=True).tap()
             expect(page.locator("#save-status")).to_have_text("保存済")
         page.get_by_role("button",name="問題一覧",exact=True).tap()
-        page.get_by_role("button",name="終了確認へ",exact=True).tap()
+        page.get_by_role("dialog",name="問題一覧").get_by_role("button",name="終了確認へ",exact=True).tap()
         page.get_by_role("button",name="提出して採点",exact=True).tap()
         expect(page.locator(".result-score")).to_contain_text("100点")
         if width == 320:
@@ -323,7 +323,7 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
                     expect(page.get_by_role("button",name="このB問題を選ぶ",exact=True)).to_have_count(0)
                 expect(page.locator(".choice input")).to_have_count(10)
             page.get_by_role("button",name="問題一覧",exact=True).tap()
-            page.get_by_role("button",name="終了確認へ",exact=True).tap()
+            page.get_by_role("dialog",name="問題一覧").get_by_role("button",name="終了確認へ",exact=True).tap()
             page.get_by_role("button",name="提出して採点",exact=True).tap()
             expect(page.get_by_role("heading",name="採点結果")).to_be_visible()
             if mode not in ("E","F"):
@@ -468,8 +468,9 @@ def test_mobile_rotation_and_lost_save_before_another_edit(completion_mobile):
         lose = "response"
         other.locator(".choice input").nth(1).check()
         expect(other.locator("#save-status")).to_have_text("未保存")
-        for label in ("問題一覧", "終了確認へ", "提出して採点"):
-            other.get_by_role("button", name=label, exact=True).tap()
+        other.get_by_role("button",name="問題一覧",exact=True).tap()
+        other.get_by_role("dialog",name="問題一覧").get_by_role("button",name="終了確認へ",exact=True).tap()
+        other.get_by_role("dialog",name="受験の終了確認").get_by_role("button",name="提出して採点",exact=True).tap()
         expect(other.locator(".result-score")).to_be_visible()
         assert replies[-3:] == [("/api/save", 200), ("/api/session", 200), ("/api/submit", 200)]
         expect(other.locator(".result-stats div").filter(has_text="回答済み")).to_have_text("回答済み1欄")
