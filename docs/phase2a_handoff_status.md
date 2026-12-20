@@ -13,9 +13,22 @@
 
 NB01〜03の厳格なgovernance検査は不合格。manifestにgovernanceがなく、提案8件の監査者は日付付き表記。原本と判定を保持し、取り込み対象から除外した。別途、全提案の出典・自動適用禁止・再試験要求を確認した。
 
+## Checkpoint 2 完了
+
+Checkpoint 1 は `3a9696974ca596224a7ef7da369352fca9713075`。本体に採用できる提案は0件。現行の1並列を維持し、画面表記はPhase 1の正式名称に同期。関連63件・画面9件合格。
+
+未使用シード45137931・45137937・45137943で合成在庫の投入順と位置を変更。3回一括編成の実測中央値（秒）は以下の通り。
+
+|科目|変更前1並列|試験のみ4並列|確定後1並列|
+|---|---:|---:|---:|
+|理論|0.1803|0.0879|0.1799|
+|電力|0.1126|0.0675|0.1319|
+
+各条件で本試験由来の構造帯域に18/18回・6/6組が適合、組内系列共有0。比較間で制約モデル一致、前後の採用キー順も一致。計算は編成とは別に両科目計183欄を再検算して欠陥0、意図的HOLD解除0/3。実在庫の速度・難度・承認は未確定。4並列は合成データの速度だけでは採用しない。
+
 ## 残タスクと再開
 
-Checkpoint 2で未使用シード比較、Checkpoint 3で全回帰とDot手順を確定する。私有作業先のNB01〜04直下にfullの各ファイルを置き、PACKを照合ZIPのパスとする。
+Checkpoint 3で全回帰とDot手順を確定する。私有作業先のNB01〜04直下にfullの各ファイルを置き、PACKを照合ZIPのパスとする。
 
 ```bash
 git switch v2.5/engine-foundation
@@ -24,5 +37,5 @@ for n in NB01 NB02 NB03 NB04; do
   python tools/audit_colab_proposals.py "$PRIVATE/$n" --require "$n" --json-out "$PRIVATE/$n.json" --md-out "$PRIVATE/$n.md" || echo "$n HOLD"
 done
 python -m tools.phase2a_review "$PRIVATE" "$PACK"
-python -m pytest -q tests/test_phase2a_mutations.py tests/test_audit_colab_proposals.py tests/test_v25_*2way*.py tests/test_v25_mixed_assembly.py
+python -m pytest -q tests/test_phase2a_mutations.py tests/test_audit_colab_proposals.py tests/test_v25_*2way*.py tests/test_v25_mixed_assembly.py tests/test_phase2a_retest.py
 ```

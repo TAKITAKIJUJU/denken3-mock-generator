@@ -55,8 +55,8 @@ def test_v25_portrait_layout():
             page.goto(origin + "/")
             for subject in ("電力", "法規"):
                 page.get_by_role("button", name=subject, exact=True).click()
-                page.get_by_role("button", name="分野別演習", exact=True).click()
-                assert page.locator(".picker h3").inner_text() == subject + " ｜ 分野別演習"
+                page.get_by_role("button", name="分野別演習（計算分野特化）", exact=True).click()
+                assert page.locator(".picker h3").inner_text() == subject + " ｜ 分野別演習（計算分野特化）"
                 sizes = metrics(page)
                 assert sizes["portrait"] and sizes["width"] == 360, sizes
                 assert sizes["content"] <= sizes["width"], sizes
