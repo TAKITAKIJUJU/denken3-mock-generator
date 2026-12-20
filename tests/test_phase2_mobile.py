@@ -42,7 +42,7 @@ def fits(page):
 
 def submit(page):
     press(page, "問題一覧")
-    press(page, "終了確認へ")
+    page.get_by_role("dialog", name="問題一覧").get_by_role("button", name="終了確認へ", exact=True).tap()
     press(page, "提出して採点")
     expect(page.locator(".result-score")).to_be_visible()
     expect(page.locator("#study-nav")).to_be_hidden()

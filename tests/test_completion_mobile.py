@@ -292,6 +292,7 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
                 # visible save controls. No request IDs or state set by script.
                 lose_save_reply=True
             radio = page.locator(".choice input").nth(4)
+            chosen = radio.input_value()
             radio.check()
             if mode=="A":
                 expect(page.get_by_role("button",name="保存を再試行")).to_be_visible()
@@ -333,9 +334,12 @@ def test_all_completion_routes_from_screen(completion_mobile,width,subject,label
                 assert not page.locator(".result-score").inner_text().endswith("/ 100点")
             if mode=="A":
                 expect(page.locator(".result-stats div").filter(has_text="不正解")).to_have_text("不正解1欄")
-            page.get_by_role("button",name="問題別に復習",exact=True).tap()
+            review_label = "答え合わせを見る" if mode == "A" else "問題別に復習"
+            page.get_by_role("button",name=review_label,exact=True).tap()
             expect(page.locator(".review-details").first).to_be_visible()
+            expect(page.locator(".review-summary").first).to_contain_text(f"あなたの回答 {chosen}")
             if mode not in ("E","F"):
+                page.get_by_role("navigation",name="受験操作").get_by_role("button",name="次へ",exact=True).tap()
                 expect(page.locator(".review-summary").first).to_contain_text("未回答")
             page.get_by_role("button",name="受験一覧・履歴へ",exact=True).tap()
             row = page.locator("section.home-section").filter(has=page.get_by_role("heading",name="受験履歴",exact=True)).locator(".course-row").first
