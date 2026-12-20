@@ -12,24 +12,26 @@ from itertools import combinations
 
 
 class Lesson:
-    def __init__(self,look,rule,unit_tip,condition,trap,image):
+    def __init__(self,look,rule,unit_tip,condition,trap,image,*,fast_extra=()):
         self.look,self.rule,self.unit_tip,self.condition,self.trap,self.image=look,rule,unit_tip,condition,trap,image
+        self.fast_extra=list(fast_extra)
         self.rows=[]; self.symbols=[]
 
-    def line(self,symbol,meaning,term,unit):
+    def line(self,symbol,meaning,term,unit,*,step_text=None):
         # Symbol names may be used in later lines, but their mathematical
         # values remain the exact unrounded expressions, not displayed digits.
         term=T(term); q=_rounded(term.value)
         mark=' = ' if sp.simplify(term.value-q)==0 else ' ≈ '
         suffix=' '+unit if unit else ''
-        self.rows.append({'text':meaning+'を求める。','math':symbol+' = '+term.text+mark+_three(q)+suffix})
+        prose=step_text if step_text is not None else meaning+'を求める。'
+        self.rows.append({'text':prose,'math':symbol+' = '+term.text+mark+_three(q)+suffix})
         self.symbols.append({'symbol':symbol,'meaning':meaning})
         return Term(term.value,symbol)
 
     def finish(self, result, scale, expected, target):
         if sp.simplify(result.value*scale-expected)!=0: raise ValueError('HOLD:2WAY_NUMERIC_BRIDGE')
         return {'schema':'explanation-2way/v1','kind':'calculation',
-                'fast':{'look':self.look,'steps':[self.rule,'選ぶ値は '+format_choice(expected,target)+'。'],
+                'fast':{'look':self.look,'steps':[self.rule,*self.fast_extra,'選ぶ値は '+format_choice(expected,target)+'。'],
                         'shortcut':self.unit_tip,'conditions':self.condition,'pitfalls':self.trap},
                 'detailed':{'intuition':self.image,'symbols':self.symbols,'steps':self.rows}}
 
@@ -80,28 +82,66 @@ def _theory(k,v):
 
 def _power(k,i,v):
     a,b,*tail=v;c=tail[0] if tail else None
-    if k in ('water_net','hydro_pump'):
-        pump=k=='hydro_pump'
-        l=Lesson('求める動力が水側か軸側かを確かめる。','流量と揚程の積を 9.8 倍し、効率の小数値で割る。' if pump else '総落差から損失を引き、流量と 9.8 を掛ける。',
-                 '水の流量を m³/s、高さを m とすると 9.8 倍した値は kW。',
-                 '水の密度が 1000 kg/m³、重力加速度が 9.8 m/s² の場合。',
-                 'ポンプの入力は水に渡す動力より大きい。' if pump else '水車の効率まで掛けると求める場所が変わる。',
-                 'ポンプには、水が受け取る動力のほかに内部で失う分も入れなければならない。' if pump else '水路で失った高さは、水車を回すためにはもう使えない。')
-        if pump:
-            z=l.line('Pw','水に渡す動力',T('9.8')*a*b,'kW');r=l.line('η','入力のうち水に届く割合',c/100,'');return l,l.line('P','軸への入力',z/r,'kW'),1000
-        h=l.line('H','実際に使える落差',a-b,'m');return l,l.line('Pw','水車に入る水の動力',T('9.8')*c*h,'kW'),1000
-    if k in ('hydro_cf','dist_daily'):
+    if k=='water_net':
+        l=Lesson(
+            '総落差 H0 [m] から損失水頭 hL [m] を差し引く前の「水車入口の水の動力 Pw」が問われている点を確認する。',
+            '有効落差 H ＝ H0 − hL を先に求め、Pw ＝ 9.8 × Q × H [kW] で水動力を計算する。',
+            '密度 1000 kg/m³ と W→kW 換算（÷1000）が打ち消し合うため、9.8 × Q[m³/s] × H[m] がそのまま kW（1000 kW 以上なら MW 表示）になる。',
+            '水の密度 ρ ＝ 1000 kg/m³、重力加速度 g ＝ 9.8 m/s² の定常流とし、水車効率を掛ける前の水動力を対象とする。',
+            '①総落差 H0 をそのまま使う誤りや損失水頭を足して H0＋hL にする誤りは、必ず H ＝ H0 − hL に直す。②損失水頭 hL だけを有効落差と取り違えない。③9.8 の掛け忘れや W⇄kW の 1000 倍換算ミス（水車効率の誤乗算を含む）に注意する。',
+            '水路の摩擦などで失われた損失水頭 hL は水車を回す仕事に使えないため、総落差から引いた有効落差 H に単位時間の水重さを掛けて水動力 Pw を出す。',
+            fast_extra=['1000 kW 以上の場合は 1 MW ＝ 1000 kW で選択肢の単位接頭語に合わせる。'],
+        )
+        h=l.line('H','総落差から損失水頭を引いた有効落差',a-b,'m',step_text='総落差から損失水頭を引き、水車に有効に働く有効落差 H [m] を求める。')
+        pww=l.line('PwW','W単位の水車入口水動力',T(1000)*T('9.8')*c*h,'W',step_text='SI基本単位で ρ × g × Q × H を計算し、W 単位の水動力 PwW を求める。')
+        return l,l.line('Pw','kWに換算した水車入口の水の動力',pww/T(1000),'kW',step_text='1 kW ＝ 1000 W より PwW を 1000 で割り、kW 単位の水動力 Pw に換算する。'),1000
+    if k=='hydro_pump':
+        l=Lesson(
+            '水が受け取る理論水動力 Pw ではなく、損失を含めてポンプ軸へ供給する軸入力 P が問われている点を確認する。',
+            '水動力 Pw ＝ 9.8 × Q × H [kW] を求め、ポンプ効率の小数値 η で割って軸入力 P ＝ Pw ÷ η [kW] を出す。',
+            'ρ ＝ 1000 kg/m³ と W→kW（÷1000）が相殺して 9.8 × Q × H が kW になり、効率 % は 100 で割って小数 η に直す。',
+            '水の密度 1000 kg/m³、重力加速度 9.8 m/s² で、ポンプ効率 η が軸入力に対する水動力の比で定義される場合。',
+            '①効率 η を割らずに掛けて Pw × η とする誤り（入力＜水動力となり物理的に矛盾）は Pw ÷ η に直す。②効率換算を忘れて Pw をそのまま選ばない。③効率の二重除算、9.8 の脱落、W⇄kW の 1000 倍単位ズレを避ける。',
+            'ポンプ内部の損失を補う必要があるため、軸入力 P は水へ渡す動力 Pw より必ず大きくなり、P ＝ Pw ÷ η の関係が成り立つ。',
+            fast_extra=['軸入力 P は水動力 Pw より大きくなる（η ＜ 1 で割る）ことを検算する。'],
+        )
+        pww=l.line('PwW','W単位の理論水動力',T(1000)*T('9.8')*a*b,'W',step_text='SI基本単位 ρ × g × Q × H により、水が受け取る W 単位の動力 PwW を求める。')
+        z=l.line('Pw','kWに換算した理論水動力',pww/T(1000),'kW',step_text='1 kW ＝ 1000 W の関係から PwW を 1000 で割り、kW 単位の水動力 Pw に換算する。')
+        r=l.line('η','小数に換算したポンプ効率',c/T(100),'',step_text='ポンプ効率の百分率 [%] を 100 で割り、無次元の小数効率 η に直す。')
+        return l,l.line('P','ポンプ軸に必要な軸入力',z/r,'kW',step_text='水動力 Pw [kW] を小数効率 η で割り、ポンプ軸入力 P [kW] を求める。'),1000
+    if k=='hydro_cf':
+        l=Lesson(
+            '定格出力 [MW]・集計時間 [h]・実発電電力量 [MWh] の3量から、百分率ではなく「小数の設備利用率 u」を求める点を確認する。',
+            '定格で全期間運転した基準電力量 Emax ＝ 定格出力 × 時間 [MWh] を出し、実発電電力量を Emax で割る（u ＝ E ÷ Emax）。',
+            'MW × h ＝ MWh なので分子・分母がともに MWh でそろい、比 u は単位なしの小数（0 ＜ u ≦ 1）になる。',
+            '分子の実発電電力量と分母の基準電力量 Emax に同一の集計期間を用いる場合。',
+            '①分母と分子を逆にして 1 を超える値（Emax ÷ E）にする誤りは E ÷ Emax に直す。②時間を掛け忘れ MWh を MW で直接割らない。③停止率（1 − u）、24 時間の二重換算、小数をさらに 100 で割る % 二重換算に注意する。',
+            '集計期間ずっと定格出力を出し続けた電力量 Emax を基準の箱とし、実際に発生した電力量がその何割を占めるかを小数で表す。',
+            fast_extra=['設問は小数指定なので、求めた比 u（0〜1）をさらに 100 で割ったり % 倍したりしない。'],
+        )
+        d=l.line('Emax','定格出力で全期間運転した場合の基準電力量',a*b,'MWh',step_text='定格出力 [MW] に集計期間 [h] を掛け、基準電力量 Emax [MWh] を求める。')
+        upct=l.line('upct','百分率で表した設備利用率',(c/d)*T(100),'%',step_text='実発電電力量 [MWh] と基準電力量 Emax [MWh] の比に 100 を掛け、百分率の目安 upct [%] を確認する。')
+        return l,l.line('u','小数で表した設備利用率',upct/T(100),'',step_text='設問の小数指定に合わせ、upct を 100 で割った無次元の設備利用率 u（＝ 実発電電力量 ÷ Emax）を求める。'),1
+    if k=='dist_daily':
         l=Lesson('期間を通した電力量どうしを比べる。','実績の電力量を、その期間ずっと基準出力だった場合の電力量で割る。',
                  '電力と時間をそれぞれ同じ単位で扱えば比から単位が消える。',
                  '同じ集計期間を分子と分母に使う。','電力と電力量をそのまま割り比べない。',
                  '一日なら、時刻別の出力を長方形の高さと見て、その面積の合計を比べる。')
-        if k=='hydro_cf':
-            d=l.line('Emax','定格で運転した場合の電力量',a*b,'MWh');return l,l.line('u','設備利用率',c/d,''),1
         h=l.line('tb','低負荷の時間',T(24)-b,'h');e=l.line('E','実際の電力量',a*b+c*h,'kWh')
         m=l.line('Emax','最大電力を一日続けた場合の電力量',T(24)*a,'kWh');return l,l.line('u','日負荷率',e/m,''),1
     if k=='line_loss':
-        l=Lesson('抵抗の値が一線分かを確かめる。','線電流の二乗に一線の抵抗を掛け、三線分にする。','A² × Ω は W。kW にするには 1000 で割る。','三線に同じ実効電流が流れる場合。','√3 は電流から抵抗損を出す係数ではない。','三本でそれぞれ発熱するので、一線の損失を三つ足す。')
-        z=l.line('P1','一線で生じる損失',a*b.sq(),'W');return l,l.line('P','三線合計の損失',T(3)*z/1000,'kW'),1000
+        l=Lesson(
+            '与えられた抵抗 R [Ω] が導体1本分であり、電流 I [A] が線電流の実効値であることを確認する。',
+            '導体1本の抵抗損 P1 ＝ R × I² [W] を3本分（3倍）して Pw ＝ 3 P1 [W] とし、1000 で割って P [kW] に換算する。',
+            'Ω × A² ＝ W なので、3本分の合計 Pw [W] を 1 kW ＝ 1000 W で割ると kW になる。',
+            '平衡三相3線式で、3本の導体それぞれに同じ実効値の線電流 I [A] が流れ、漏れ電流を無視できる場合。',
+            '①導体1本分の I²R で止める誤りや単相2線式の 2I²R にする誤りは、三相3線式なので 3I²R に直す。②線電流が直接与えられているのに √3 を掛けたり割ったりして 9I²R や I²R/3 にしない（√3 は線間電圧を使う電力式の係数）。③W と kW の 1000 倍単位ズレに注意する。',
+            '3本の送電線それぞれに線電流 I が流れてジュール熱 I²R が発生するため、三相合計の線路損失は1本分のちょうど3倍になる。',
+            fast_extra=['W で求めた 3I²R をそのまま選ばず、1000 で割った kW 値と照合する。'],
+        )
+        z=l.line('P1','導体1本あたりの抵抗損',a*b.sq(),'W',step_text='1線の抵抗 [Ω] に線電流 [A] の二乗を掛け、導体1本分の抵抗損 P1 [W] を求める。')
+        pw_tot=l.line('Pw','3本合計の線路損失（W単位）',T(3)*z,'W',step_text='三相3線式の導体3本分を合計し、W 単位の全線路損失 Pw ＝ 3 × P1 [W] を求める。')
+        return l,l.line('P','kWに換算した3本合計の有効電力損失',pw_tot/T(1000),'kW',step_text='1 kW ＝ 1000 W の単位換算として Pw を 1000 で割り、有効電力損失 P [kW] を求める。'),1000
     if k=='sub_copper':
         l=Lesson('一定の損失と、負荷で変わる損失に分ける。','定格負荷損だけに電流比の二乗を掛け、無負荷損を足す。','% は 100 で割ってから二乗する。','電圧と温度が一定である。','無負荷損まで電流比で縮めない。','電流を半分にすると巻線の発熱は四分の一になるが、一定の損失は残る。')
         r=l.line('r','定格に対する電流の割合',c/100,'');p=l.line('Pc','この電流での負荷損',a*r.sq(),'kW');return l,l.line('P','合計の損失',p+b,'kW'),1000
@@ -109,25 +149,79 @@ def _power(k,i,v):
         l=Lesson('回路が往復の二線でできていることを見る。','一線の電圧降下を二倍し、送電端電圧から引く。','Ω × A は V。','往路と復路に同じ電流が流れ、抵抗が等しい。','片道だけの電圧降下で済ませない。','送りと戻りの両方の電線で、負荷に使える電圧が減る。')
         z=l.line('dV','一線あたりの電圧降下',a*b,'V');return l,l.line('Vr','受電端の電圧',c-T(2)*z,'V'),1
     if k=='steam_input':
-        l=Lesson('発熱量が燃料 1 kg あたりで示されている。','燃料流量と発熱量の積に、電気に変わる割合を掛ける。','MJ/s は MW。','低位発熱量と効率の基準がそろっている。','発電端と送電端を混同しない。','燃料が持ち込む熱の全部が電気になるわけではない。')
-        z=l.line('Q','毎秒入る熱量を動力で表した値',a*b,'MW');r=l.line('η','電気へ変わる割合',c/100,'');return l,l.line('P','発電端出力',z*r,'MW'),10**6
+        l=Lesson(
+            '燃料供給量が毎秒 [kg/s]、低位発熱量が [MJ/kg]、発電端熱効率が [%] で与えられている点を確認する。',
+            '毎秒の投入熱量 Q ＝ 燃料流量 × 発熱量 [MW] に、小数へ直した熱効率 η を掛けて発電端出力 P ＝ Q × η [MW] を求める。',
+            'kg/s × MJ/kg ＝ MJ/s ＝ 10⁶ J/s ＝ MW なので単位換算係数なしで MW になり、効率 % は 100 で割って小数 η にする。',
+            '定常運転で低位発熱量基準の投入熱量と発電端熱効率の定義が一致している場合。',
+            '①熱効率 η を掛け忘れて投入熱量 Q [MW] を選ぶ誤りや、逆に Q ÷ η と割る誤りは Q × η に直す。②排熱損失 (1 − η)Q を選ばない。③毎秒 [kg/s] を毎分と誤認して 60 で割るミスや、MJ/s（MW）と kJ/s（kW）の 1000 倍取り違えに注意する。',
+            '毎秒ボイラへ入る燃料の化学エネルギー Q [MJ/s ＝ MW] のうち、発電端熱効率 η の割合だけが発電機端の有効電力 P [MW] として取り出される。',
+            fast_extra=['1 MJ/s ＝ 1 MW であることを確認し、不要な 1000 倍・60 割りを入れない。'],
+        )
+        qkjs=l.line('QkW','kWに換算した毎秒の投入熱量',a*b*T(1000),'kW',step_text='1 MJ ＝ 1000 kJ より毎秒の投入熱量を kJ/s ＝ kW 単位の QkW として確認する。')
+        z=l.line('Q','MWに換算した毎秒の投入熱量',qkjs/T(1000),'MW',step_text='1 MW ＝ 1000 kW（すなわち 1 MJ/s ＝ 1 MW）より、MW 単位の投入熱量 Q を求める。')
+        r=l.line('η','小数に換算した発電端熱効率',c/T(100),'',step_text='発電端熱効率 [%] を 100 で割り、小数効率 η に換算する。')
+        return l,l.line('P','発電端有効出力',z*r,'MW',step_text='投入熱量 Q [MW] に小数効率 η を掛け、発電端有効出力 P [MW] を求める。'),10**6
     if k=='sub_ct' or k=='sub_tap':
         ct=k=='sub_ct';l=Lesson('どちらが一次、どちらが二次の定格値かを読む。','二次定格と一次定格の比を、実際の一次の値に掛ける。',
                  '同じ単位どうしの比には単位が付かない。','理想変流器の定格比を使う。' if ct else '無負荷の理想変圧器で巻数比を使う。',
                  '定格比を逆向きに掛けない。','目盛りの縮尺を決めてから、実際の一次側の読みを二次側へ移す。')
         r=l.line('k','二次から見た変換の倍率',b/a,'');return l,l.line('I2' if ct else 'V2','二次側の電流' if ct else '二次側の電圧',c*r,'A' if ct else 'V'),1
-    if k in ('heat_pair','turbine_pair'):
-        t=k=='turbine_pair'
-        l=Lesson('どの地点の出力を聞かれているかを確認する。','エネルギーの流れに沿って、次の段に届く割合だけを掛ける。','kg/s × kJ/kg は kW。' if not t else 'kW のまま、百分率を小数に直して掛ける。',
-                 '各効率と所内消費の基準は問題に示された地点に合わせる。','前の段の表示値を丸め直して使わない。','流れに沿って利用できるエネルギーが次の段へ受け渡される。')
-        if t:
-            f=l.line('η','発電機で電気になる割合',b/100,'');z=l.line('Pg','発電機端の出力',a*f,'kW')
-            if i: z=l.line('Pnet','所内分を除いた出力',z*(T(1)-c/100),'kW')
-        else:
-            h=l.line('Δh','蒸気一キログラムが渡すエネルギー',b-c,'kJ/kg');z=l.line('Pm','軸へ渡る動力',a*h,'kW')
-            if i: z=l.line('Pg','発電機端の出力',z*(v[3]/100),'kW')
+    if k=='turbine_pair':
+        if not i:
+            l=Lesson(
+                '小問(a)では所内電力を引く前の「発電機端子出力 Pg」が問われている点を確認する。',
+                '水車軸動力 Pm [kW] に、発電機効率を小数に直した ηg を掛けて Pg ＝ Pm × ηg [kW] を求める。',
+                '効率 [%] を 100 で割って小数 ηg にすれば、kW × 無次元 ＝ kW（1000 kW 以上は MW 表示）のまま求まる。',
+                '水車軸動力 Pm がすべて発電機へ伝わり、発電機効率 ηg で電気出力 Pg に変換される場合。',
+                '①効率を掛けずに軸動力 Pm を選ぶ誤りや、Pm ÷ ηg と割る誤りは Pm × ηg に直す。②この段階で所内電力率まで引いたり、発電機損失 (1 − ηg)Pm を答えない。③kW と W の 1000 倍単位ズレに注意する。',
+                '水車軸の機械動力 Pm のうち、発電機内部の損失を除いた割合 ηg が発電機端子の電力 Pg として出力される。',
+            )
+            f=l.line('ηg','小数に換算した発電機効率',b/T(100),'',step_text='発電機効率 [%] を 100 で割り、無次元の小数効率 ηg に換算する。')
+            z=l.line('Pg','発電機端子の有効出力',a*f,'kW',step_text='水車軸動力 [kW] に発電機効率 ηg を掛け、発電機端子出力 Pg [kW] を求める。')
+            return l,z,1000
+        l=Lesson(
+            '小問(b)では発電機端子出力 Pg から所内消費分を差し引いた「送電端出力 Pnet」が問われている点を確認する。',
+            '未丸めの発電機出力 Pg ＝ Pm × ηg に、送電端に残る割合 ksend ＝ 1 − 所内率÷100 を掛けて Pnet ＝ Pg × ksend を求める。',
+            '所内率 [%] を 100 で割った小数を 1 から引けば、Pg [kW] に掛けるだけで送電端出力 Pnet [kW] が出る。',
+            '所内電力が発電機端子出力 Pg に対する百分率で定義され、他の損失がない場合。',
+            '①小問(a)の有効数字3桁丸め値を再代入せず、未丸めの Pg を使う。②所内消費分 Pg × (所内率÷100) だけを選んで答えない。③ksend で割ったり二重に掛けたりするミスや、kW⇄W の 1000 倍換算ミスを避ける。',
+            '発電機端子で生まれた電力 Pg の一部は発電所内の補機で消費され、残りの割合 ksend が系統へ送出される送電端出力 Pnet になる。',
+        )
+        f=l.line('ηg','小数に換算した発電機効率',b/T(100),'',step_text='発電機効率 [%] を 100 で割り、小数効率 ηg に換算する。')
+        pg=l.line('Pg','未丸めの発電機端子出力',a*f,'kW',step_text='水車軸動力 [kW] に ηg を掛け、丸め前の発電機端子出力 Pg [kW] を求める。')
+        ks=l.line('ksend','所内電力を除いて系統へ送れる割合',T(1)-c/T(100),'',step_text='所内電力率 [%] を 100 で割って 1 から引き、送電端に残る割合 ksend を求める。')
+        z=l.line('Pnet','系統へ送出できる送電端出力',pg*ks,'kW',step_text='発電機端子出力 Pg [kW] に ksend を掛け、送電端出力 Pnet [kW] を求める。')
+        return l,z,1000
+    if k=='heat_pair':
+        if not i:
+            l=Lesson(
+                '小問(a)では発電機に入る前の「タービン軸出力 Pm」が問われている点を確認する。',
+                '入口・出口の比エンタルピー差 Δh ＝ h1 − h2 [kJ/kg] に蒸気流量 [kg/s] を掛けて Pm [kW] を求める。',
+                'kg/s × kJ/kg ＝ kJ/s ＝ 1000 J/s ＝ kW（1000 kW 以上なら MW 表示）となり、1000 の追加乗除は不要。',
+                '運動・位置エネルギー変化と放熱を無視できる定常流タービンの場合。',
+                '①出口エンタルピーを引かず入口熱流 m×h1 にする誤り、出口側 m×h2 にする誤り、和 h1＋h2 にする誤りは、必ず差 Δh ＝ h1 − h2 に直す。②軸出力の設問で発電機効率 ηg まで掛けない。③kJ/s ＝ kW を誤ってさらに 1000 で割らない。',
+                '蒸気 1 kg がタービンを通過するときに失う比エンタルピー差 Δh が機械仕事に変わるため、毎秒の蒸気質量を掛けるとそのままタービン軸出力 Pm [kW] になる。',
+            )
+            h=l.line('Δh','蒸気1kgあたりの比エンタルピー差',b-c,'kJ/kg',step_text='入口比エンタルピーから出口比エンタルピーを引き、仕事に変わる比エンタルピー差 Δh [kJ/kg] を求める。')
+            pmw=l.line('PmW','W単位に換算したタービン軸出力',a*h*T(1000),'W',step_text='1 kJ ＝ 1000 J より、質量流量 [kg/s] × Δh [kJ/kg] × 1000 で W 単位の軸出力 PmW [W] を確認する。')
+            z=l.line('Pm','kW単位のタービン軸出力',pmw/T(1000),'kW',step_text='1 kW ＝ 1000 W より PmW を 1000 で割り、kW 単位のタービン軸出力 Pm（1000 kW 以上は MW 表示）を求める。')
+            return l,z,1000
+        l=Lesson(
+            '小問(b)ではタービン軸出力 Pm に発電機効率を反映した「発電機端子出力 Pg」が問われている点を確認する。',
+            '未丸めの軸出力 Pm ＝ 蒸気流量 × (h1 − h2) [kW] に、小数へ直した発電機効率 ηg を掛けて Pg ＝ Pm × ηg [kW] を求める。',
+            '発電機効率 [%] を 100 で割って小数 ηg に直せば、Pm [kW] × ηg がそのまま Pg [kW]（または ÷1000 で MW）になる。',
+            'タービン軸出力が全量発電機へ伝達され、発電機効率 ηg で電力に変換される場合。',
+            '①発電機効率を掛け忘れて軸出力 Pm を選ばない。②Pm ÷ ηg と割る誤りや ηg を2回掛ける誤りは Pm × ηg に直す。③発電機損失 (1 − ηg)Pm を答えるミス、小問(a)丸め値の流用、kW⇄W の 1000 倍単位ズレを避ける。',
+            'タービン軸が発生した機械出力 Pm [kW] のうち、発電機効率 ηg の割合が端子から有効電力 Pg として取り出される。',
+        )
+        h=l.line('Δh','蒸気1kgあたりの比エンタルピー差',b-c,'kJ/kg',step_text='入口と出口の比エンタルピー差 Δh ＝ h1 − h2 [kJ/kg] を求める。')
+        pm=l.line('Pm','未丸めのタービン軸出力',a*h,'kW',step_text='kg/s × kJ/kg ＝ kW の関係から、蒸気流量に Δh を掛けて未丸めの軸出力 Pm [kW] を求める。')
+        fg=l.line('ηg','小数に換算した発電機効率',v[3]/T(100),'',step_text='発電機効率 [%] を 100 で割り、小数効率 ηg に換算する。')
+        z=l.line('Pg','発電機端子に取り出せる有効電力',pm*fg,'kW',step_text='未丸めの軸出力 Pm [kW] に発電機効率 ηg を掛け、発電機端子出力 Pg [kW] を求める。')
         return l,z,1000
     raise ValueError('HOLD:2WAY_FAMILY')
+
 
 def _electronics(k,t,p):
     if k.startswith('opamp'):
@@ -138,55 +232,139 @@ def _electronics(k,t,p):
                 # that direct conclusion into fake substitutions to meet a
                 # generic calculation contract.
                 raise ValueError('HOLD:2WAY_ZERO_INPUT_ROUTE')
-            l=Lesson('抵抗に流れる入力源の電流か、素子の端子へ入る電流かを確かめる。',
-                     '反転側の節点を 0 V と見て、入力電圧を入力抵抗で割る。',
-                     '入力抵抗を kΩ にそろえると V ÷ kΩ は mA。',
-                     '非反転端子を接地し、理想オペアンプの負帰還が働く場合。',
-                     '素子の端子に入る電流はゼロでも、入力抵抗には電流が流れる。',
-                     '帰還の働きで反転側の電位も接地と同じになる。入力側からは、抵抗の先が接地されたように見える。')
-            ri=l.line('Ri','入力側の抵抗を実用単位にそろえた値',p['rin']/1000,'kΩ')
-            return l,l.line('Ii','入力源が入力抵抗へ流す電流',p['vin']/ri,'mA'),sp.Rational(1,1000)
-        l=Lesson('入力が＋端子か、抵抗を介した－端子かに注目する。','帰還抵抗を入力抵抗で割り、1 を足す。' if not inv else '帰還抵抗を入力抵抗で割り、負の利得として用いる。',
-                 '二つの抵抗は同じ単位のまま割れる。V を kΩ で割れば mA。',
-                 '理想オペアンプの負帰還が働き、出力が電源範囲内にある。',
-                 '入力端子に流れ込む電流と、入力源が抵抗に流す電流は別。',
-                 '出力が動いて二つの入力端子の電圧差をほぼゼロに保つ。')
-        ratio=l.line('r','帰還側と入力側の抵抗比',p['rf']/p['rin'],'')
-        g=l.line('G','符号を含む電圧利得',(T(0)-ratio if inv else T(1)+ratio),'')
+            l=Lesson('抵抗 Rin に流れる信号源電流 Iin か、オペアンプ入力端子へ入る電流（0 A）かを区別する。',
+                     '仮想接地で反転入力節点が 0 V になるため、Iin ＝ Vin ÷ Rin で入力電流を求める。',
+                     'Rin を Ω→kΩ（÷1000）に直すと V ÷ kΩ ＝ mA（1 mA 未満は ×1000 で µA 表示）になる。',
+                     '非反転端子を接地し、理想オペアンプの負帰還により線形動作する場合。',
+                     '①オペアンプ端子電流の 0 A と混同しない。②Vin÷Rf、Vout÷Rin、Vin÷(Rin＋Rf) の誤代入や符号反転を避け、仮想接地節点までの Rin で Vin を割る。',
+                     '負帰還により反転入力節点が接地と同電位（0 V）に保たれるため、入力源から見ると Rin の先が接地されたのと等価になる。')
+            ri=l.line('Rink','kΩに換算した入力抵抗 Rin',p['rin']/1000,'kΩ',step_text='1 kΩ ＝ 1000 Ω より、入力抵抗 Rin を Ω から kΩ 単位の Rink へ換算する。')
+            return l,l.line('Iin','信号源から入力抵抗 Rin へ流れる入力電流',p['vin']/ri,'mA',step_text='仮想接地（0 V）を用いて Vin [V] を Rink [kΩ] で割り、mA 単位の入力電流 Iin を求める。'),sp.Rational(1,1000)
+        if inv:
+            look='信号 Vin が入力抵抗 Rin を介して反転入力（－端子）に入り、＋端子が接地されていることを確認する。'
+            rule='反転増幅の符号付き電圧利得 Av ＝ −(Rf ÷ Rin) を求め' + ('る。' if t=='gain' else '、Vout ＝ Av × Vin [V] を計算する。')
+            trap=(
+                '①非反転増幅の式 1＋Rf/Rin と取り違えたり、マイナス符号を落として正の Rf/Rin にしない（必ず −Rf/Rin）。'
+                '②抵抗比を逆にした −Rin/Rf や受動分圧比 Rf/(Rin＋Rf)・Rin/(Rin＋Rf) にしない。'
+                + ('' if t=='gain' else '③Vin が負のときは負×負で Vout が正になる符号計算と、mV⇄V（1 V ＝ 1000 mV）の単位換算を確認する。')
+            )
+            image='負帰還で反転入力節点が 0 V（仮想接地）に保たれ、Rin を流れる電流 Vin/Rin がそのまま Rf を出力側へ流れるため、出力電圧 Vout は入力と逆極性の −(Rf/Rin)Vin になる。'
+        else:
+            look='信号 Vin が非反転入力（＋端子）に直接入り、出力から Rf と Rin で－端子へ分圧帰還されていることを確認する。'
+            rule='非反転増幅の電圧利得 Av ＝ 1 ＋ (Rf ÷ Rin) を求め' + ('る。' if t=='gain' else '、Vout ＝ Av × Vin [V] を計算する。')
+            trap=(
+                '①「1＋」を忘れて Rf/Rin にしたり、反転増幅の −Rf/Rin や 1−Rf/Rin と取り違えない（必ず 1＋Rf/Rin）。'
+                '②抵抗比を逆にした 1＋Rin/Rf や、分圧比 Rin/(Rin＋Rf) をそのまま利得にしない。'
+                + ('' if t=='gain' else '③Vin の符号をそのまま引き継ぐことと、mV⇄V（1 V ＝ 1000 mV）の単位換算を確認する。')
+            )
+            image='負帰還により－端子電位が＋端子の Vin と等しくなり、Rin と Rf の直列分圧 Vout × Rin/(Rin＋Rf) ＝ Vin を逆に解くと利得 Av ＝ 1＋Rf/Rin が導かれる。'
+        l=Lesson(look,rule,
+                 'Rin と Rf を同じ kΩ にそろえれば抵抗比 kr ＝ Rf÷Rin の単位は消え、Vout ＝ Av × Vin [V]（1 V 未満は ×1000 で mV 表示）になる。',
+                 '理想オペアンプに負帰還が掛かり、出力電圧 Vout が電源電圧 ±Vs の範囲内で飽和せず線形動作する場合。',
+                 trap,image)
+        rink=l.line('Rink','kΩに換算した抵抗 Rin',p['rin']/T(1000),'kΩ',step_text='1 kΩ ＝ 1000 Ω より Rin を kΩ 単位の Rink に換算して問題文の表示単位とそろえる。')
+        rfk=l.line('Rfk','kΩに換算した帰還抵抗 Rf',p['rf']/T(1000),'kΩ',step_text='同様に帰還抵抗 Rf を 1000 で割り、kΩ 単位の Rfk に換算する。')
+        ratio=l.line('kr','帰還抵抗と入力側抵抗の比 Rf/Rin',rfk/rink,'',step_text='同じ kΩ 単位どうしで Rfk ÷ Rink を計算し、無次元の抵抗比 kr を求める。')
+        g=l.line('Av','符号を含む電圧利得 Vout/Vin',(T(0)-ratio if inv else T(1)+ratio),'',
+                 step_text=('反転増幅の符号を付けて電圧利得 Av ＝ −kr を求める。' if inv else '非反転増幅の 1 を加えて電圧利得 Av ＝ 1 ＋ kr を求める。'))
         if t=='gain':return l,g,1
-        if t=='vout':return l,l.line('Vo','出力電圧',p['vin']*g,'V'),1
+        if t=='vout':return l,l.line('Vout','接地基準の出力電圧',p['vin']*g,'V',step_text='入力電圧 Vin [V] に電圧利得 Av を掛け、出力電圧 Vout [V]（1 V 未満は mV 換算表示）を求める。'),1
     if k.startswith('npn'):
         fixed=k=='npn_fixed'
-        l=Lesson('ベース電流を決める電圧と抵抗を先に追う。','ベース・エミッタ間で使う電圧を引き、残りをベース側から見た抵抗で割る。',
-                 'V ÷ kΩ は mA。mA × kΩ は V。','素子がオンで、電流増幅率を使える動作範囲である。',
-                 'エミッタ電流にはベース電流も含まれる。','ベースの小さな電流がコレクタの電流を決め、抵抗での電圧降下もそこから決まる。')
         if fixed:
-            vt=p['vcc']; re=T(0); rt=l.line('Rb','ベース抵抗',p['rb']/1000,'kΩ')
-        else:
-            re=p['re']/1000
-            vt=l.line('Vth','分圧器の開放電圧',p['vcc']*p['r2']/(p['r1']+p['r2']),'V')
-            rt=l.line('Rth','分圧器をベースから見た抵抗',p['r1']*p['r2']/(p['r1']+p['r2'])/1000,'kΩ')
-        d=l.line('Vd','ベース側の抵抗に使える電圧',vt-p['vbe'],'V')
-        ib=l.line('Ib','ベース電流',d/rt if fixed else d/(rt+(p['beta']+1)*re),'mA')
-        if t=='ib': return l,ib,sp.Rational(1,1000)
-        ic=l.line('Ic','コレクタ電流',p['beta']*ib,'mA')
+            rule_map={
+                'ib':'ベース抵抗の両端電圧 VRB ＝ VCC − VBE を RB [kΩ] で割って IBmA [mA] を出し、1000 倍して IB [µA] に換算する。',
+                'ic':'IBmA ＝ (VCC − VBE) ÷ RB [mA] を先に求め、直流電流増幅率 β を掛けて IC ＝ β × IBmA [mA] を出す。',
+                'vce':'IC ＝ β × (VCC − VBE) ÷ RB [mA] からコレクタ抵抗の電圧降下 VRC ＝ IC × RC [V] を出し、VCC から引いて VCE を求める。',
+            }
+            trap_map={
+                'ib':'①VBE を引き忘れて VCC÷RB にしたり、(VCC＋VBE)÷RB にする誤りは (VCC−VBE)÷RB に直す。②コレクタ抵抗 RC を分母に足さない。③IC（β倍）や IE（(β＋1)倍）との混同、mA→µA（×1000）の単位換算漏れに注意する。',
+                'ic':'①VBE の引き忘れ（VCC÷RB×β）や加算ミスを避ける。②β を掛け忘れてベース電流 IB のまま答えない。③エミッタ電流 IE ＝ (β＋1)IB と混同しない。④kΩ と mA・µA の単位桁を確認する。',
+                'vce':'①コレクタ抵抗の電圧降下 IC×RC をそのまま VCE として選ばない（必ず VCC − IC×RC）。②RC に流す電流を IB や IE にしない（コレクタ枝の電流は IC）。③VCB ＝ VCE − VBE や VBE そのものと混同しない。',
+            }
+            l=Lesson(
+                'エミッタが直接接地（VE ＝ 0 V）された固定バイアス回路であり、問われている量が ' + {'ib':'ベース電流 IB','ic':'コレクタ電流 IC','vce':'コレクタ・エミッタ間電圧 VCE'}[t] + ' であることを確認する。',
+                rule_map[t],
+                '抵抗を kΩ にそろえると V ÷ kΩ ＝ mA、1 mA ＝ 1000 µA、また mA × kΩ ＝ V となって単位換算が一貫する。',
+                'NPNトランジスタが能動領域（IB ＞ 0 かつ VCE ＞ VBE）で動作し、IC ＝ β IB が成り立つ場合。',
+                trap_map[t],
+                'エミッタ接地ではベースの電位がそのまま VBE に固定されるため、RB の両端電圧 VCC − VBE から IB が一意に決まり、β 倍した IC と RC の電圧降下から VCE が順に定まる。',
+            )
+            rbk=l.line('RBk','kΩに換算したベース抵抗 RB',p['rb']/T(1000),'kΩ',step_text='1 kΩ ＝ 1000 Ω より、ベース抵抗 RB を kΩ 単位の RBk に換算する。')
+            d=l.line('VRB','ベース抵抗 RB に掛かる電圧',p['vcc']-p['vbe'],'V',step_text='電源電圧 VCC からベース・エミッタ間電圧 VBE を引き、RB に掛かる電圧 VRB [V] を求める。')
+            ib_ma=l.line('IBmA','mA単位のベース電流',d/rbk,'mA',step_text='V ÷ kΩ ＝ mA の関係から VRB ÷ RBk を計算し、mA 単位のベース電流 IBmA を求める。')
+            if t=='ib':
+                return l,l.line('IB','µAに換算したベース電流',ib_ma*T(1000),'µA',step_text='1 mA ＝ 1000 µA の単位換算として IBmA に 1000 を掛け、µA 単位のベース電流 IB を求める。'),sp.Rational(1,10**6)
+            ic=l.line('IC','mA単位のコレクタ電流',p['beta']*ib_ma,'mA',step_text='ベース電流 IBmA [mA] に直流電流増幅率 β を掛け、コレクタ電流 IC [mA] を求める。')
+            if t=='ic': return l,ic,sp.Rational(1,1000)
+            rck=l.line('RCk','kΩに換算したコレクタ抵抗 RC',p['rc']/T(1000),'kΩ',step_text='1 kΩ ＝ 1000 Ω より、コレクタ抵抗 RC を kΩ 単位の RCk に換算する。')
+            vrc=l.line('VRC','コレクタ抵抗 RC での電圧降下',ic*rck,'V',step_text='mA × kΩ ＝ V より IC × RCk を計算し、コレクタ抵抗の電圧降下 VRC [V] を求める。')
+            return l,l.line('VCE','エミッタ基準のコレクタ・エミッタ間電圧',p['vcc']-vrc,'V',step_text='エミッタ接地（VE ＝ 0 V）なので VCC から電圧降下 VRC を引き、端子間電圧 VCE [V] を求める。'),1
+        # npn_divider
+        l=Lesson(
+            'ベース電流を無視しない分圧バイアス回路なので、R1・R2 をテブナン等価電源（Vth, Rth）に置き換え、RE に流れる IE ＝ (β＋1)IB を考慮する点を確認する。',
+            'Vth ＝ VCC×R2/(R1＋R2)、Rth ＝ R1×R2/(R1＋R2) [kΩ] を求め、IB ＝ (Vth − VBE) ÷ [Rth ＋ (β＋1)RE] でベース電流を出してから目的量を計算する。',
+            'R1・R2・RE・RC をすべて kΩ にそろえると V ÷ kΩ ＝ mA、さらに IB は ×1000 で µA、電位は mA × kΩ ＝ V で求まる。',
+            'NPNトランジスタが能動領域にあり、ベース電流による分圧点電位の低下（Rth での電圧降下）を無視しない条件。',
+            '①エミッタ帰還 (β＋1)RE を忘れて (Vth−VBE)÷Rth にする誤りや、逆に Rth を省いて (Vth−VBE)÷[(β＋1)RE] にする誤りは分母を Rth＋(β＋1)RE に直す。'
+            '②VBE の引き忘れ・加算ミス、RC をベース分母へ混ぜるミス、IC/IE と IB の取り違え、VCE でエミッタ電位 VE を引き忘れるミス（VC のまま答える）、mA⇄µA の 1000 倍単位ズレに注意する。',
+            '分圧回路 R1・R2 は開放電圧 Vth と内部抵抗 Rth の等価電源に見え、エミッタ抵抗 RE には (β＋1)IB が流れるためベース側から見ると (β＋1)RE の直列抵抗として働く。',
+        )
+        r1k=l.line('R1k','kΩに換算した電源側分圧抵抗 R1',p['r1']/T(1000),'kΩ',step_text='1 kΩ ＝ 1000 Ω より分圧抵抗 R1 を kΩ 単位の R1k に換算する。')
+        r2k=l.line('R2k','kΩに換算した接地側分圧抵抗 R2',p['r2']/T(1000),'kΩ',step_text='同様に分圧抵抗 R2 を kΩ 単位の R2k に換算する。')
+        vt=l.line('Vth','ベース分圧回路のテブナン開放電圧',p['vcc']*r2k/(r1k+r2k),'V',step_text='ベースを切り離した分圧比 R2k/(R1k＋R2k) を VCC に掛け、開放電圧 Vth [V] を求める。')
+        rt=l.line('Rth','ベースから見た分圧回路のテブナン等価抵抗',r1k*r2k/(r1k+r2k),'kΩ',step_text='R1k と R2k の並列合成抵抗を計算し、等価内部抵抗 Rth [kΩ] を求める。')
+        rek=l.line('REk','kΩに換算したエミッタ抵抗 RE',p['re']/T(1000),'kΩ',step_text='エミッタ抵抗 RE を 1000 で割り、kΩ 単位の REk に換算する。')
+        req=l.line('Req','ベース側から見たエミッタ帰還込みの合成抵抗',rt+(p['beta']+T(1))*rek,'kΩ',step_text='IE ＝ (β＋1)IB により REk を (β＋1) 倍して Rth に足し、ベース回路の合成抵抗 Req [kΩ] を求める。')
+        d=l.line('Vd','ベース回路の合成抵抗に掛かる有効電圧',vt-p['vbe'],'V',step_text='テブナン開放電圧 Vth から VBE を引き、有効駆動電圧 Vd [V] を求める。')
+        ib_ma=l.line('IBmA','mA単位のベース電流',d/req,'mA',step_text='Vd [V] を合成抵抗 Req [kΩ] で割り、mA 単位のベース電流 IBmA を求める。')
+        if t=='ib':
+            return l,l.line('IB','µAに換算したベース電流',ib_ma*T(1000),'µA',step_text='1 mA ＝ 1000 µA より IBmA に 1000 を掛け、選択肢と同じ µA 単位のベース電流 IB に換算する。'),sp.Rational(1,10**6)
+        ic=l.line('IC','mA単位のコレクタ電流',p['beta']*ib_ma,'mA',step_text='IBmA [mA] に β を掛け、コレクタ電流 IC [mA] を求める。')
         if t=='ic': return l,ic,sp.Rational(1,1000)
-        if fixed:
-            return l,l.line('Vce','エミッタが接地されているため、接地から測ったコレクタ電圧がそのまま端子間電圧',p['vcc']-ic*(p['rc']/1000),'V'),1
-        vc=l.line('Vc','接地から見たコレクタ電圧',p['vcc']-ic*(p['rc']/1000),'V')
-        ve=l.line('Ve','接地から見たエミッタ電圧',(ib+ic)*re,'V')
-        return l,l.line('Vce','エミッタを基準にしたコレクタ電圧',vc-ve,'V'),1
+        ie=l.line('IE','mA単位のエミッタ電流',ib_ma+ic,'mA',step_text='ベース電流 IBmA とコレクタ電流 IC を足し、エミッタ電流 IE [mA] を求める。')
+        vc=l.line('VC','接地基準のコレクタ電位',p['vcc']-ic*(p['rc']/T(1000)),'V',step_text='VCC からコレクタ抵抗での電圧降下 IC × (RC÷1000) を引き、コレクタ電位 VC [V] を求める。')
+        ve=l.line('VE','接地基準のエミッタ電位',ie*rek,'V',step_text='エミッタ電流 IE [mA] に REk [kΩ] を掛け、エミッタ電位 VE [V] を求める。')
+        return l,l.line('VCE','エミッタ基準のコレクタ・エミッタ間電圧',vc-ve,'V',step_text='コレクタ電位 VC からエミッタ電位 VE を引き、端子間電圧 VCE [V] を求める。'),1
     if k=='zener':
-        l=Lesson('電源からの電流が負荷とツェナーの二手に分かれる点を見る。','直列抵抗には電源から出力を引いた分、負荷には出力電圧が掛かる。',
-                 'V ÷ kΩ は mA。V × mA は mW。','逆方向のツェナー電流が流れ、定格電力未満で電圧を保つ。',
-                 '直列抵抗の電流すべてがツェナーに流れるわけではない。','負荷が必要としなかった残りの電流だけをツェナーが引き受ける。')
         if t=='il':
-            rl=l.line('Rl','負荷の抵抗',p['rl']/1000,'kΩ');return l,l.line('Il','負荷の電流',p['vz']/rl,'mA'),sp.Rational(1,1000)
-        d=l.line('U','直列抵抗に掛かる電圧',p['vs']-p['vz'],'V');i=l.line('Is','電源から来る電流',d/(p['rs']/1000),'mA')
-        if t=='is':return l,i,sp.Rational(1,1000)
-        il=l.line('Il','負荷の電流',p['vz']/(p['rl']/1000),'mA');iz=l.line('Iz','ツェナーに流れる残りの電流',i-il,'mA')
+            l=Lesson(
+                'ツェナーダイオードが負荷抵抗 RL と並列に逆方向導通しているため、負荷 RL の両端電圧がツェナー電圧 VZ に固定されている点を確認する。',
+                '負荷 RL に掛かる電圧は電源 VS ではなく VZ なので、IL ＝ VZ ÷ RL で負荷電流を求めて mA で表す。',
+                'RL を kΩ にそろえれば V ÷ kΩ ＝ mA になり、Ω で計算した A 値に 1000 を掛けても同じく mA（1 A ＝ 1000 mA）になる。',
+                'ツェナーダイオードが定電圧領域（IZ ＞ 0 かつ消費電力 PZ ＜ Pmax）で正常に定電圧動作している場合。',
+                '①電源電圧を直接使って VS÷RL とする誤りや、RS と単純直列とみなして VS÷(RS＋RL) にする誤りは、定電圧 VZ÷RL に直す。'
+                '②直列抵抗の電流 IS ＝ (VS−VZ)÷RS やツェナー電流 IZ ＝ IS−IL、さらに VZ÷RS と取り違えない。③A と mA（×1000）の単位換算を確認する。',
+                '並列のツェナーダイオードが出力端子電圧を一定の VZ [V] に保つため、負荷抵抗 RL には常に VZ が加わり、オームの法則 IL ＝ VZ ÷ RL だけで負荷電流が決まる。',
+            )
+            rlk=l.line('RLk','kΩに換算した負荷抵抗 RL',p['rl']/T(1000),'kΩ',step_text='1 kΩ ＝ 1000 Ω より、負荷抵抗 RL [Ω] を 1000 で割って kΩ 単位の RLk を確認する。')
+            ila=l.line('ILA','A単位で求めた負荷電流',p['vz']/p['rl'],'A',step_text='定電圧に保たれた負荷端子電圧 VZ [V] を負荷抵抗 RL [Ω] で割り、A 単位の負荷電流 ILA を求める。')
+            return l,l.line('IL','mAに換算した負荷電流',p['vz']/rlk,'mA',step_text='1 A ＝ 1000 mA（すなわち VZ [V] ÷ RLk [kΩ] ＝ ILA × 1000）により、mA 単位の負荷電流 IL に換算する。'),sp.Rational(1,1000)
+        if t=='is':
+            l=Lesson(
+                '電源から回路全体へ供給される電流 IS は、すべて直列抵抗 RS を通過してから負荷枝とツェナー枝に分流する点を確認する。',
+                '直列抵抗 RS の両端電圧 VRS ＝ VS − VZ を先に求め、RS で割って IS ＝ (VS − VZ) ÷ RS を mA へ換算する。',
+                'V ÷ Ω ＝ A で求めた電流に 1000 を掛けると mA（1 A ＝ 1000 mA）になり、RS を kΩ（÷1000）にして V ÷ kΩ で割っても一致する。',
+                'ツェナーダイオードが逆方向導通して並列節点の電位を VZ [V] に保ち、IZ ＞ 0・PZ ＜ Pmax を満たす場合。',
+                '①VZ を引き忘れて VS÷RS にする誤りや VZ÷RS にする誤り、ツェナーを無視して VS÷(RS＋RL) にする誤りは (VS−VZ)÷RS に直す。'
+                '②負荷電流 IL ＝ VZ÷RL やツェナー電流 IZ ＝ IS−IL、あるいは IS＋IL と取り違えない。③A→mA（×1000）の単位換算漏れに注意する。',
+                '直列抵抗 RS の入力側は電源電圧 VS、出力側はツェナーで固定された VZ になるため、その電位差 VS − VZ を RS で割れば電源供給電流 IS が直接求まる。',
+            )
+            vrs=l.line('VRS','直列抵抗 RS に掛かる差電圧',p['vs']-p['vz'],'V',step_text='電源電圧 VS からツェナー電圧 VZ を引き、直列抵抗 RS の両端電圧 VRS [V] を求める。')
+            isa=l.line('ISA','A単位の電源供給電流',vrs/p['rs'],'A',step_text='差電圧 VRS [V] を直列抵抗 RS [Ω] で割り、A 単位の電源供給電流 ISA を求める。')
+            return l,l.line('IS','mAに換算した電源供給電流',isa*T(1000),'mA',step_text='1 A ＝ 1000 mA の単位換算として ISA に 1000 を掛け、mA 単位の供給電流 IS を求める。'),sp.Rational(1,1000)
+        l=Lesson('直列抵抗 RS を通る全電流 IS が、並列節点で負荷電流 IL とツェナー電流 IZ に分かれる点を見る。',
+                 'IS ＝ (VS − VZ) ÷ RS と IL ＝ VZ ÷ RL をそれぞれ mA で求め、差 IZ ＝ IS − IL' + (' を出す。' if t=='iz' else ' に VZ を掛けて消費電力 PZ [mW] を出す。'),
+                 'V ÷ kΩ ＝ mA（または A × 1000 ＝ mA）、さらに V × mA ＝ mW を使うと単位が直結する。',
+                 '逆方向のツェナー電流 IZ ＞ 0 が流れ、許容電力 Pmax 未満で出力電圧を VZ に保つ場合。',
+                 '①IS のすべてがツェナーへ流れるとみなしたり、節点で差ではなく和 IS＋IL を取らない（必ず IZ ＝ IS − IL）。②PZ では VS×IZ や (VS−VZ)×IZ、負荷電力 VZ×IL と混同しない。',
+                 '電源から RS を通って届く電流 IS のうち、負荷 RL が消費する IL を差し引いた残り IZ だけをツェナーダイオードが引き受ける。')
+        d=l.line('VRS','直列抵抗 RS に掛かる電圧',p['vs']-p['vz'],'V',step_text='電源電圧 VS からツェナー電圧 VZ を引き、RS の両端電圧 VRS [V] を求める。')
+        i=l.line('IS','mA単位の電源供給電流',(d/p['rs'])*T(1000),'mA',step_text='VRS ÷ RS [A] に 1000 を掛けて A→mA 換算し、電源供給電流 IS [mA] を求める。')
+        il=l.line('IL','mA単位の負荷電流',p['vz']/(p['rl']/T(1000)),'mA',step_text='出力電圧 VZ [V] を kΩ 換算した負荷抵抗 RL÷1000 で割り、負荷電流 IL [mA] を求める。')
+        iz=l.line('IZ','ツェナーダイオードを流れる電流',i-il,'mA',step_text='節点の電流則により供給電流 IS から負荷電流 IL を引き、ツェナー電流 IZ [mA] を求める。')
         if t=='iz':return l,iz,sp.Rational(1,1000)
-        return l,l.line('Pz','ツェナーの消費電力',p['vz']*iz,'mW'),sp.Rational(1,1000)
+        return l,l.line('PZ','ツェナーダイオードの消費電力',p['vz']*iz,'mW',step_text='ツェナー電圧 VZ [V] にツェナー電流 IZ [mA] を掛け、消費電力 PZ [mW] を求める。'),sp.Rational(1,1000)
     raise ValueError('HOLD:2WAY_FAMILY')
 
 
@@ -194,52 +372,96 @@ def _ac(k,t,p):
     r,v=p['r_ohm'],p['v_rms']
     lm=T(p['l_h'].value*1000); cu=T(p['c_f'].value*10**6)
     if k=='parallel_resonance':
-        l=Lesson('まず理想的な並列共振かを確認する。','周波数なら L と C の積を使う。共振時の電源電流なら抵抗の枝だけを考える。',
-                 'mH と µF の積は 10⁻⁹ s²。V ÷ Ω は A。','L と C の損失を無視する並列接続である。','共振しても抵抗の枝の電流は残る。',
-                 'コイルとコンデンサへ流れる電流は、電源から見ると逆向きに打ち消し合う。')
         if t=='f0_hz':
-            lc=l.line('LC','秒の二乗に直した二つの定数の積',lm*cu/T(10**9),'s²')
-            w=l.line('ω0','共振する角周波数',T(1)/lc.root(),'rad/s')
-            return l,l.line('f','一秒あたりの繰返し回数',w/(T(2)*Term(sp.pi,'π')),'Hz'),1
-        # At resonance XL=XC=sqrt(L/C). Show the two opposite
-        # currents actually cancelling, instead of adding an unexplained zero.
-        x=l.line('X','共振時のコイルとコンデンサに共通する通しにくさ',(lm*1000/cu).root(),'Ω')
-        coil=l.line('IL','コイル枝の遅れ電流の大きさ',v/x,'A')
-        cap=l.line('IC','コンデンサ枝の進み電流の大きさ',v/x,'A')
-        net=l.line('Ishift','逆向きの二つを差し引いた電流',cap-coil,'A')
-        ir=l.line('Ir','抵抗の枝の電流',v/r,'A')
-        i=l.line('I','電源電流の実効値',(ir.sq()+net.sq()).root(),'A')
+            l=Lesson(
+                'R・L・C がすべて並列に接続された理想素子の並列共振回路であり、共振周波数 f0 [Hz] が問われている点を確認する。',
+                'L を mH→H（÷1000）、C を µF→F（÷10⁶）に換算し、ω0 ＝ 1 ÷ √(L×C) をさらに 2π で割って f0 ＝ 1 ÷ (2π√(LC)) [Hz] を求める。',
+                '1 mH × 1 µF ＝ 10⁻³ H × 10⁻⁶ F ＝ 10⁻⁹ s²。角周波数 ω0 [rad/s] から周波数 f0 [Hz] へ直すには必ず 2π で割る。',
+                'コイル L とコンデンサ C の内部損失を無視できる並列 RLC 回路の場合（並列抵抗 R は共振周波数 f0 に影響しない）。',
+                '①2π で割り忘れて角周波数 ω0 [rad/s] の数値をそのまま Hz として選ばない。②2 を逆に掛けて 2f0 にしたり、2π で二重に割らない。③RC 回路や RL 回路の折点周波数 1/(2πRC)・R/(2πL) と混同しない。',
+                '並列共振ではコンデンサの進みサセプタンス ωC とコイルの遅れサセプタンス 1/(ωL) が等しくなって打ち消し合うため、ω0 ＝ 1/√(LC) から一意に f0 ＝ ω0/(2π) が決まる。',
+            )
+            lh=l.line('LH','Hに換算したインダクタンス L',lm/T(1000),'H',step_text='1 H ＝ 1000 mH より、コイルの L [mH] を 1000 で割って H 単位の LH に換算する。')
+            cf=l.line('CF','Fに換算した静電容量 C',cu/T(10**6),'F',step_text='1 F ＝ 10⁶ µF より、コンデンサの C [µF] を 1000000 で割って F 単位の CF に換算する。')
+            lc=l.line('LC','SI単位での L と C の積',lh*cf,'s²',step_text='LH [H] と CF [F] を掛け合わせ、秒の二乗 [s²] 単位の積 LC を求める。')
+            w=l.line('ω0','共振角周波数',T(1)/lc.root(),'rad/s',step_text='ω0 ＝ 1 ÷ √(LC) より、サセプタンスが相殺する共振角周波数 ω0 [rad/s] を求める。')
+            return l,l.line('f0','共振周波数',w/(T(2)*Term(sp.pi,'π')),'Hz',step_text='1周期 ＝ 2π rad の関係から ω0 を 2π で割り、共振周波数 f0 [Hz] を求める。'),1
+        l=Lesson(
+            '理想並列 RLC 回路の並列共振時であり、L 枝と C 枝の無効電流が互いに逆位相で打ち消し合う点を確認する。',
+            '共振時は L 枝と C 枝の合成電流が 0 A になるため、電源からは抵抗枝 R のみに電流が流れると見て Irms ＝ Vrms ÷ R [A]' + (' を求める。' if t=='i_rms_a' else ' から Z ＝ R [Ω] を得る。'),
+            '共振時の特性リアクタンス X0 ＝ √(L/C) [Ω] で IL ＝ IC ＝ Vrms/X0 となり、差 IC − IL ＝ 0 A から実効電流は Vrms[V] ÷ R[Ω] ＝ A（1 A 未満は mA 表示）に簡約される。',
+            'コイル L とコンデンサ C に直列内部抵抗がない理想並列 RLC 共振回路で、電源電圧 Vrms が実効値で与えられている場合。',
+            '①直列共振（Z ＝ 0）と混同して電流 0 A や過大値にしたり、R を忘れて Vrms÷X0 を選ばない。②逆向きの IL と IC を同相で足して Vrms×(1/R＋2/X0) にしたり、直列回路の Vrms÷√(R²＋X0²) にしない。③実効値 Irms に √2 を掛けて最大値（波高値）を答えない。',
+            '並列共振ではコイル枝の 90° 遅れ電流 IL とコンデンサ枝の 90° 進み電流 IC が同じ大きさで完全に相殺するため、電源端子からは純抵抗 R だけがつながっているように見える。',
+        )
+        lh=l.line('LH','Hに換算したインダクタンス L',lm/T(1000),'H',step_text='1 H ＝ 1000 mH より L [mH] を H 単位の LH に換算する。')
+        cf=l.line('CF','Fに換算した静電容量 C',cu/T(10**6),'F',step_text='1 F ＝ 10⁶ µF より C [µF] を F 単位の CF に換算する。')
+        x=l.line('X0','共振時のL枝・C枝のリアクタンス大きさ',(lh/cf).root(),'Ω',step_text='共振角周波数 ω0 ＝ 1/√(LH×CF) における各リアクタンス X0 ＝ √(LH÷CF) [Ω] を求める。')
+        coil=l.line('IL','コイル枝に流れる遅れ電流の大きさ',v/x,'A',step_text='電圧 Vrms [V] を X0 [Ω] で割り、90°遅れのコイル枝電流 IL [A] を求める。')
+        cap=l.line('IC','コンデンサ枝に流れる進み電流の大きさ',v/x,'A',step_text='同様に Vrms ÷ X0 を計算し、90°進みのコンデンサ枝電流 IC [A] を求める。')
+        net=l.line('Ishift','逆位相の2枝を合成した無効電流',cap-coil,'A',step_text='互いに逆向きの進み電流 IC と遅れ電流 IL を差し引き、無効電流合計 Ishift ＝ 0 A を確認する。')
+        ir=l.line('IR','抵抗枝に流れる同相電流',v/r,'A',step_text='電源電圧 Vrms [V] を並列抵抗 R [Ω] で割り、同相の抵抗枝電流 IR [A] を求める。')
+        i=l.line('Irms','電源電流の実効値',(ir.sq()+net.sq()).root(),'A',step_text='直交成分を合成して √(IR² ＋ Ishift²) より電源電流の実効値 Irms [A] を求める。')
         if t=='i_rms_a':return l,i,1
-        return l,l.line('Z','電源から見た抵抗に相当する値',v/i,'Ω'),1
+        return l,l.line('Z','共振時に電源端子から見た合成インピーダンス',v/i,'Ω',step_text='端子電圧 Vrms [V] を電源電流 Irms [A] で割り、合成インピーダンス Z [Ω] を求める。'),1
     w=p['omega_rad_s']
-    l=Lesson('抵抗と同じ枝につながっているのが L か C かを見る。','各枝の電流を、電圧と同じ向きの成分と四分の一周期ずれた成分に分けて足す。',
-             'mH を使うときは角周波数との積を 1000 で割れば Ω。',
-             '正弦波の定常状態。電圧は実効値、遅れの無効電力を正とする。',
-             '直列の枝を、一つずつ独立した並列の枝として足さない。',
-             '向きが違う電流は、長さを足すのではなく同じ向きの成分どうしを足す。')
-    xl=l.line('XL','コイルが交流を通しにくくする大きさ',w*lm/1000,'Ω')
-    xc=l.line('XC','コンデンサが交流を通しにくくする大きさ',T(10**6)/(w*cu),'Ω')
-    if k=='parallel_rlc':
-        gr=T(1)/r; bi=T(1)/xc-T(1)/xl
-    elif k=='series_rl_parallel_c':
-        den=l.line('D','直列の抵抗とコイルで決まる二乗の和',r.sq()+xl.sq(),'Ω²')
-        gr=r/den; bi=T(1)/xc-xl/den
+    if k=='series_rl_parallel_c':
+        topo_look='「R と L の直列枝」と「コンデンサ C の単独枝」が電源 Vrms に対して並列接続された直並列回路であることを確認する。'
+        topo_rule='XL ＝ ωL、XC ＝ 1/(ωC) を出し、RL直列枝の複素逆数 1/(R＋jXL) ＝ (R−jXL)/(R²＋XL²) から G ＝ R/D と遅れ分 BL ＝ XL/D を分け、進み分 BC ＝ 1/XC との差 B ＝ BC − BL で合成アドミタンス Y ＝ √(G²＋B²) を求める。'
+        topo_trap=(
+            '①3素子をすべて直列 R＋j(XL−XC) や単純並列 1/R＋j(1/XC−1/XL) とみなす回路取り違えを避ける（RL枝は必ず分母 D ＝ R²＋XL² で有理化する）。'
+            '②複素分数の有理化で虚部符号を間違えて BC＋BL と同向きに足さない（Lの遅れ BL と Cの進み BC は逆向きなので B ＝ BC − BL）。'
+            '③同相電流 Vrms×G だけで止めたり、実効値に √2 を掛けて波高値を答えない。'
+        )
+    elif k=='series_rc_parallel_l':
+        topo_look='「R と C の直列枝」と「コイル L の単独枝」が電源 Vrms に対して並列接続された直並列回路であることを確認する。'
+        topo_rule='XL ＝ ωL、XC ＝ 1/(ωC) を出し、RC直列枝の複素逆数 1/(R−jXC) ＝ (R＋jXC)/(R²＋XC²) から G ＝ R/D と進み分 BC ＝ XC/D を分け、遅れ分 BL ＝ 1/XL との差 B ＝ BC − BL で合成アドミタンス Y ＝ √(G²＋B²) を求める。'
+        topo_trap=(
+            '①3素子をすべて直列 R＋j(XL−XC) や単純並列 1/R＋j(1/XC−1/XL) とみなす回路取り違えを避ける（RC枝は必ず分母 D ＝ R²＋XC² で有理化する）。'
+            '②複素分数の有理化 1/(R−jXC) ＝ (R＋jXC)/D の符号を反転させたり、進み BC と遅れ BL を同じ向きに足さない（必ず B ＝ BC − BL）。'
+            '③同相電流 Vrms×G だけで止めたり、実効値に √2 を掛けて波高値を答えない。'
+        )
     else:
-        den=l.line('D','直列の抵抗とコンデンサで決まる二乗の和',r.sq()+xc.sq(),'Ω²')
-        gr=r/den; bi=xc/den-T(1)/xl
-    g=l.line('G','電圧と同じ向きに流れる成分の通りやすさ',gr,'S')
-    if t=='p_w':return l,l.line('P','回路が実際に消費する電力',v.sq()*g,'W'),1
-    b=l.line('B','進みを正とした成分の通りやすさ',bi,'S')
-    if t=='q_var':return l,l.line('Q','遅れを正として数えた無効電力',(T(0)-b)*v.sq(),'var'),1
-    y=l.line('Yabs','二方向を合わせた通りやすさ',(g.sq()+b.sq()).root(),'S')
-    if t=='pf':return l,l.line('cosφ','電圧と同じ向きの成分の割合',g/y,''),1
-    if t=='i_rms_a':return l,l.line('I','電源から流れる電流の実効値',v*y,'A'),1
-    re=l.line('Rz','合成値の抵抗分',g/y.sq(),'Ω')
-    im=l.line('Xz','合成値のリアクタンス分',(T(0)-b)/y.sq(),'Ω')
+        topo_look='抵抗 R・コイル L・コンデンサ C の3枝がすべて電源 Vrms に並列接続されていることを確認する。'
+        topo_rule='XL ＝ ωL、XC ＝ 1/(ωC) からコンダクタンス G ＝ 1/R とサセプタンス B ＝ 1/XC − 1/XL を求め、大きさ Y ＝ √(G²＋B²) から目的量を計算する。'
+        topo_trap='①並列アドミタンスの虚部で進み 1/XC と遅れ 1/XL を同じ向きに足さない。②Y [S] の数値をそのまま Z [Ω] と誤認したり、実効値と波高値（√2倍）を取り違えない。'
+    l=Lesson(topo_look,topo_rule,
+             'L [mH] は ÷1000 で H、C [µF] は ÷10⁶ で F に直すと XL・XC が Ω になり、Ω の逆数がジーメンス S（1 S ＝ 1000 mS）、V × S ＝ A（1 A ＝ 1000 mA）になる。',
+             '正弦波定常状態で電圧・電流は実効値とし、複素アドミタンス Y ＝ G ＋ jB（進みサセプタンス B ＞ 0、遅れ無効電力 Q ＞ 0）で扱う。',
+             topo_trap,
+             '並列につながる枝はインピーダンスのまま足さず、複素アドミタンス（通りやすさ）に直して電圧と同相の実部 G と 90° ずれた虚部 B を別々に合計する。')
+    xl=l.line('XL','コイルの誘導性リアクタンス ωL',w*lm/T(1000),'Ω',step_text='1 H ＝ 1000 mH の単位換算を含めて ω × L÷1000 を計算し、誘導性リアクタンス XL [Ω] を求める。')
+    xc=l.line('XC','コンデンサの容量性リアクタンス 1/(ωC)',T(10**6)/(w*cu),'Ω',step_text='1 F ＝ 10⁶ µF の単位換算を含めて 10⁶ ÷ (ω × C) を計算し、容量性リアクタンス XC [Ω] を求める。')
+    if k=='parallel_rlc':
+        g=l.line('G','抵抗枝のコンダクタンス 1/R',T(1)/r,'S',step_text='抵抗 R [Ω] の逆数を取り、電圧と同相のコンダクタンス G [S] を求める。')
+        if t=='p_w':return l,l.line('P','回路が消費する有効電力',v.sq()*g,'W',step_text='Vrms² × G により回路全体の有効電力 P [W] を求める。'),1
+        bc=l.line('BC','コンデンサ枝の進みサセプタンス',T(1)/xc,'S',step_text='容量性リアクタンス XC の逆数を取り、進みサセプタンス BC [S] を求める。')
+        bl=l.line('BL','コイル枝の遅れサセプタンス大きさ',T(1)/xl,'S',step_text='誘導性リアクタンス XL の逆数を取り、遅れサセプタンスの大きさ BL [S] を求める。')
+        b=l.line('B','進みを正とした合成サセプタンス',bc-bl,'S',step_text='進み分 BC から遅れ分 BL を引き、合成サセプタンス B ＝ BC − BL [S] を求める。')
+    elif k=='series_rl_parallel_c':
+        den=l.line('D','RL直列枝インピーダンス大きさの二乗 R²＋XL²',r.sq()+xl.sq(),'Ω²',step_text='複素分数 1/(R＋jXL) を共役 (R−jXL) で有理化するため、分母 D ＝ R² ＋ XL² [Ω²] を求める。')
+        g=l.line('G','有理化したRL直列枝の実部コンダクタンス R/D',r/den,'S',step_text='(R−jXL)÷D の実部を取り、同相コンダクタンス G ＝ R ÷ D [S] を求める。')
+        if t=='p_w':return l,l.line('P','回路が消費する有効電力',v.sq()*g,'W',step_text='Vrms² × G により回路全体の有効電力 P [W] を求める。'),1
+        bl=l.line('BL','有理化したRL直列枝の遅れサセプタンス大きさ XL/D',xl/den,'S',step_text='(R−jXL)÷D の虚部の大きさから、RL枝の遅れサセプタンス BL ＝ XL ÷ D [S] を求める。')
+        bc=l.line('BC','並列コンデンサ枝の進みサセプタンス 1/XC',T(1)/xc,'S',step_text='並列コンデンサ枝の XC [Ω] の逆数を取り、進みサセプタンス BC ＝ 1 ÷ XC [S] を求める。')
+        b=l.line('B','進みを正とした合成サセプタンス BC−BL',bc-bl,'S',step_text='進み分 BC から遅れ分 BL を差し引き、回路全体の合成サセプタンス B [S] を求める。')
+    else:
+        den=l.line('D','RC直列枝インピーダンス大きさの二乗 R²＋XC²',r.sq()+xc.sq(),'Ω²',step_text='複素分数 1/(R−jXC) を共役 (R＋jXC) で有理化するため、分母 D ＝ R² ＋ XC² [Ω²] を求める。')
+        g=l.line('G','有理化したRC直列枝の実部コンダクタンス R/D',r/den,'S',step_text='(R＋jXC)÷D の実部を取り、同相コンダクタンス G ＝ R ÷ D [S] を求める。')
+        if t=='p_w':return l,l.line('P','回路が消費する有効電力',v.sq()*g,'W',step_text='Vrms² × G により回路全体の有効電力 P [W] を求める。'),1
+        bc=l.line('BC','有理化したRC直列枝の進みサセプタンス XC/D',xc/den,'S',step_text='(R＋jXC)÷D の虚部から、RC枝の進みサセプタンス BC ＝ XC ÷ D [S] を求める。')
+        bl=l.line('BL','並列コイル枝の遅れサセプタンス大きさ 1/XL',T(1)/xl,'S',step_text='並列コイル枝の XL [Ω] の逆数を取り、遅れサセプタンスの大きさ BL ＝ 1 ÷ XL [S] を求める。')
+        b=l.line('B','進みを正とした合成サセプタンス BC−BL',bc-bl,'S',step_text='進み分 BC から遅れ分 BL を差し引き、回路全体の合成サセプタンス B [S] を求める。')
+    if t=='q_var':return l,l.line('Q','遅れを正とした無効電力',(T(0)-b)*v.sq(),'var',step_text='遅れを正（Q ＝ −Vrms² × B）として回路全体の無効電力 Q [var] を求める。'),1
+    y=l.line('Yabs','合成アドミタンスの大きさ √(G²＋B²)',(g.sq()+b.sq()).root(),'S',step_text='直交する実部 G と虚部 B から、合成アドミタンスの大きさ Yabs ＝ √(G² ＋ B²) [S] を求める。')
+    if t=='pf':return l,l.line('cosφ','回路全体の力率 G/Yabs',g/y,'',step_text='合成アドミタンス大きさ Yabs に対する実部 G の比を取り、力率 cosφ を求める。'),1
+    if t=='i_rms_a':return l,l.line('Irms','電源から流れる電流の実効値',v*y,'A',step_text='電源電圧実効値 Vrms [V] に合成アドミタンス大きさ Yabs [S] を掛け、電流実効値 Irms [A]（1 A 未満は ×1000 で mA 表示）を求める。'),1
+    re=l.line('Rz','合成インピーダンスの抵抗分',g/y.sq(),'Ω',step_text='Z ＝ 1/(G＋jB) ＝ (G−jB)/Yabs² の実部として抵抗分 Rz [Ω] を求める。')
+    im=l.line('Xz','合成インピーダンスのリアクタンス分',(T(0)-b)/y.sq(),'Ω',step_text='同じく (G−jB)/Yabs² の虚部としてリアクタンス分 Xz [Ω] を求める。')
     comp=re.value+sp.I*im.value
     # Both components were projected from the very same exact admittance.
-    l.rows.append({'text':'実数部と、j が付く部分を組み合わせる。','math':'Z = Rz + j Xz ≈ '+format_choice(comp,'z_ohm')})
-    l.symbols.append({'symbol':'j','meaning':'電圧との四分の一周期のずれを区別する印'})
+    l.rows.append({'text':'実数部 Rz と虚数部 jXz を組み合わせて複素インピーダンス Z を表す。','math':'Z = Rz + j Xz ≈ '+format_choice(comp,'z_ohm')})
+    l.symbols.append({'symbol':'j','meaning':'虚数単位（電圧に対する90°の位相差を表す記号）'})
     return l,Term(comp,'Z'),1
 
 
@@ -268,11 +490,20 @@ def _annual(part):
     v=list(map(T,raw))
     if k=='coil':
         n,i,phi=v
-        l=Lesson('磁束が一巻あたりか全巻分かを先に見る。','一巻の磁束を巻数倍してから電流で割る。',
-            'mWb ÷ A なら mH。','各巻を同じ磁束が通る線形コイルである。',
-            'すでに全巻分の値なら巻数を二度掛けない。','輪を何枚も重ねるように各巻に通る磁束を数える。')
-        total=l.line('Ψ','全巻に通る磁束を足した値',n*T(phi.value*1000),'mWb')
-        result=l.line('L','磁束を電流で割った値',total/i,'mH');scale=sp.Rational(1,1000)
+        phi_mwb=T(phi.value*1000)
+        l=Lesson(
+            '与えられた磁束 Φm [mWb] が「1巻あたり（各巻）」の磁束であり、巻数 N と直流電流 I [A] から自己インダクタンス L を求める点を確認する。',
+            '総鎖交磁束 Ψm ＝ N × Φm [mWb] を電流 I [A] で割って LmH [mH] を求め、必要に応じて 1 H ＝ 1000 mH で換算する。',
+            'mWb ÷ A ＝ mH（ミリ同士が対応）、さらに 1000 mH ＝ 1 H（mH ÷ 1000 ＝ H）で選択肢の単位に直結する。',
+            '漏れ磁束を無視でき、全 N 巻のそれぞれに同じ磁束が鎖交する線形コイルの場合。',
+            '①巻数 N を掛け忘れて 1巻分の Φ/I にする誤りや、逆に巻数を二重に掛けて N²Φ/I にする誤りは NΦ/I に直す（N² は磁気抵抗から L を出す式の形）。'
+            '②電流 I で割るところを掛けて NΦI にしない。③mWb と Wb（mH と H）の 1000 倍換算ミスや、磁気エネルギー (1/2)LI² の係数 1/2 を混ぜるミスを避ける。',
+            '自己インダクタンス L は「電流 1 A あたりにコイル全体で作る鎖交磁束 Ψ ＝ NΦ」を表す比例定数であり、L ＝ Ψ ÷ I で定義される。',
+        )
+        total=l.line('Ψm','mWb単位の総鎖交磁束 N×Φm',n*phi_mwb,'mWb',step_text='1巻あたりの磁束 [mWb] に巻数 N を掛け、全巻の総鎖交磁束 Ψm [mWb] を求める。')
+        lmh=l.line('LmH','mH単位の自己インダクタンス',total/i,'mH',step_text='mWb ÷ A ＝ mH の関係から総鎖交磁束 Ψm を電流 I [A] で割り、自己インダクタンス LmH [mH] を求める。')
+        result=l.line('L','Hに換算した自己インダクタンス',lmh/T(1000),'H',step_text='1 H ＝ 1000 mH の単位換算として LmH を 1000 で割り、SI基本単位の自己インダクタンス L [H] を確認する。')
+        scale=1
     elif k=='cell':
         ra,i,rb,j=v
         l=Lesson('二回とも同じ電池であることに注目する。','負荷端子の電圧差を電流差で割って内部抵抗を出し、内部で失う電圧を戻す。',
