@@ -1,0 +1,162 @@
+"""One original sitting at a time. Scores and budgets apply to each elective path."""
+from collections import defaultdict
+from copy import deepcopy
+import re
+import math
+
+from ..natural_multiform import _run
+from ..sector_assembly import FRAME
+from ..theory_full_exam import DOMAINS
+from .trends import SIZES, band
+
+
+def _topic(g):
+    raw = g["topic"]
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("missing topic")
+    # Collapse known variants even if the source uses different topic labels.
+    for label in (g["family"], raw):
+        if re.search(r"op[-_ ]?amp|オペアンプ|演算増幅", label, re.I):
+            return "opamp"
+        if label.startswith("npn_"):
+            return "npn"
+    return raw.strip().casefold()
+
+
+def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_seconds=15):
+    """groups come from trusted generators or validated knowledge, never arbitrary AI JSON."""
+    from ortools.sat.python import cp_model
+
+    if subject not in SIZES:
+        raise ValueError("unsupported subject")
+    a, size = SIZES[subject]
+    theory = subject == "theory"
+    law = subject == "law"
+    if theory:
+        awards, pairs, minutes, domains = (5,) * a, ((5, 5),) * 4, 90, DOMAINS
+    else:
+        awards, pairs, minutes, domains = FRAME[subject]
+    scores = [(x,) for x in awards] + list(pairs)
+    routes = [list(range(16)) + [i] for i in (16, 17)] if theory else [list(range(size))]
+    if (type(max_seconds) not in (int, float) or not 0 < max_seconds <= 120
+            or not 0 < len(groups) <= 1024):
+        raise ValueError("invalid solver bounds")
+    pool, families, topics, positions = {}, defaultdict(list), defaultdict(list), {}
+    for g in groups:
+        key, family, section = g["id"], g["family"], g["section"]
+        fields = g["parts"]
+        kind = g["source_type"]
+        if (not key or key in pool or not family or section not in ("A", "B")
+                or g.get("subject", subject) != subject
+                or g["domain"] not in domains or len(fields) != (1 if section == "A" else 2)
+                or type(g["minutes"]) is not int or not 1 <= g["minutes"] <= minutes
+                or g["difficulty"] not in ("basic", "standard", "stretch")
+                or kind not in ("knowledge", "calculation")
+                or kind == "knowledge" and (theory or section != "A")
+                or law and ((section == "A") != (kind == "knowledge")
+                            or (section == "B") != (g["domain"] == "facility_management"))
+                or any(type(p["answer_index"]) is not int or not 0 <= p["answer_index"] < 5
+                       or len(p["choices"]) != 5 or
+                       p.get("kind") == "opamp_noninv" and p.get("target") == "iin"
+                       for p in fields)):
+            raise ValueError("invalid or unsupported candidate")
+        pool[key] = g
+        positions[key] = [p["answer_index"] for p in fields]
+        topics[_topic(g)].append(key)
+        families[family].append(key)
+
+    model = cp_model.CpModel()
+    slots = []
+    for n in range(size):
+        section = "A" if n < a else "B"
+        row = {k: model.new_bool_var("") for k, g in pool.items()
+               if g["section"] == section and (n >= 3 or g["difficulty"] == "basic")}
+        model.add_exactly_one(row.values())
+        slots.append(row)
+
+    def count(indices, predicate):
+        return sum(x for i in indices for k, x in slots[i].items() if predicate(pool[k]))
+
+    used = {k: sum(s.get(k, 0) for s in slots) for k in pool}
+    excluded = set(previous)
+    for family, keys in families.items():
+        model.add(sum(used[k] for k in keys) <= int(family not in excluded))
+    for left, right in conflicts:
+        model.add(used[left] + used[right] <= 1)
+    edges = set(zip(range(size - 1), range(1, size)))
+    if theory:
+        edges.add((15, 17))
+        for domain in domains:
+            model.add(count([16, 17], lambda g: g["domain"] == domain) <= 1)
+    for keys in topics.values():
+        model.add(sum(used[k] for k in keys) <= 2)
+        if len(keys) > 1:
+            for i, j in edges:
+                model.add(sum(slots[h].get(k, 0) for h in (i, j) for k in keys) <= 1)
+
+    middle = range(3, a - 3)
+    model.add(count(middle, lambda g: g["difficulty"] != "basic") >= len(middle) // 2 + 1)
+    model.add(count(middle, lambda g: g["difficulty"] == "stretch") >= 1)
+    model.add(count(range(a - 3, a), lambda g: g["difficulty"] == "basic") >= 1)
+
+    def figure(g):
+        return any(p.get("svg") for p in g["parts"])
+
+    def knowledge(g):
+        return g["source_type"] == "knowledge"
+
+    if subject == "power":
+        # Default 10/14, adjustable within the floor by reviewed calibration.
+        model.add(count(range(a), knowledge) >= 8)
+        model.add(count(range(a), figure) >= 3)
+        model.add(count(range(a, size), lambda g: g.get("sparse_verified") is True) >= 1)
+    if law:
+        model.add(count(range(a, size), figure) >= 1)
+
+    for route in routes:
+        work = sum(x * pool[k]["minutes"] for n in route for k, x in slots[n].items())
+        model.add_linear_constraint(work, math.ceil(minutes * 0.75), minutes - 5)
+        model.add(count(route, lambda g: g["difficulty"] == "stretch") <= 4)
+        for domain in domains:
+            low, high = (2, 4) if theory else (1, 4)
+            if law:
+                low, high = 2, 8
+            model.add_linear_constraint(count(route, lambda g: g["domain"] == domain), low, high)
+        for answer in range(5):
+            seq = [sum(x for k, x in slots[n].items() if positions[k][part] == answer)
+                   for n in route for part in range(len(scores[n]))]
+            low, high = (3, 5) if theory else (3, 4) if law else (4, 4)
+            model.add_linear_constraint(sum(seq), low, high)
+            for i in range(len(seq) - 2):
+                model.add(sum(seq[i:i + 3]) <= 2)
+
+    penalties = []
+    for zone in ("A", "opening", "middle", "late", "B"):
+        indices = [i for i in range(size) if band(subject, i + 1) == zone or zone == "A" and i < a]
+        rate = trends.calibration.get((subject, zone)) if trends else None
+        if not rate:
+            if zone == "A" and subject == "power":
+                model.add(count(indices, knowledge) == 10)
+            continue
+        for pred, observed in ((knowledge, rate.knowledge), (figure, rate.figures),
+                               (lambda g: not knowledge(g), rate.calculations)):
+            diff = model.new_int_var(0, len(indices), "")
+            model.add_abs_equality(diff, count(indices, pred) - round(len(indices)*observed/rate.count))
+            penalties.append(diff)
+    if penalties:
+        model.minimize(sum(penalties))
+    solver, state = _run(model, max_seconds)
+    if state not in ("OPTIMAL", "FEASIBLE"):
+        raise ValueError(f"HOLD: assembly {state}")
+    majors = []
+    for n, slot in enumerate(slots):
+        g = deepcopy(pool[next(k for k, x in slot.items() if solver.value(x))])
+        g.update(question_number=n + 1, elective=theory and n >= 16)
+        for p, points in zip(g["parts"], scores[n], strict=True):
+            p["points"] = points
+        majors.append(g)
+    paths = [dict(numbers=[n + 1 for n in route],
+                  points=sum(sum(scores[n]) for n in route),
+                  estimated_minutes=sum(majors[n]["minutes"] for n in route)) for route in routes]
+    return dict(subject=subject, origin="original", approval=False, state=state,
+                time_minutes=minutes, majors=majors, scored_routes=paths)

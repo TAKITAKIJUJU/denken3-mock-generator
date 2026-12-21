@@ -244,3 +244,5 @@ output/.lock
 # Local Miniflare / Wrangler test cache
 .wrangler/
 
+# Private nb09 inputs, checkpoint shards and local CPU rehearsals
+nb09_mock_v26/
