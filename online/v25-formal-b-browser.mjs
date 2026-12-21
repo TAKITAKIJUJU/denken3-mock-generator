@@ -67,7 +67,7 @@ try{
       if(u.pathname.startsWith("/api/")){
         const k=u.pathname.slice(5);assert(r.ok,k+" HTTP "+r.status+" "+bytes.toString().slice(0,160));const data=JSON.parse(bytes);
         if(["courses","instant","start","save","viewed","session"].includes(k)&&!data.result)
-          assert(!/"(?:correct|answer_id|answer_index|steps|rationales|lines|exact_answer|params|audit_stem)"\s*:/.test(bytes),"pre-submit leakage");
+          assert(!/"(?:correct|answer_id|answer_index|steps|rationales|lines|exact_answer|params|audit_stem|explanation2way)"\s*:/.test(bytes),"pre-submit leakage");
         if(k==="instant"){assert.equal(payload.mode,"B");assert.equal(payload.variant,"original-mock-v1");}
         if(k==="submit")send=payload;seen[k]=data;
       }
@@ -86,7 +86,18 @@ try{
   const prepare=page.getByRole("button",{name:"模試を生成する",exact:true});await prepare.waitFor();
   const panel=page.locator("section").filter({has:prepare}).last();await panel.getByLabel("科目",{exact:true}).selectOption(s);
   assert(seen.courses.instant.find(x=>x.subject===s)?.B===true);
-  if(integrated)assert.equal(seen.courses.courses.length,105);
+  if(integrated){
+    assert.equal(seen.courses.courses.length,105);
+    await tap("点数履歴");
+    const history=page.locator("dialog.past-history-dialog");
+    await history.getByRole("button",{name:"時系列",exact:true}).waitFor();
+    await history.locator(".past-history-empty, .past-history-card").first().waitFor();
+    assert(Array.isArray(seen["past-history"].entries));
+    assert.equal(await history.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(255, 255, 255)");
+    await tap("閉じる",history);
+    await history.waitFor({state:"detached"});
+    log.pastHistory=true;
+  }
 assert((await panel.innerText()).includes("完全オリジナル"));
   log.white=await reviewWhite(page);await shot("offer",prepare);
   await prepare.tap();const dlg=page.getByRole("dialog");await dlg.getByRole("button",{name:"開始する",exact:true}).waitFor();
@@ -194,6 +205,26 @@ assert((await panel.innerText()).includes("完全オリジナル"));
       const src=doc.items[i].parts[j],rev=seen.submit.review[p.slot],details=page.locator("fieldset").nth(j).locator(".review-details").first();
       assert.deepEqual(rev.lines,src.steps);assert.equal(rev.correct,src.answer_index+1);
       if(!await details.evaluate(el=>el.open))await details.locator("summary").tap();
+      if(src.explanation2way){
+        assert.deepEqual(rev.explanation2way,src.explanation2way);
+        const host=details.locator("[data-explanation-2way]");
+        const tabs=host.getByRole("tab");
+        assert.equal(await tabs.count(),2);
+        for(const [index,track] of [src.explanation2way.fast,src.explanation2way.detailed].entries()){
+          const tab=tabs.nth(index);
+          await tab.tap();
+          assert.equal(await tab.getAttribute("aria-selected"),"true");
+          assert((await tab.boundingBox()).height>=44);
+          const panel=host.getByRole("tabpanel");
+          assert.equal(await panel.count(),1);
+          const lines=panel.locator("ol").first().locator("li");
+          assert.deepEqual(await lines.allTextContents(),track.steps.map(step=>
+            typeof step==="string"?step:step.text+(step.math??"")));
+          checkedSteps+=track.steps.length;
+          if(i===0&&j===0)await shot("review-"+index,tab);
+        }
+        continue;
+      }
       const body=(await details.innerText()).replace(/\s+/gu," ");
       for(const line of src.steps){assert(body.includes(line.replace(/\s+/gu," ")));checkedSteps++;}
       if((i===0||i===knowledgeIndex)&&j===0){
