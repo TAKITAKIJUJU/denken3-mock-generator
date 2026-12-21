@@ -1409,7 +1409,8 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       const selection = typeof value === "object" ? value : {index: value};
       const course=Number.isInteger(selection.index)?courseList[selection.index]:null;
       const form=course?.ownerNaturalForm;
-      const intent = form ? JSON.stringify(["owner-natural",course.subject,form]) : JSON.stringify(selection);
+      const variant = course?.ownerNaturalVariant??"original-mock-v1";
+      const intent = form ? JSON.stringify(["owner-natural",variant,course.subject,form]) : JSON.stringify(selection);
       if (!startRequest || startRequest.intent !== intent) {
         const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
           .map(byte => byte.toString(16).padStart(2, "0")).join("");
@@ -1420,7 +1421,7 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
         // Keep creation and start independently idempotent across lost replies.
         startRequest.formNonce ??= crypto.randomUUID();
         if(!startRequest.plan){
-          const plan=await api("instant",{mode:"D",subject:course.subject,variant:"original-mock-v1",form,request:startRequest.formNonce});
+          const plan=await api("instant",{mode:"D",subject:course.subject,variant,form,request:startRequest.formNonce});
           if(plan.stage!=="ready" || !plan.planId){
             startRequest=null;
             showMessage("この回は現在開始できません。一覧を更新して配信状況を確認してください。");

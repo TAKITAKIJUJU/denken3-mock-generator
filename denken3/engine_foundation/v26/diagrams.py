@@ -1,10 +1,11 @@
 """Original reading exercises. Diagram values are generated once and read back from SVG."""
-from math import exp
+from math import exp, hypot
 from random import Random
 from xml.etree import ElementTree as ET
 
 import sympy as sp
 
+from .explanations import facility_explanations, reading_explanation
 from .knowledge import Source, digest
 from .numeric import check_chain, comparison, numeric
 
@@ -24,11 +25,18 @@ def svg(kind, seed):
     els = []
 
     def line(points, arrow=False):
-        marker = ' marker-end="url(#tip)"' if arrow else ""
-        els.append(f'<polyline fill="none" stroke="#16304b" stroke-width="2" points="{points}"{marker}/>')
+        els.append(f'<polyline fill="none" stroke="#16304b" stroke-width="2" points="{points}"/>')
+        if arrow:
+            (x0, y0), (x1, y1) = [tuple(map(float, p.split(","))) for p in points.split()[-2:]]
+            length = hypot(x1 - x0, y1 - y0)
+            ux, uy = (x1 - x0) / length, (y1 - y0) / length
+            cx, cy = x1 - 8*ux, y1 - 8*uy
+            tip = (f"{x1:g},{y1:g} "
+                   f"{cx-3*uy:.2f},{cy+3*ux:.2f} {cx+3*uy:.2f},{cy-3*ux:.2f}")
+            els.append(f'<polygon fill="#16304b" points="{tip}"/>')
 
     def text(x, y, s, key=None):
-        attr = f' data-key="{key}"' if key else ""
+        attr = f' data-quantity="{key}"' if key else ""
         els.append(f'<text x="{x}" y="{y}" text-anchor="middle"{attr}>{s}</text>')
 
     if kind in ("load", "transformer"):
@@ -88,14 +96,22 @@ def svg(kind, seed):
     else:
         raise ValueError("unsupported diagram")
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 168" font-size="14">'
-            '<defs><marker id="tip" markerWidth="5" markerHeight="5" refX="5" refY="2.5" '
-            'orient="auto"><path d="M0 0 L5 2.5 L0 5Z"/></marker></defs>'
             + "".join(els) + "</svg>")
 
 
 def _part(stem, image, result, seed, position=None):
-    alternatives = [result * ratio for ratio in map(sp.Rational, ("1/2", "2", "4/5", "5/4"))]
-    return dict(stem=stem, svg=image, **numeric(result, alternatives, seed, position=position))
+    # Order scalar choices before assembly: the release gate expects ascending
+    # numeric labels, so sorting later would change the CP-SAT answer positions.
+    if result <= 0:
+        raise ValueError("positive SVG quantity required")
+    pos = Random(seed).randrange(5) if position is None else position
+    ratios = ("4/5", "3/5", "1/2", "2/5")[:pos] + ("5/4", "3/2", "2", "5/2")[:4-pos]
+    raw = numeric(result, [result*sp.Rational(ratio) for ratio in ratios], seed)
+    answer_id = raw["choices"][raw["answer_index"]]["id"]
+    ordered = sorted(raw["choices"], key=lambda c: sp.Rational(c["text"]))
+    if ordered[pos]["id"] != answer_id:
+        raise ValueError("incorrect ordered SVG answer position")
+    return dict(stem=stem, svg=image, choices=ordered, answer_index=pos)
 
 
 def reading(subject, kind, seed):
@@ -117,12 +133,18 @@ def reading(subject, kind, seed):
         pair = comparison(((1, 1), (3, sp.S.Half)),
                           lambda rc: 2*x["tau"]*rc[0]*rc[1],
                           lambda rc: -sp.log(sp.exp(-2))*sp.prod(rc)*x["tau"], seed)
+    elif kind == "sending":
+        stem = ("送電端電圧の同相・直交成分を図に示す。合成電圧の大きさ [V] は、"
+                "（ア）図の条件、（イ）同相成分はそのままで直交成分を半分にした条件でそれぞれいくらか。")
+        pair = comparison((1, sp.S.Half),
+                          lambda k: sp.sqrt(x["x"]**2 + (k*x["y"])**2),
+                          lambda k: sp.Abs(x["x"] + sp.I*k*x["y"]), seed)
     else:
-        stem = ("送電端電圧の同相・直交成分" if kind == "sending" else "直列RL回路の抵抗・リアクタンスの電圧")
-        stem += "を図に示す。合成電圧の大きさ [V] に最も近いものを選べ。"
+        stem = "直列RL回路の抵抗・リアクタンスの電圧を図に示す。合成電圧の大きさ [V] に最も近いものを選べ。"
         result = sp.sqrt(x["x"]**2 + x["y"]**2)
-    part = (dict(stem=stem, svg=image, **pair) if kind == "transient"
+    part = (dict(stem=stem, svg=image, **pair) if kind in ("transient", "sending")
             else _part(stem, image, result, seed))
+    part = dict(reading_explanation(kind, x, part), status="candidate", gates_passed=True)
     basic = kind in ("single", "relay")
     return dict(id=digest([kind, seed]), family=kind, topic=kind, subject=subject,
                 section="A", source_type="calculation", domain=domain, minutes=3 if basic else 5,
@@ -131,8 +153,8 @@ def reading(subject, kind, seed):
 
 
 def _values(image):
-    return {e.get("data-key"): sp.Integer(e.text.split()[0])
-            for e in ET.fromstring(image).iter() if e.get("data-key")}
+    return {e.get("data-quantity"): sp.Integer(e.text.split()[0])
+            for e in ET.fromstring(image).iter() if e.get("data-quantity")}
 
 
 def facility(kind, seed, registry, as_of, *, variant=0):
@@ -164,11 +186,16 @@ def facility(kind, seed, registry, as_of, *, variant=0):
         a = x["i"]**2*x["r"]/1000
         transform = lambda v: v*x["hours"]
         b = x["r"]*x["i"]/1000*(x["i"]*x["hours"])
-    p = _part(f"図より、{first}に最も近いものを選べ。", image, a, seed, first_pos)
-    q = _part(f"(a) の結果を用いて、{second}に最も近いものを選べ。", image, b, seed+17, second_pos)
+    shared = {"transformer": "図はある変圧器の日負荷曲線を示す。",
+              "network": "図は二つの負荷を接続した直流母線を示す。",
+              "loss": "図の直流線路に、示された電流が一定に流れる。"}[kind]
+    p = _part(f"{shared} 図より、{first}に最も近いものを選べ。", image, a, seed, first_pos)
+    q = _part(f"{shared} (a) の結果を用いて、{second}に最も近いものを選べ。", image, b, seed+17, second_pos)
     check_chain(a, p["choices"][p["answer_index"]]["text"], transform, b,
                 [c["text"] for c in q["choices"]], q["answer_index"])
+    p, q = (dict(field, status="candidate", gates_passed=True)
+            for field in facility_explanations(kind, x, p, q))
     return dict(id=digest([kind, seed, first_pos, second_pos, source.model_dump()]), family=kind, topic=kind,
-                subject="law", domain="facility_management", section="B", minutes=8,
+                subject="law", domain="facility_management", section="B", minutes=8, shared_stem=shared,
                 source_type="calculation", difficulty="standard", evidence=source.model_dump(),
                 dependency={"from": "a", "to": "b", "rounded_verified": True}, parts=[p, q])

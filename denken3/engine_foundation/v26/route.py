@@ -11,9 +11,10 @@ from .. import theory_full_exam as theory
 from .. import workload_calibration as workload
 from ..bank_engineering import format_choice, parse_choice
 from ..sector_assembly import _sparse
+from ..explanation2way import validate_explanation2way
 from .assembly import assemble
 from .diagrams import A, FORMULAS, facility, reading
-from .knowledge import validate
+from .knowledge import Card, validate
 from .numeric import nearest
 
 
@@ -105,12 +106,31 @@ def adapt(groups, metadata=None):
         yield g
 
 
-def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None,
+def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None, knowledge_corrections=None,
              calculations=None, metadata=None, trends=None, previous=(), variants=8):
     """calculations are trusted in-process Route 1 groups. AI drafts cannot supply them."""
     if not 1 <= variants <= 32:
         raise ValueError("variant count")
-    pool = [validate(row, registry, as_of=as_of) for row in drafts]
+    pool = []
+    for row in drafts:
+        group = validate(row, registry, as_of=as_of)
+        if knowledge_corrections is not None:
+            from .explanations import knowledge_explanation
+            card = Card.model_validate(registry[row["card"]])
+            if card.id not in knowledge_corrections:
+                raise ValueError("HOLD: missing reviewed knowledge corrections")
+            part = group["parts"][0]
+            corrections = knowledge_corrections[card.id]
+            displayed = {o["fact"] for o in part["choices"] if not o["truth"]}
+            if not isinstance(corrections, dict) or not displayed <= corrections.keys():
+                raise ValueError("HOLD: missing displayed knowledge corrections")
+            if not corrections.keys() <= {f.id for f in card.facts if not f.truth}:
+                raise ValueError("HOLD: correction for unknown or true fact")
+            part.update(knowledge_explanation(card, part, {k: corrections[k] for k in displayed}))
+            # Structural gate only. The whole form still requires separate
+            # private review before any personal-release authorization.
+            part.update(status="candidate", gates_passed=True)
+        pool.append(group)
     if any(g["subject"] != subject for g in pool):
         raise ValueError("cross-subject draft")
     if subject == "law":
@@ -126,8 +146,18 @@ def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None,
         pool.extend(adapt(calculations, metadata))
         for kind in A[subject]:
             pool.extend(reading(subject, kind, seed+i) for i in range(variants))
+    # Inspect the displayed key and complete 2WAY for every new diagram
+    # before OR-Tools ever sees it. No legacy candidate can impersonate it.
+    new_families = set(FORMULAS if subject == "law" else A[subject])
+    for group in pool:
+        if group["family"] in new_families:
+            for part in group["parts"]:
+                validate_explanation2way(part.get("explanation2way"),
+                                        expected_kind="calculation",
+                                        correct_index=part["answer_index"])
     form = assemble(subject, pool, trends=trends, previous=previous,
-                    conflicts=legacy._candidate_conflicts(pool))
+                    conflicts=legacy._candidate_conflicts(pool),
+                    required_comparison={"theory": "transient", "power": "sending"}.get(subject))
     form.update(schema="natural-mock/v2.6", as_of=as_of, seed=seed, status="audit_pending",
                 past_similarity="not_certified")
     return form

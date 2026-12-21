@@ -249,9 +249,10 @@ async function api(request, env, path, extension, verifyRelease) {
   const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   const release=extension?.release;
   const integrated=Boolean(release&&personal&&extension.integratedOwner);
-  const personalForms=Boolean(release&&personal&&!integrated&&extension.ownerNatural&&env.OWNER_NATURAL_MOCK_RELEASES);
-  const formLoad=async key=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
-    await objectBytes(env,key,524288,"cbt/route1-owner/v1/")));
+  const personalForms=Boolean(release&&personal&&!integrated&&extension.ownerNatural&&(env.OWNER_NATURAL_MOCK_RELEASES||env.OWNER_NATURAL_V26_RELEASES));
+  const formReader=prefix=>async key=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
+    await objectBytes(env,key,524288,prefix)));
+  const formLoad=formReader("cbt/route1-owner/v1/"), v26Load=formReader("cbt/v26-owner/v1/");
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
   if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
@@ -363,8 +364,10 @@ async function api(request, env, path, extension, verifyRelease) {
     auth.integratedOwner=true;
     auth.v25SupplyEnabled=env.OWNER_V25_SUPPLY==="on";
   }
-  if(personalForms&&auth?.ok&&auth.mode==="owner-personal")
+  if(personalForms&&auth?.ok&&auth.mode==="owner-personal"){
     auth.ownerNatural=extension.ownerNatural.ownerNaturalMockReleases(catalog,catalogPin,env.OWNER_NATURAL_MOCK_RELEASES);
+    auth.ownerNaturalV26=extension.ownerNatural.ownerNaturalV26Releases(catalog,catalogPin,env.OWNER_NATURAL_V26_RELEASES);
+  }
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
@@ -416,14 +419,19 @@ async function api(request, env, path, extension, verifyRelease) {
     if(personalForms){
       // Stage 1 opens only this finite fixed-form selector; never generic generation.
       const {subject,form,request:nonce,mode,variant}=doc;
-      if(Object.keys(doc).length!==5||mode!=="D"||variant!=="original-mock-v1"||
-        !["theory","power"].includes(subject)||!Number.isSafeInteger(form)||form<1||form>3||
+      const n=extension.ownerNatural,v26=variant===n.v26Variant;
+      const validSubject=(v26?["theory","power","law"]:["theory","power"]).includes(subject), offset=v26?n.ownerNaturalV26Offset(subject):0;
+      if(Object.keys(doc).length!==5||mode!=="D"||(!v26&&variant!=="original-mock-v1")||
+        !validSubject||!Number.isSafeInteger(form)||form<=offset||form>offset+(v26?12:3)||
         typeof nonce!=="string"||!/^[-\w]{16,100}$/.test(nonce))throw new RangeError("owner form request");
-      const pin=auth.ownerNatural?.[subject];
-      if(!pin)return reply(200,{stage:"hold",planId:null,reasonCode:"personal_form_unavailable"});
-      const rules=catalog.courses.find(c=>c.mode==="D"&&c.rules.profile.subject===subject)?.rules;
-      const plan=await extension.ownerNatural.makeOwnerNaturalPlan({load:formLoad,release:pin,subject,form,rules});
-      const index=1000000+(subject==="theory"?0:3)+form;
+      const pin=(v26?auth.ownerNaturalV26:auth.ownerNatural)?.[subject];
+      const replacement=!v26&&auth.ownerNaturalV26?.[subject]?.replacesRoute1===true&&
+        (await n.ownerNaturalV26Offers({catalog,releases:{[subject]:auth.ownerNaturalV26[subject]},load:v26Load})).length>0;
+      if(!pin||replacement||(v26&&form>offset+pin.forms))
+        return reply(200,{stage:"hold",planId:null,reasonCode:"personal_form_unavailable"});
+      const rules=v26?n.ownerNaturalV26Rules(catalog,subject):catalog.courses.find(c=>c.mode==="D"&&c.rules.profile.subject===subject)?.rules;
+      const plan=await (v26?n.makeOwnerNaturalV26Plan:n.makeOwnerNaturalPlan)({load:v26?v26Load:formLoad,release:pin,subject,form,rules});
+      const index=v26?1100000+["theory","power","law"].indexOf(subject)*100+form:1000000+(subject==="theory"?0:3)+form;
       if(catalog.courses[index]||release.offers(catalogPin,catalog,auth).some(r=>r.index===index))
         throw new RangeError("owner form index");
       // Immutable CAS rows only. No generated R2 body, retention sweeps or DB migration.
@@ -514,8 +522,16 @@ async function api(request, env, path, extension, verifyRelease) {
       if(!integrated||!modern){
         // Open tabs with the Stage 1 page must retain their archive screen
         // and protocol, not be asked to load the new UI on a stale script.
-        const natural=personalForms&&auth?.ownerNatural?
-          {ownerNaturalForms:await extension.ownerNatural.ownerNaturalOffers({catalog,releases:auth.ownerNatural,load:formLoad})}:{};
+        const natural={};
+        if(personalForms&&auth?.ownerNatural){
+          const n=extension.ownerNatural;
+          const [legacy,v26]=await Promise.all([
+            n.ownerNaturalOffers({catalog,releases:auth.ownerNatural,load:formLoad}),
+            n.ownerNaturalV26Offers({catalog,releases:auth.ownerNaturalV26,load:v26Load}),
+          ]);
+          const replaced=new Set(v26.filter(x=>auth.ownerNaturalV26[x.subject].replacesRoute1===true).map(x=>x.subject));
+          natural.ownerNaturalForms=[...legacy.filter(x=>!replaced.has(x.subject)),...v26];
+        }
         const response=reply(200,{...packet,courses:visible,assembly:{},personal:true,...natural});
         if(!existing) response.headers.set("Set-Cookie",cookie(code));
         return response;
@@ -549,12 +565,21 @@ async function api(request, env, path, extension, verifyRelease) {
     if(plan.ownerNatural){
       if(!personalForms||!permitted(catalog,plan,auth))throw new RangeError("owner form revoked");
       const rules=plan.edition.rules,subject=rules.profile.subject;
-      const {rows,digests}=await extension.ownerNatural.readOwnerNaturalForm({load:formLoad,release:auth.ownerNatural[subject],subject,rules,form:plan.ownerNatural.form});
+      const n=extension.ownerNatural,v26=plan.ownerNatural.version==="v26";
+      const {rows,digests}=await (v26?n.readOwnerNaturalV26Form:n.readOwnerNaturalForm)({
+        load:v26?v26Load:formLoad,release:(v26?auth.ownerNaturalV26:auth.ownerNatural)[subject],subject,rules,form:plan.ownerNatural.form});
       if(JSON.stringify(digests)!==JSON.stringify(plan.keys)||
         !rows.every(({meta,row},i)=>meta.id===plan.entries[i]?.id&&meta.family===plan.entries[i].family&&
           JSON.stringify(row.parts.map(p=>p.choices.map(c=>c.id)))===JSON.stringify(plan.entries[i].order)))
         throw new RangeError("owner form version");
-      return projection(plan,rows.map(x=>x.row));
+      const data=projection(plan,rows.map(x=>x.row));
+      if(v26&&subject==="law")rows.forEach(({meta,row},i)=>{
+        const e=meta.evidence;
+        if(!e||rules.slots[i].section!=="A")return;
+        for(let j=0;j<row.parts.length;j++)
+          data.keys[(i+1)+"."+(j+1)].legal={basis:e.publication+" "+e.locator,day:e.as_of};
+      });
+      return data;
     }
     const record=started ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
     if(release && path==="/api/start" && !record && !(integrated&&plan.generated)) throw new RangeError("supply retired");

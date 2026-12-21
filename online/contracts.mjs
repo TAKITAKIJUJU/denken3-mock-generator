@@ -447,12 +447,14 @@ export function permitted(catalog,plan,auth) {
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
   if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
   if(plan.ownerNatural){
-    const n=plan.ownerNatural,subject=plan.edition?.rules?.profile?.subject,r=resolved.ownerNatural?.[subject];
+    const n=plan.ownerNatural,subject=plan.edition?.rules?.profile?.subject,v26=n.version==="v26";
+    const r=(v26?resolved.ownerNaturalV26:resolved.ownerNatural)?.[subject],offset=v26&&subject!=="law"?3:0;
     return mode==="owner-personal"&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
-      ["theory","power"].includes(subject)&&r?.subject===subject&&r.until*1000>Date.now()&&
+      (v26||!Object.hasOwn(n,"version"))&&(v26?["theory","power","law"]:["theory","power"]).includes(subject)&&
+      r?.subject===subject&&r.until*1000>Date.now()&&
       r.catalog===plan.catalog&&hex64(n.manifest)&&hex64(n.admission)&&r.manifest===n.manifest&&r.admission===n.admission&&
-      Number.isInteger(n.form)&&n.form>=1&&n.form<=3&&plan.edition.mode==="D"&&!plan.generated&&!plan.assembly&&!plan.archive&&
-      Array.isArray(plan.keys)&&plan.keys.length===(subject==="theory"?18:17)&&plan.keys.every(hex64)&&
+      Number.isInteger(n.form)&&n.form>offset&&n.form<=offset+(v26?r.forms:3)&&plan.edition.mode==="D"&&!plan.generated&&!plan.assembly&&!plan.archive&&
+      Array.isArray(plan.keys)&&plan.keys.length===(subject==="theory"?18:subject==="law"?13:17)&&plan.keys.every(hex64)&&
       plan.entries?.length===plan.keys.length&&same(plan.choices,subject==="theory"?[16,17]:[]);
   }
   if(plan.archive){

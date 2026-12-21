@@ -20,7 +20,9 @@ function productionCatalogCourses(data){
   if(data.personal!==true || data.guest || !Array.isArray(data.ownerNaturalForms)) return data.courses;
   const seen=new Set(),forms=[];
   for(const r of data.ownerNaturalForms){
-    if(!r || !["theory","power"].includes(r.subject) || r.kind!=="original" ||
+    const v26=r?.variant==="natural-mock-v26";
+    if(!r || !(v26?["theory","power","law"]:["theory","power"]).includes(r.subject) || r.kind!=="original" ||
+       (!v26&&r.variant!==undefined) ||
        !Number.isSafeInteger(r.form) || r.form<1 || typeof r.label!=="string" || !r.label.trim() ||
        r.available===false || !["count","listed","graded","maximum","seconds"].every(k=>Number.isSafeInteger(r[k])&&r[k]>0))
       continue;
@@ -28,7 +30,8 @@ function productionCatalogCourses(data){
     if(seen.has(id)) continue;
     seen.add(id);
     forms.push({label:r.label,kind:"original",subject:r.subject,count:r.count,listed:r.listed,graded:r.graded,
-      maximum:r.maximum,seconds:r.seconds,optional:r.optional,versioned:true,available:true,ownerNaturalForm:r.form});
+      maximum:r.maximum,seconds:r.seconds,optional:r.optional,versioned:true,available:true,ownerNaturalForm:r.form,
+      ownerNaturalVariant:v26?"natural-mock-v26":"original-mock-v1"});
   }
   return data.courses.concat(forms);
 }

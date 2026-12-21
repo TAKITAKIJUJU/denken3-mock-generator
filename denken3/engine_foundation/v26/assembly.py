@@ -43,7 +43,8 @@ def _topic(g):
     return raw.strip().casefold()
 
 
-def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_seconds=15):
+def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_seconds=15,
+             required_comparison=None):
     """groups come from trusted generators or validated knowledge, never arbitrary AI JSON."""
     from ortools.sat.python import cp_model
 
@@ -124,6 +125,14 @@ def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_sec
 
     def knowledge(g):
         return g["source_type"] == "knowledge"
+
+    if required_comparison is not None:
+        # Constrain the new reading family, not just the presence of an older
+        # diagram. Selecting an arbitrary drawing must not satisfy this gate.
+        model.add(count(range(a), lambda g: g["family"] == required_comparison and
+                        g["source_type"] == "calculation" and figure(g) and
+                        all(c["text"].startswith("（ア）") and "（イ）" in c["text"]
+                            for c in g["parts"][0]["choices"])) == 1)
 
     if subject == "power":
         # Default 10/14, adjustable within the floor by reviewed calibration.

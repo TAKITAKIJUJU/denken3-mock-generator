@@ -105,9 +105,9 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
         // may retain its earlier history identity; that identity is not a permission.
         ...(!formalModes&&release&&u.hostname==="cbt.tshr-admin.com"&&
           env.LOCAL_STUDY===undefined&&
-          env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined&&
-          typeof env.OWNER_NATURAL_MOCK_RELEASES==="string"&&env.OWNER_NATURAL_MOCK_RELEASES.length<=4096?
-          {OWNER_NATURAL_MOCK_RELEASES:env.OWNER_NATURAL_MOCK_RELEASES}:{}),
+          env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined?Object.fromEntries(
+          ["OWNER_NATURAL_MOCK_RELEASES","OWNER_NATURAL_V26_RELEASES"].flatMap(k=>
+            typeof env[k]==="string"&&env[k].length<=4096?[[k,env[k]]]:[])):{}),
         // Only this authenticated owner and its stable history can use the
         // separate overlay. Never forward test flags or login keys as pins.
         ...(u.hostname==="cbt.tshr-admin.com"&&env.PERSONAL_STUDY_MODE==="owner-v1"&&
