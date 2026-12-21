@@ -68,14 +68,15 @@ def samples(subject):
     return registry, drafts
 
 
-def law():
+def law(seed=42):
     registry, drafts = samples("law")
-    return route.generate("law", seed=42, as_of=DATE, registry=registry, drafts=drafts,
+    return route.generate("law", seed=seed, as_of=DATE, registry=registry, drafts=drafts,
                           formulas={k: source(v) for k, v in fig.FORMULAS.items()})
 
 
-def test_law_route():
-    form = law()
+@pytest.mark.parametrize("seed", [0, 3, 8, 9, 10, 42])
+def test_law_route(seed):
+    form = law(seed)
     assert form["time_minutes"] == 65 and form["approval"] is False
     majors = form["majors"]
     assert [p["points"] for g in majors for p in g["parts"]] == [6]*10+[6, 7, 6, 7, 7, 7]

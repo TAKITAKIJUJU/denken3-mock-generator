@@ -117,7 +117,7 @@ def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None,
         if formulas is None or not FORMULAS.keys() <= formulas.keys():
             raise ValueError("missing reviewed facility sources")
         for kind in FORMULAS:
-            pool.extend(facility(kind, seed+i, formulas, as_of) for i in range(variants))
+            pool.extend(facility(kind, seed, formulas, as_of, variant=i) for i in range(variants))
     else:
         if calculations is None:
             build = {"theory": legacy._build_theory_candidates, "power": legacy._build_power_candidates}[subject]

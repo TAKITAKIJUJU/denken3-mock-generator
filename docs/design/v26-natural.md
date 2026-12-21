@@ -97,3 +97,34 @@ Card は `knowledge.Card.model_json_schema()` で取得できる。列の追加�
 `generate` に渡す。各バッチで JSONL を先に確定し、最後に .done を書く。
 入力・版・設定・コードを変更すると別の保存先になる。再開は同条件で全セルを実行し、
 完了分は検証後にスキップする。破損時は停止する。中断した未完了バッチのみ再処理する。
+
+## 3. 検証記録と再開地点
+
+基準 SHA は冒頭参照。変更範囲は `denken3/engine_foundation/v26/*.py`、
+`tests/test_v26_engine.py`、`tests/test_v26_nb09.py`、`colab/nb09_mock_v26_pipeline.ipynb`、
+`.gitignore`、本書。CPython 3.12.14、Node 24.22.3、Chromium を使用した。
+既存テストは新規テストの作成前に収集し、新規分は最終コードで別途実行した。
+
+| コマンド | 結果 |
+|---|---|
+| `python -m pytest -q tests tools/specialist` | 2,821成功、17スキップ、SWIG 非推奨警告3件。ルート1関連3ファイル15件を含む |
+| `python -m pytest -q tests/test_catalog_backup.py` | requirements-r2.lock の依存を隔離追加し、クライアントはモックのまま23成功。上記スキップの5件を解消 |
+| `python -m pytest -q tools/bank-foundation` | 38成功、サブテスト17成功 |
+| OCR 専用環境で `python -m unittest discover -s tools/ocr` | 4成功。OCR モデルの取得や処理なし |
+| `cd online && npm test` | 193成功、8スキップ。route1-release.test.mjs の2件を含む |
+| `python -m pytest -q tests/test_v26_engine.py tests/test_v26_nb09.py` | 32成功、SWIG 非推奨警告3件。ノートブック全コードセルの構文・CPU 実行を含む |
+
+重複を除く Python 合計は既存2,868成功、新規32成功、12スキップ。
+Python の残りは非公開電力素材・台帳、Node は非公開の受入 fixture を必要とする。
+ブラウザ・統合試験はローカルの隔離環境。実サービス操作なし。
+新規 SVG 9種×12件の幅320pxでの文字領域を 360×780 の Chromium で確認し、枠外・文字同士の重なり0件。
+法規の合成編成は seed 0～19 で検証。B の3系列で正答位置候補が重なり5回不成立だったため、
+5候補ごとに各位置を網羅し系列ごとに (b) の位置をずらした。再試行で20回すべて成立。
+nbformat 5.10.4 でノートブック7セルの形式を検証した。
+
+法規の見出しサンプルは e-Gov 電気事業法 `339AC0000000170_20250606_505AC0000000044`
+の本則を2026-04-01指定で確認。電技解釈 PDF は直接取得が HTTP 403 だったため、
+既存 law_facility の表15-1、17-1に対応する検証用命題で試験し、今回の原典再照合は保留。
+法規 B は数式を限定した合成原理台帳。実際の問題、正答、解説、原典ファイルは収録していない。
+次工程は照合済み私有入力を用意して上記手順で Colab 上の推論・監査を実行すること。
+GPU 実行、実台帳による分布の評価、専門監査、正式な試験用バンクの作成は未実施。

@@ -93,9 +93,9 @@ def svg(kind, seed):
             + "".join(els) + "</svg>")
 
 
-def _part(stem, image, result, seed):
+def _part(stem, image, result, seed, position=None):
     alternatives = [result * ratio for ratio in map(sp.Rational, ("1/2", "2", "4/5", "5/4"))]
-    return dict(stem=stem, svg=image, **numeric(result, alternatives, seed))
+    return dict(stem=stem, svg=image, **numeric(result, alternatives, seed, position=position))
 
 
 def reading(subject, kind, seed):
@@ -135,11 +135,18 @@ def _values(image):
             for e in ET.fromstring(image).iter() if e.get("data-key")}
 
 
-def facility(kind, seed, registry, as_of):
+def facility(kind, seed, registry, as_of, *, variant=0):
     source = Source.model_validate(registry[kind])
     if (source.kind != "principle" or source.as_of != as_of
             or FORMULAS[kind] not in source.excerpt):
         raise ValueError("unverified facility formula")
+    # Cover every key position in a five-draw cycle. Stagger (b) by family
+    # and cycle so three distinct B families need not share a position pair.
+    order = list(range(5))
+    Random(seed).shuffle(order)
+    offset = 1 + list(FORMULAS).index(kind) + variant // 5
+    first_pos, second_pos = order[variant % 5], order[(variant + offset) % 5]
+    seed += variant
     image = svg(kind, seed)
     x = _values(image)
     if kind == "transformer":
@@ -157,11 +164,11 @@ def facility(kind, seed, registry, as_of):
         a = x["i"]**2*x["r"]/1000
         transform = lambda v: v*x["hours"]
         b = x["r"]*x["i"]/1000*(x["i"]*x["hours"])
-    p = _part(f"図より、{first}に最も近いものを選べ。", image, a, seed)
-    q = _part(f"(a) の結果を用いて、{second}に最も近いものを選べ。", image, b, seed+17)
+    p = _part(f"図より、{first}に最も近いものを選べ。", image, a, seed, first_pos)
+    q = _part(f"(a) の結果を用いて、{second}に最も近いものを選べ。", image, b, seed+17, second_pos)
     check_chain(a, p["choices"][p["answer_index"]]["text"], transform, b,
                 [c["text"] for c in q["choices"]], q["answer_index"])
-    return dict(id=digest([kind, seed, source.model_dump()]), family=kind, topic=kind,
+    return dict(id=digest([kind, seed, first_pos, second_pos, source.model_dump()]), family=kind, topic=kind,
                 subject="law", domain="facility_management", section="B", minutes=8,
                 source_type="calculation", difficulty="standard", evidence=source.model_dump(),
                 dependency={"from": "a", "to": "b", "rounded_verified": True}, parts=[p, q])

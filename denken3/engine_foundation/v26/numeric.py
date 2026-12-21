@@ -40,12 +40,15 @@ def check_chain(a, displayed_a, transform, b, labels, index):
         raise ValueError("unstable rounded chain")
 
 
-def numeric(value, alternatives, seed):
+def numeric(value, alternatives, seed, *, position=None):
     labels = [display(x) for x in (value, *alternatives)]
     Random(seed).shuffle(labels)
     index = nearest(value, labels)
     if labels[index] != display(value):
         raise ValueError("display mismatch")
+    if position is not None:
+        labels[position], labels[index] = labels[index], labels[position]
+        index = nearest(value, labels)
     return dict(choices=[dict(id=str(i + 1), text=t) for i, t in enumerate(labels)],
                 answer_index=index)
 
