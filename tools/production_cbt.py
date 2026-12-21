@@ -156,9 +156,14 @@ def build(records=(), previous=(), *, integrated=False, practice=None):
     page, policy = _page(public_online=True, unified_entry=True, production=True)
     release = "publication(records,undefined,resumeOnly)"
     if practice is not None:
-        archives = [r for r in records if r.get("archive")]
-        if (integrated or len(archives) != 105 or sum(r["count"] for r in archives) != 1428
-                or {r["catalog"] for r in archives} != {practice["catalog"]}
+        # The preserved live shelf has both CAS archives and older catalog-backed
+        # past courses; both are validated before counting their major questions.
+        def major_count(record):
+            return record["count"] if record.get("archive") else len(record["keys"])
+
+        if (integrated or len(records) != 105 or any(r["kind"] != "past" for r in records)
+                or sum(map(major_count, records)) != 1428
+                or {r["catalog"] for r in records} != {practice["catalog"]}
                 or any(1200000 < r["index"] <= 1200048 for r in records)):
             raise ValueError("owner practice requires the preserved production archive")
         release = "{..." + release + ",practice:" + json.dumps(practice) + "}"

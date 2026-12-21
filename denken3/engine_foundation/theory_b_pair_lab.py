@@ -33,22 +33,26 @@ def checked_model(kind, vals):
         ms,v,r,c,ref,f=q
         if min(q)<=0: raise ValueError("HOLD: invalid ramp or clock")
         # Ideal summing node: i_C + i_R=0 in each switch position.
-        slope,reverse,terminal,ret=sp.symbols("slope reverse terminal ret")
-        sol=sp.solve([c*sp.Rational(1,10**9)*slope+v/(1000*r),
-                      c*sp.Rational(1,10**9)*reverse-ref/(1000*r),
-                      terminal-slope*ms/1000,terminal+reverse*ret],
-                     [slope,reverse,terminal,ret],dict=True)[0]
-        n=sp.cancel(sol[ret]*f*1000)
+        # Compute the capacitor slopes from each switch position. The
+        # excursion accumulated in the input interval must be removed
+        # by the opposite slope before counting any clock intervals.
+        conductance = 1 / (1000 * r)
+        capacitance = c * sp.Rational(1, 10**9)
+        input_slope = -v * conductance / capacitance
+        reverse_slope = ref * conductance / capacitance
+        excursion = -input_slope * ms / 1000
+        n = (excursion / reverse_slope) * f * 1000
         if n.is_Integer is not True: raise ValueError("HOLD: partial clock interval")
-        return -sol[terminal],n
+        return excursion,n
     if kind=="bipolar_waveform_thermal_design":
         t1,period,i,j,watts=q
         if not 0<t1<period or not j<0<i or watts<=0: raise ValueError("HOLD: invalid waveform")
-        t,R=sp.symbols("t R",real=True)
-        sq=sp.Piecewise((i**2,t<t1),(j**2,True))
-        avg=sp.integrate(sq,(t,0,period))/period
-        lim,=sp.solve(sp.Eq(avg*R,watts),R)
-        return sp.sqrt(avg),lim
+        # The squared signal is constant on each of two exact intervals.
+        # Sum their rectangle areas and solve P = R * mean(i²) by division;
+        # neither a generic piecewise integral nor symbolic solving is needed.
+        areas = (t1 * i**2, (period - t1) * j**2)
+        avg = sum(areas) / period
+        return sp.sqrt(avg), watts / avg
     rail,rf,rg,u1,u2=q
     if min(q[:3])<=0: raise ValueError("HOLD: invalid comparator network")
     # Solve node currents at *both* possible output rails, then propagate

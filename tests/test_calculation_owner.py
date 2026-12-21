@@ -15,6 +15,27 @@ def test_coexistence_requires_production_frame():
         build([], practice={"catalog": "a"*64})
 
 
+def test_practice_accepts_preserved_mixed_past_frame():
+    catalog = "a" * 64
+    practice = {"catalog": catalog}
+    records = []
+    for i, size in enumerate([14] * 45 + [13] * 56 + [18, 18, 17, 17]):
+        common = dict(catalog=catalog, index=10001+i, kind="past",
+                      title=f"合成過去問{i}", subject="theory" if i < 103 else "power",
+                      year=1900+i, term="annual")
+        if i < 101:
+            records.append(dict(common, archive=f"{i+1:064x}", count=size, maximum=100,
+                                numbers=[str(j+1) for j in range(size)]))
+        else:
+            records.append(dict(common, keys=[f"{i}-{j}" for j in range(size)],
+                hold=False, status="approved", slots={"1.1": {"correct": 1, "fallback": "official"}}))
+    assert len(records) == 105
+    assert "practice:" in build(records, practice=practice)["entry.mjs"]
+    records[-1]["keys"].pop()
+    with pytest.raises(ValueError, match="production archive"):
+        build(records, practice=practice)
+
+
 def test_existing_calculation_inputs(tmp_path):
     theory = theory_practice_expansion.assemble_theory_domain_drill(
         "measurement", ("fixture",)*579, require_2way=True)
