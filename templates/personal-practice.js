@@ -1024,7 +1024,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       if(loaded.guest===true) document.documentElement.dataset.cbtChannel="guest";
       else delete document.documentElement.dataset.cbtChannel;
       showScreen(false);
-      courseList = loaded.courses;
+      courseList = typeof productionCatalogCourses==="function" ? productionCatalogCourses(loaded) : loaded.courses;
       history = loaded.history;
       subjects = loaded.assembly;
       before = loaded.before;
@@ -1407,14 +1407,29 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       state = localSession(value, true);
     } else if (start) {
       const selection = typeof value === "object" ? value : {index: value};
-      const intent = JSON.stringify(selection);
+      const course=Number.isInteger(selection.index)?courseList[selection.index]:null;
+      const form=course?.ownerNaturalForm;
+      const intent = form ? JSON.stringify(["owner-natural",course.subject,form]) : JSON.stringify(selection);
       if (!startRequest || startRequest.intent !== intent) {
         const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
           .map(byte => byte.toString(16).padStart(2, "0")).join("");
         startRequest = {intent, nonce};
       }
       let intentBody = selection;
-      if (courseList[selection.index]?.versioned) {
+      if (form) {
+        // Keep creation and start independently idempotent across lost replies.
+        startRequest.formNonce ??= crypto.randomUUID();
+        if(!startRequest.plan){
+          const plan=await api("instant",{mode:"D",subject:course.subject,variant:"original-mock-v1",form,request:startRequest.formNonce});
+          if(plan.stage!=="ready" || !plan.planId){
+            startRequest=null;
+            showMessage("この回は現在開始できません。一覧を更新して配信状況を確認してください。");
+            return;
+          }
+          startRequest.plan=plan;
+        }
+        intentBody={planId:startRequest.plan.planId};
+      } else if (course?.versioned) {
         startRequest.plan ??= await api("plans", {...selection,
           index:courseList[selection.index].courseIndex ?? selection.index, request:startRequest.nonce});
         intentBody = {planId:startRequest.plan.planId};
@@ -2462,7 +2477,7 @@ if (resumeRoute) {
     courseList = offline.courses.map(courseMeta);
     open(resumeRoute,false,{restoreRoute:true});
   } else api("courses").then(data => {
-    courseList = data.courses;
+    courseList = typeof productionCatalogCourses==="function" ? productionCatalogCourses(data) : data.courses;
     study = Boolean(studyNav && data.study);
   }).catch(() => {})
     .then(() => open(resumeRoute,false,{restoreRoute:true}));

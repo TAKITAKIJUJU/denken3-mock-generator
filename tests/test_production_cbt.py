@@ -63,7 +63,7 @@ def test_production_mobile(color_scheme):
         page.goto("https://denken3-final.test/")
         assert not errors, errors
         mode_buttons = page.locator('.picker [aria-label="出題形式"] button')
-        assert mode_buttons.all_inner_texts() == [
+        assert mode_buttons.locator(".mode-name").all_inner_texts() == [
             "過去問そのまま",
             "過去問傾向の自然再現模試",
             "分野別演習（計算分野特化）",
@@ -79,7 +79,10 @@ def test_production_mobile(color_scheme):
             for kind in ("過去問そのまま", "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"):
                 page.get_by_role("button", name=kind, exact=True).click()
                 assert page.locator(".picker h3").inner_text() == subject+" ｜ "+kind
-                assert page.locator(".supply").inner_text() == "準備中／0件"
+                stock = page.get_by_role("button", name=kind, exact=True).locator(".mode-stock").inner_text()
+                assert stock == {"過去問そのまま":"フル 0回 / 一部 0回", "過去問傾向の自然再現模試":"配信中 0回",
+                                 "分野別演習（計算分野特化）":"0分野 / 0セット"}[kind]
+                assert stock+" · 0大問" in page.locator(".supply").inner_text()
                 if kind == "過去問そのまま":
                     years = page.locator(".picker select")
                     assert years.locator("option").all_inner_texts() == ["全年度"]
@@ -94,7 +97,7 @@ def test_production_mobile(color_scheme):
           courseList.push(...["上期","下期"].map(term=>({subject:"theory",kind:"past",year:2025,label:"2025"+term})));
           fixedCourses();
         }""")
-        assert page.locator(".supply").inner_text() == "6件"
+        assert page.locator(".supply").inner_text() == "フル 0回 / 一部 0回 / 区分未確認 6回"
         assert page.locator(".picker select option").all_inner_texts() == [
             "全年度", "2025年度", "2010年度", "1995年度", "1994年度",
         ]
@@ -102,11 +105,42 @@ def test_production_mobile(color_scheme):
             "2025下期", "2025上期", "2025", "2010", "1995", "1994",
         ]
         page.locator(".picker select").last.select_option("1995")
-        assert page.locator(".supply").inner_text() == "1件"
+        assert page.locator(".supply").inner_text() == "絞り込み結果：フル 0回 / 一部 0回 / 区分未確認 1回"
         assert "1995" in page.locator(".picker [aria-live]").inner_text()
         page.get_by_role("button", name="全年度に戻す").click()
-        assert page.locator(".supply").inner_text() == "6件"
+        assert page.locator(".supply").inner_text() == "フル 0回 / 一部 0回 / 区分未確認 6回"
         assert page.get_by_role("button", name="2025下期 開始").is_visible()
+        page.evaluate("""()=>{
+          const d={courses:[
+            {subject:"power",kind:"topic",label:"セット1",topic:"変電",count:5},
+            {subject:"power",kind:"topic",label:"セット2",topic:"変電",count:5},
+            {subject:"power",kind:"topic",label:"セット3",topic:"架空送電",count:3},
+            {subject:"power",kind:"topic",label:"保留",topic:"発電",count:5,available:false}
+          ], personal:true, ownerNaturalForms:[]};
+          for(const [subject,n] of [["theory",3],["power",2]]) for(let form=1;form<=n;form++){
+            d.ownerNaturalForms.push({subject,form,kind:"original",label:"合成"+subject+form,
+              count:subject==="theory"?18:17,listed:subject==="theory"?22:20,graded:20,maximum:100,seconds:5400,optional:0});
+          }
+          d.ownerNaturalForms.push(d.ownerNaturalForms[0],{});
+          if(productionCatalogCourses({...d,guest:true}).length!==d.courses.length) throw Error("guest stock");
+          courseList=productionCatalogCourses(d);
+          app.replaceChildren();
+          picker.subject="theory"; picker.kind="original"; picker.topic=picker.year="";
+          fixedCourses();
+        }""")
+        assert "配信中 3回 · 54大問 · 66小問" in page.locator(".supply").inner_text()
+        assert "理論 3回 / 電力 2回 / 法規 0回" in page.locator(".supply").inner_text()
+        page.get_by_role("button", name="電力", exact=True).click()
+        assert "配信中 2回 · 34大問 · 40小問" in page.locator(".supply").inner_text()
+        field_mode = page.get_by_role("button", name="分野別演習（計算分野特化）", exact=True)
+        assert field_mode.locator(".mode-stock").inner_text() == "2分野 / 3セット"
+        field_mode.click()
+        assert page.locator(".supply").inner_text() == "2分野 / 3セット · 13大問"
+        assert "保留" not in page.locator(".picker").inner_text()
+        page.locator(".picker select").select_option("変電")
+        assert page.locator(".supply").inner_text() == "絞り込み結果：1分野 / 2セット · 10大問"
+        assert field_mode.locator(".mode-stock").inner_text() == "2分野 / 3セット"
+        assert page.evaluate("document.documentElement.scrollWidth===360")
         page.evaluate("""r=>{
           app.replaceChildren();
           renderReview(r,app,6);

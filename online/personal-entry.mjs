@@ -1,5 +1,6 @@
 // Explicit private entry. Not imported by the public deployment script.
 // An environment pin grants one owner's educational use, not redistribution.
+import * as ownerNatural from "./owner-natural.mjs";
 import {handler} from "./worker.mjs";
 import {browserCode,codeFormat} from "./browser-owner.mjs";
 import {handlePasskeyRequest} from "./passkey.mjs";
@@ -51,7 +52,7 @@ export async function hasPrivateSession(req,env){
 
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
-  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,retireSource,retireAuthored,release,formalModes,integratedOwner});
+  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -100,6 +101,12 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       }
       return app.fetch(forwarded,{HOST:env.HOST,ISOLATED:"yes",DB:env.DB,BANK:env.BANK,
         API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG,
+        // Explicit personal-use grant, never forwarded by guest or isolated entries.
+        ...(!formalModes&&release&&u.hostname==="cbt.tshr-admin.com"&&
+          browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
+          env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined&&
+          typeof env.OWNER_NATURAL_MOCK_RELEASES==="string"&&env.OWNER_NATURAL_MOCK_RELEASES.length<=4096?
+          {OWNER_NATURAL_MOCK_RELEASES:env.OWNER_NATURAL_MOCK_RELEASES}:{}),
         // Only this authenticated owner and its stable history can use the
         // separate overlay. Never forward test flags or login keys as pins.
         ...(u.hostname==="cbt.tshr-admin.com"&&env.PERSONAL_STUDY_MODE==="owner-v1"&&

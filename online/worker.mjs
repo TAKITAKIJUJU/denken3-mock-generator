@@ -19,9 +19,9 @@ const shuffle = a => {
   return a;
 };
 
-async function objectBytes(env, key, limit = 524288) {
+async function objectBytes(env, key, limit = 524288, prefix="cbt/v1/") {
   if (!hash.test(key)) throw new Error("invalid object key");
-  const blob = await env.BANK.get("cbt/v1/" + key);
+  const blob = await env.BANK.get(prefix + key);
   if (!blob || blob.size > limit) throw new Error("missing or oversized bank object");
   const bytes = await blob.arrayBuffer();
   if (hex(await crypto.subtle.digest("SHA-256", bytes)) !== key) throw new Error("bank hash differs");
@@ -249,9 +249,12 @@ async function api(request, env, path, extension, verifyRelease) {
   const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   const release=extension?.release;
   const integrated=Boolean(release&&personal&&extension.integratedOwner);
+  const personalForms=Boolean(release&&personal&&!integrated&&extension.ownerNatural&&env.OWNER_NATURAL_MOCK_RELEASES);
+  const formLoad=async key=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
+    await objectBytes(env,key,524288,"cbt/route1-owner/v1/")));
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
-  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:[])].includes(path)) return reply(404,{error:"対象外"});
+  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
@@ -360,6 +363,8 @@ async function api(request, env, path, extension, verifyRelease) {
     auth.integratedOwner=true;
     auth.v25SupplyEnabled=env.OWNER_V25_SUPPLY==="on";
   }
+  if(personalForms&&auth?.ok&&auth.mode==="owner-personal")
+    auth.ownerNatural=extension.ownerNatural.ownerNaturalMockReleases(catalog,catalogPin,env.OWNER_NATURAL_MOCK_RELEASES);
   // Owner-only extension. Guest requests never receive trusted pins.
   if(personal&&auth?.ok&&extension.instant?.releaseFor)
     auth.empirical=extension.instant.releaseFor(catalog,catalogPin);
@@ -408,6 +413,22 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if (personal && path === "/api/instant") {
     if (!auth?.ok) throw new RangeError("HOLD");
+    if(personalForms){
+      // Stage 1 opens only this finite fixed-form selector; never generic generation.
+      const {subject,form,request:nonce,mode,variant}=doc;
+      if(Object.keys(doc).length!==5||mode!=="D"||variant!=="original-mock-v1"||
+        !["theory","power"].includes(subject)||!Number.isSafeInteger(form)||form<1||form>3||
+        typeof nonce!=="string"||!/^[-\w]{16,100}$/.test(nonce))throw new RangeError("owner form request");
+      const pin=auth.ownerNatural?.[subject];
+      if(!pin)return reply(200,{stage:"hold",planId:null,reasonCode:"personal_form_unavailable"});
+      const rules=catalog.courses.find(c=>c.mode==="D"&&c.rules.profile.subject===subject)?.rules;
+      const plan=await extension.ownerNatural.makeOwnerNaturalPlan({load:formLoad,release:pin,subject,form,rules});
+      const index=1000000+(subject==="theory"?0:3)+form;
+      if(catalog.courses[index]||release.offers(catalogPin,catalog,auth).some(r=>r.index===index))
+        throw new RangeError("owner form index");
+      // Immutable CAS rows only. No generated R2 body, retention sweeps or DB migration.
+      return reply(200,await createPlan(db,catalog,catalogPin,owner,{index,request:nonce},null,auth,null,false,plan));
+    }
     if(integrated&&(!modern||!auth.v25SupplyEnabled||
         !((doc.mode==="D"&&doc.variant==="original-mock-v1")||(doc.mode==="E"&&doc.variant==="bank-practice"&&auth.studyHead))))
       return reply(200,{stage:"hold",planId:null,reasonCode:"supply_retired",error:"新B・新Cの教材は現在開始できません。開始済みの受験は履歴から開けます。"});
@@ -471,7 +492,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
-        ...(release&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
+        ...(release&&!plan.ownerNatural&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
@@ -493,7 +514,9 @@ async function api(request, env, path, extension, verifyRelease) {
       if(!integrated||!modern){
         // Open tabs with the Stage 1 page must retain their archive screen
         // and protocol, not be asked to load the new UI on a stale script.
-        const response=reply(200,{...packet,courses:visible,assembly:{},personal:true});
+        const natural=personalForms&&auth?.ownerNatural?
+          {ownerNaturalForms:await extension.ownerNatural.ownerNaturalOffers({catalog,releases:auth.ownerNatural,load:formLoad})}:{};
+        const response=reply(200,{...packet,courses:visible,assembly:{},personal:true,...natural});
         if(!existing) response.headers.set("Set-Cookie",cookie(code));
         return response;
       }
@@ -523,6 +546,16 @@ async function api(request, env, path, extension, verifyRelease) {
   // Retired archives are only readable after D1 returned a started attempt.
   // startPlan's pre-insert loader is intentionally confined to active offers.
   const load = async (plan,started=false) => {
+    if(plan.ownerNatural){
+      if(!personalForms||!permitted(catalog,plan,auth))throw new RangeError("owner form revoked");
+      const rules=plan.edition.rules,subject=rules.profile.subject;
+      const {rows,digests}=await extension.ownerNatural.readOwnerNaturalForm({load:formLoad,release:auth.ownerNatural[subject],subject,rules,form:plan.ownerNatural.form});
+      if(JSON.stringify(digests)!==JSON.stringify(plan.keys)||
+        !rows.every(({meta,row},i)=>meta.id===plan.entries[i]?.id&&meta.family===plan.entries[i].family&&
+          JSON.stringify(row.parts.map(p=>p.choices.map(c=>c.id)))===JSON.stringify(plan.entries[i].order)))
+        throw new RangeError("owner form version");
+      return projection(plan,rows.map(x=>x.row));
+    }
     const record=started ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
     if(release && path==="/api/start" && !record && !(integrated&&plan.generated)) throw new RangeError("supply retired");
     if(plan.archive){

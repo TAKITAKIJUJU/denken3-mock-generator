@@ -6,6 +6,11 @@ html,body,main {background:white;color:#16264a}
 .picker button,.picker select {min-height:44px;min-width:0;padding:8px;border:1px solid #b5c6e4;border-radius:10px;background:white;color:#183d8b;font-weight:650;box-shadow:0 1px 2px rgba(16,45,73,.07);transition:transform .08s ease,background-color .14s ease,border-color .14s ease,box-shadow .14s ease;touch-action:manipulation}
 .picker button:active:not(:disabled) {transform:translateY(1px) scale(.985);box-shadow:none}
 .picker button[aria-pressed=true],.picker .primary {background:#1d49b8;color:white;border-color:#1d49b8;box-shadow:0 2px 5px rgba(29,73,184,.22)}
+.picker button[aria-describedby^="stock-"] {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;text-align:left}
+.picker .mode-name {flex:1 1 9em;min-width:0}
+.picker .mode-stock {margin-inline-start:auto;font-size:.79rem;line-height:1.45;font-variant-numeric:tabular-nums;font-weight:750;color:#152b50;background:#e9f0fb;padding:2px 7px;border-radius:6px}
+.picker [aria-pressed=true] .mode-stock {background:#fff;color:#142955}
+.picker .supply-breakdown {display:block;margin-top:3px;color:#273c5c;font-size:.88rem}
 .picker .course-filter {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0 12px}
 .picker label {display:inline-grid;gap:4px;margin:0;font-size:.86rem;color:#364d63;font-weight:600}
 .picker select {font-size:1rem}

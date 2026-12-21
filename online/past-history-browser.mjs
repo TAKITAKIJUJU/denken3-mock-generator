@@ -239,6 +239,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           fullBadgeText: countBadgeFull?.textContent || "",
           partialBadgeText: countBadgePartial?.textContent || "",
           partialBadgeContrast: contrast(getComputedStyle(countBadgePartial).color, getComputedStyle(countBadgePartial).backgroundColor),
+          stockContrast: Math.min(...[...document.querySelectorAll(".mode-stock")].map(e=>contrast(getComputedStyle(e).color,getComputedStyle(e).backgroundColor))),
           unattemptedContrast: contrast(getComputedStyle(unattempted).color, getComputedStyle(unattempted).backgroundColor),
           passContrast: contrast(getComputedStyle(passBadge).color, getComputedStyle(passBadge).backgroundColor),
           failContrast: contrast(getComputedStyle(failBadge).color, getComputedStyle(failBadge).backgroundColor),
@@ -250,9 +251,13 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert(!/[★☆🏆🎯🔥]/.test(listMetrics.bodyText), "no stars or emojis allowed");
       assert(!listMetrics.bodyText.includes("年度別過去問改変模試"), "annual mock mode must be removed from UI");
       assert.deepEqual(
-        await page.locator('.picker [aria-label="出題形式"] button').allInnerTexts(),
+        await page.locator('.picker [aria-label="出題形式"] .mode-name').allInnerTexts(),
         ["過去問そのまま", "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"],
       );
+      assert.equal(await page.locator('.picker [data-kind="past"] .mode-stock').innerText(),"フル 3回 / 一部 1回");
+      assert.equal(await page.locator('.picker [data-kind="original"] .mode-stock').innerText(),"配信中 0回");
+      assert.equal(await page.locator('.picker [data-kind="topic"] .mode-stock').innerText(),"0分野 / 0セット");
+      assert(listMetrics.stockContrast>=7);
       assert(listMetrics.minBtnHeight >= 44, `picker minBtnHeight=${listMetrics.minBtnHeight}`);
       assert.equal(listMetrics.allManipulation, true);
       assert.equal(listMetrics.summaryNow, "1");

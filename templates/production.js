@@ -14,10 +14,50 @@ function pastTermRank(course) {
   return 0;
 }
 const picker = {subject:"theory",kind:"past",year:"",topic:""};
+// Only consume form descriptors explicitly announced by the authenticated
+// Worker. A generator's presence, a history row, or a local seed is not stock.
+function productionCatalogCourses(data){
+  if(data.personal!==true || data.guest || !Array.isArray(data.ownerNaturalForms)) return data.courses;
+  const seen=new Set(),forms=[];
+  for(const r of data.ownerNaturalForms){
+    if(!r || !["theory","power"].includes(r.subject) || r.kind!=="original" ||
+       !Number.isSafeInteger(r.form) || r.form<1 || typeof r.label!=="string" || !r.label.trim() ||
+       r.available===false || !["count","listed","graded","maximum","seconds"].every(k=>Number.isSafeInteger(r[k])&&r[k]>0))
+      continue;
+    const id=r.subject+":"+r.form;
+    if(seen.has(id)) continue;
+    seen.add(id);
+    forms.push({label:r.label,kind:"original",subject:r.subject,count:r.count,listed:r.listed,graded:r.graded,
+      maximum:r.maximum,seconds:r.seconds,optional:r.optional,versioned:true,available:true,ownerNaturalForm:r.form});
+  }
+  return data.courses.concat(forms);
+}
+// Count only offers returned for this session, never the fixed-pack inventory,
+// retired versions, history, or unpublished manifests. count = large questions;
+// listed = displayed answer slots (including both optional B routes).
+function courseStock(kind,rows){
+  if(kind==="past"){
+    const known=rows.filter(r=>Number.isInteger(r.count) && r.count>=0);
+    const full=known.filter(isPastFullSitting).length;
+    const unknown=rows.length-known.length;
+    return "フル "+full+"回 / 一部 "+(known.length-full)+"回"+(unknown?" / 区分未確認 "+unknown+"回":"");
+  }
+  if(kind==="original") return "配信中 "+rows.length+"回";
+  return new Set(rows.map(r=>r.topic).filter(t=>typeof t==="string" && t.trim())).size+"分野 / "+rows.length+"セット";
+}
+function courseStockDetail(kind,rows){
+  const sum=k=>rows.every(r=>Number.isSafeInteger(r[k]) && r[k]>=0)
+    ?rows.reduce((n,r)=>n+r[k],0):null;
+  const qs=sum("count"),slots=sum("listed");
+  return courseStock(kind,rows)+(qs===null?"":" · "+qs+"大問")+
+    (kind==="original" && slots!==null?" · "+slots+"小問":"");
+}
 function productionCourses(){
   const box=element("section",undefined,app);
   box.className="panel home-section picker";
   element("h2","科目と出題形式",box);
+  const ownerStock=personalMode && document.documentElement.dataset.cbtChannel!=="guest";
+  const badges=new Map();
   const group=(label,options,key)=>{
     const row=element("div",undefined,box);
     row.setAttribute("role","group");
@@ -29,6 +69,16 @@ function productionCourses(){
         refresh();
       });
       b.dataset[key]=value;
+      if(key==="kind" && ownerStock){
+        b.textContent="";
+        b.setAttribute("aria-label",name);
+        element("span",name,b).className="mode-name";
+        const badge=element("span",undefined,b);
+        badge.className="mode-stock";
+        badge.id="stock-"+value;
+        b.setAttribute("aria-describedby",badge.id);
+        badges.set(value,badge);
+      }
     }
   };
   group("科目",Object.entries(examProfiles).map(([id,[name]])=>[id,name]),"subject");
@@ -46,7 +96,12 @@ function productionCourses(){
     const [name,score,rule]=examProfiles[picker.subject];
     info.textContent=score+(picker.kind==="past" && picker.subject==="law" ? "" : "　"+rule);
     filter.replaceChildren();
-    let rows=courseList.map((c,i)=>({...c,i})).filter(c=>c.subject===picker.subject && c.kind===picker.kind);
+    const offers=courseList.map((c,i)=>({...c,i})).filter(c=>!ownerStock || c.available!==false);
+    const subjectOffers=offers.filter(c=>c.subject===picker.subject);
+    for(const [kind,badge] of badges){
+      badge.textContent=courseStock(kind,subjectOffers.filter(c=>c.kind===kind));
+    }
+    let rows=subjectOffers.filter(c=>c.kind===picker.kind);
     function select(title,key,options){
       const label=element("label",title,filter);
       const input=element("select",undefined,label);
@@ -78,6 +133,16 @@ function productionCourses(){
     results.replaceChildren();
     const visible=rows.filter(r=>!picker.topic || r.topic===picker.topic);
     element("h3",name+" ｜ "+courseKinds[picker.kind],results);
+    if(ownerStock){
+      const summary=element("p",courseStockDetail(picker.kind,visible),results);
+      summary.className="supply";
+      if(picker.year || picker.topic) summary.prepend("絞り込み結果：");
+      if(picker.kind==="original"){
+        const line=element("span","科目別："+Object.entries(examProfiles).map(([id,[label]])=>
+          label+" "+offers.filter(c=>c.subject===id && c.kind==="original").length+"回").join(" / "),summary);
+        line.className="supply-breakdown";
+      }
+    }
     if(picker.kind==="past"){
       const partialAllCount=subjectAllRows.filter(r=>!isPastFullSitting(r)).length;
       const fullVisibleCount=visible.filter(isPastFullSitting).length;
@@ -85,12 +150,12 @@ function productionCourses(){
       const countText=!visible.length?"準備中／0件"
         :partialAllCount>0?"フル "+fullVisibleCount+"件（一部収録 "+partialVisibleCount+"件）"
         :visible.length+"件";
-      element("p",countText,results).className="supply";
+      if(!ownerStock) element("p",countText,results).className="supply";
       element("p",pastReviewNotice,results).className="secondary";
       renderPastSittingGroups(results,name,subjectAllRows,visible,Boolean(picker.year),r=>startConfirmation(r.i));
       ensurePastScoreCache(()=>{if(box.isConnected && picker.kind==="past") refresh();});
     } else {
-      element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
+      if(!ownerStock) element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
       for(const r of visible){
         const row=element("div",undefined,results);
         row.className="course-row";

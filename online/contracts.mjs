@@ -446,6 +446,15 @@ export function permitted(catalog,plan,auth) {
   // Pre-audit plans carried audit records only on the signed path.
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
   if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
+  if(plan.ownerNatural){
+    const n=plan.ownerNatural,subject=plan.edition?.rules?.profile?.subject,r=resolved.ownerNatural?.[subject];
+    return mode==="owner-personal"&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
+      ["theory","power"].includes(subject)&&r?.subject===subject&&r.until*1000>Date.now()&&
+      r.catalog===plan.catalog&&hex64(n.manifest)&&hex64(n.admission)&&r.manifest===n.manifest&&r.admission===n.admission&&
+      Number.isInteger(n.form)&&n.form>=1&&n.form<=3&&plan.edition.mode==="D"&&!plan.generated&&!plan.assembly&&!plan.archive&&
+      Array.isArray(plan.keys)&&plan.keys.length===(subject==="theory"?18:17)&&plan.keys.every(hex64)&&
+      plan.entries?.length===plan.keys.length&&same(plan.choices,subject==="theory"?[16,17]:[]);
+  }
   if(plan.archive){
     const r=resolved.papers?.get(plan.archive);
     return mode==="owner-personal" && !!r && r.catalog===plan.catalog && r.kind==="past" &&
