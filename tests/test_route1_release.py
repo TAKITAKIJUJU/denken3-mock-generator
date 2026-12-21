@@ -30,7 +30,7 @@ def test_ambiguous_archive():
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
         archive.writestr("one/batch.json", "{}")
-        archive.writestr("two/batch.json", "{}")
+        archive.writestr("two/route1_original_natural_mock.json", "{}")
     with pytest.raises(ValueError, match="batch.json"):
         read_batch(data.getvalue())
 
@@ -49,7 +49,7 @@ def test_route1_private_projection(tmp_path):
     generate(source)
     archive = tmp_path / "batch.zip"
     with zipfile.ZipFile(archive, "w") as z:
-        z.write(source, "private/batch.json")
+        z.write(source, "private/route1_original_natural_mock.json")
     output = tmp_path / "result"
 
     def run(file, *options):

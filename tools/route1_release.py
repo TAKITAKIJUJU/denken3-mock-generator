@@ -37,8 +37,9 @@ def read_batch(raw):
     stream = io.BytesIO(raw)
     if zipfile.is_zipfile(stream):
         with zipfile.ZipFile(stream) as archive:
+            names = {"batch.json", "route1_original_natural_mock.json"}
             matches = [entry for entry in archive.infolist()
-                       if entry.filename.split("/")[-1] == "batch.json"]
+                       if entry.filename.split("/")[-1] in names]
             if len(matches) != 1 or matches[0].file_size > LIMIT:
                 raise ValueError("batch.json")
             raw = archive.read(matches[0])
