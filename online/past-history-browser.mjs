@@ -64,21 +64,24 @@ async function main() {
     schema: 2, personal: {purpose: "denken3-owner-only-v1"},
     members: {}, pools: [], enemies: [], retained: [], courses: [],
   });
-  const mkArchive = (index, subject, year, term, title) => {
-    const rows = makePaperRows(`${subject}-${year}-${term}`, 20, 5);
+  const mkArchive = (index, subject, year, term, title, count = 20, pointsEach = 5) => {
+    const rows = makePaperRows(`${subject}-${year}-${term}`, count, pointsEach);
     return {
       kind: "past", catalog, index, subject, year, term, title,
       numbers: rows.map(r => r.number), choices: [], partCounts: rows.map(() => 1),
-      maximum: 100, count: 20, listed: 20, graded: 20, seconds: 5400, optional: 0,
+      maximum: count * pointsEach, count, listed: count, graded: count, seconds: 5400, optional: 0,
       archive: store(gzipSync(canonicalBytes(rows))),
     };
   };
   const papers = [
-    mkArchive(10001, "theory", 2024, "second", "理論 2024年度下期"), // 未受験
-    mkArchive(10002, "theory", 2024, "first", "理論 2024年度上期"),  // 50 → 70 → 85点
-    mkArchive(10003, "theory", 2023, "second", "理論 2023年度下期"), // 50点 (60点未満)
-    mkArchive(10004, "power", 2023, "second", "電力 2023年度下期"),  // 60点 (合格ライン)
-    mkArchive(10005, "law", 2021, "annual", "法規 2021年度"),        // 40点 (60点未満)
+    mkArchive(10001, "theory", 2024, "second", "理論 2024年度下期"),           // full (20問) 未受験
+    mkArchive(10002, "theory", 2024, "first", "理論 2024年度上期"),            // full (20問) 50 → 70 → 85点
+    mkArchive(10003, "theory", 2023, "second", "理論 2023年度下期"),           // full (20問) 50点 (60点未満)
+    mkArchive(10006, "theory", 2001, "annual", "理論 2001年度", 12, 5),        // partial (12問のみ) 未受験
+    mkArchive(10004, "power", 2023, "second", "電力 2023年度下期"),            // full (20問) 60点 (合格ライン)
+    mkArchive(10007, "power", 2002, "annual", "電力 2002年度", 12, 5),         // partial (12問のみ) 未受験
+    mkArchive(10005, "law", 2021, "annual", "法規 2021年度"),                  // full (20問) 40点 (60点未満)
+    mkArchive(10008, "law", 2005, "annual", "法規 2005年度", 2, 10),           // partial (2問のみ) 20/20点 (合格してもフル集計に含めない)
   ];
 
   const modNames = [...runtimeModules, "guest-entry", "unified-entry", "owner-past", "publication"];
@@ -142,18 +145,19 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert.equal(res.status, 200, path);
       return res.json();
     };
-    const submitPast = async (index, correct) => {
+    const submitPast = async (index, correct, count = 20) => {
       const p = await api("plans", {index, ...rn()});
       const s = await api("start", {planId: p.planId, ...rn()});
-      const answers = Object.fromEntries(Array.from({length: 20}, (_, i) => [`${i + 1}.1`, i < correct ? "1" : "2"]));
+      const answers = Object.fromEntries(Array.from({length: count}, (_, i) => [`${i + 1}.1`, i < correct ? "1" : "2"]));
       await api("submit", {id: s.id, selected: null, answers, flags: [], write_version: s.write_version});
     };
-    await submitPast(10002, 10); // Theory R6上: 50
-    await submitPast(10003, 10); // Theory R5下: 50 (60点未満)
-    await submitPast(10004, 12); // Power R5下: 60 (合格ライン)
-    await submitPast(10002, 14); // Theory R6上: 70 (+20)
-    await submitPast(10005, 8);  // Law R3: 40 (60点未満)
-    await submitPast(10002, 17); // Theory R6上: 85 (+15)
+    await submitPast(10002, 10);   // Theory R6上: 50
+    await submitPast(10003, 10);   // Theory R5下: 50 (60点未満)
+    await submitPast(10004, 12);   // Power R5下: 60 (合格ライン)
+    await submitPast(10002, 14);   // Theory R6上: 70 (+20)
+    await submitPast(10005, 8);    // Law R3: 40 (60点未満)
+    await submitPast(10008, 2, 2); // Law H17 (partial 2問のみ): 20/20 (合格だがフル集計外)
+    await submitPast(10002, 17);   // Theory R6上: 85 (+15)
 
     browser = await chromium.launch({executablePath: chromiumPath});
     const report = [];
@@ -201,8 +205,12 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           const [l1, l2] = [lum(fg), lum(bg)].sort((a, b) => b - a);
           return Number(((l1 + 0.05) / (l2 + 0.05)).toFixed(2));
         };
-        const rows = [...document.querySelectorAll(".picker .course-row")];
-        const buttons = [...document.querySelectorAll(".picker button")];
+        const rows = [...document.querySelectorAll(".picker .past-sitting-list:not(.past-partial-list) .course-row")];
+        const buttons = [...document.querySelectorAll(".picker button")].filter(b => b.offsetParent !== null);
+        const partialDetails = document.querySelector(".picker details.past-partial-section");
+        const partialSummary = partialDetails?.querySelector("summary");
+        const countBadgeFull = document.querySelector(".picker .past-count-badge:not(.is-partial)");
+        const countBadgePartial = document.querySelector(".picker .past-count-badge.is-partial");
         const unattempted = document.querySelector(".past-badge-unattempted");
         const passBadge = document.querySelector(".picker .past-badge-pass");
         const failBadge = document.querySelector(".picker .past-badge-fail");
@@ -221,9 +229,16 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           summaryMax: sumBar?.getAttribute("aria-valuemax"),
           strongTitles: rows.map(r => r.querySelector("strong")?.textContent),
           rowStates: rows.map(r => r.dataset.pastState),
+          rowScopes: rows.map(r => r.dataset.pastScope),
           rowAccents: rows.map(r => getComputedStyle(r).borderLeftColor),
           rowTexts: rows.map(r => r.textContent),
           tickLefts: scoreTicks.map(t => t.style.left),
+          partialOpen: partialDetails?.open ?? null,
+          partialSummaryText: partialSummary?.textContent || "",
+          partialSummaryHeight: partialSummary?.getBoundingClientRect().height ?? 0,
+          fullBadgeText: countBadgeFull?.textContent || "",
+          partialBadgeText: countBadgePartial?.textContent || "",
+          partialBadgeContrast: contrast(getComputedStyle(countBadgePartial).color, getComputedStyle(countBadgePartial).backgroundColor),
           unattemptedContrast: contrast(getComputedStyle(unattempted).color, getComputedStyle(unattempted).backgroundColor),
           passContrast: contrast(getComputedStyle(passBadge).color, getComputedStyle(passBadge).backgroundColor),
           failContrast: contrast(getComputedStyle(failBadge).color, getComputedStyle(failBadge).backgroundColor),
@@ -238,17 +253,65 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert.equal(listMetrics.summaryNow, "1");
       assert.equal(listMetrics.summaryMax, "3");
       assert(listMetrics.summaryText.includes("1 / 3回 合格") && listMetrics.summaryText.includes("2 / 3") && listMetrics.summaryText.includes("85点"));
+      assert(listMetrics.summaryText.includes("フル収録回基準（一部収録 1回は別枠）"));
+      assert.equal(listMetrics.partialOpen, false);
+      assert(listMetrics.partialSummaryText.includes("一部収録回（古い年度・抜粋）") && listMetrics.partialSummaryText.includes("1件"));
+      assert(listMetrics.partialSummaryHeight >= 44);
+      assert.equal(listMetrics.fullBadgeText, "20問");
+      assert.equal(listMetrics.partialBadgeText, "12問のみ");
+      assert(listMetrics.partialBadgeContrast >= 7.0, `partialBadgeContrast=${listMetrics.partialBadgeContrast}`);
       assert(listMetrics.unattemptedContrast >= 7.0, `unattemptedContrast=${listMetrics.unattemptedContrast}`);
       assert(listMetrics.passContrast >= 7.0);
       assert(listMetrics.failContrast >= 7.0);
       assert(listMetrics.deltaContrast >= 7.0, `deltaContrast=${listMetrics.deltaContrast}`);
       assert.deepEqual(listMetrics.strongTitles, ["理論 2024年度下期", "理論 2024年度上期", "理論 2023年度下期"]);
       assert.deepEqual(listMetrics.rowStates, ["unattempted", "pass", "fail"]);
+      assert.deepEqual(listMetrics.rowScopes, ["full", "full", "full"]);
       assert.equal(new Set(listMetrics.rowAccents).size, 3, "three distinct left accent colors");
       assert.deepEqual(listMetrics.tickLefts, ["60%", "60%"]);
       assert(listMetrics.rowTexts[0].includes("未受験") && !listMetrics.rowTexts[0].includes("履歴"));
       assert(listMetrics.rowTexts[1].includes("合格ライン") && listMetrics.rowTexts[1].includes("85") && listMetrics.rowTexts[1].includes("最高・3回") && listMetrics.rowTexts[1].includes("50 → 70 → 85点") && listMetrics.rowTexts[1].includes("前回比 +15点"));
       assert(listMetrics.rowTexts[2].includes("60点未満") && listMetrics.rowTexts[2].includes("50") && listMetrics.rowTexts[2].includes("最高・1回") && listMetrics.rowTexts[2].includes("50点"));
+
+      // 1b. Switch to 法規 to verify partial 2問のみ sitting is excluded from full-sitting KPIs,
+      //     yet still accessible when expanding 一部収録回（古い年度・抜粋）.
+      await page.getByRole("button", {name: "法規", exact: true}).click();
+      await page.waitForFunction(() => document.querySelector(".past-subject-summary")?.getAttribute("aria-label") === "法規の成績サマリー");
+      const lawCheck = await page.evaluate(() => {
+        const sumBox = document.querySelector(".past-subject-summary");
+        const sumBar = sumBox.querySelector(".past-progress-track");
+        const fullRows = [...document.querySelectorAll(".picker .past-sitting-list:not(.past-partial-list) .course-row")];
+        const details = document.querySelector(".picker details.past-partial-section");
+        return {
+          summaryText: sumBox.textContent,
+          summaryNow: sumBar.getAttribute("aria-valuenow"),
+          summaryMax: sumBar.getAttribute("aria-valuemax"),
+          fullCount: fullRows.length,
+          partialOpen: details.open,
+        };
+      });
+      assert.equal(lawCheck.summaryNow, "0");
+      assert.equal(lawCheck.summaryMax, "1");
+      assert(lawCheck.summaryText.includes("0 / 1回 合格") && lawCheck.summaryText.includes("40点"));
+      assert.equal(lawCheck.fullCount, 1);
+      assert.equal(lawCheck.partialOpen, false);
+      await page.locator(".picker details.past-partial-section summary").click();
+      await page.locator(".picker .past-partial-list .course-row").waitFor({state: "visible"});
+      const lawPartial = await page.evaluate(() => {
+        const card = document.querySelector(".picker .past-partial-list .course-row");
+        return {
+          scope: card.dataset.pastScope,
+          text: card.textContent,
+          scrollWidth: document.documentElement.scrollWidth,
+        };
+      });
+      assert.equal(lawPartial.scope, "partial");
+      assert(lawPartial.text.includes("法規 2005年度") && lawPartial.text.includes("2問のみ") && lawPartial.text.includes("合格ライン") && lawPartial.text.includes("20点"));
+      assert.equal(lawPartial.scrollWidth, 360);
+
+      // Switch back to 理論 for the detail history dialog check.
+      await page.getByRole("button", {name: "理論", exact: true}).click();
+      await page.waitForFunction(() => document.querySelector(".past-subject-summary")?.getAttribute("aria-label") === "理論の成績サマリー");
 
       // 2. 1-tap per-sitting detail history from the Theory R6上 row!
       await page.getByRole("button", {name: "理論 2024年度上期 点数履歴", exact: true}).click();
@@ -284,19 +347,19 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       // 3. Return to full 年度回別 summary, test subject filters, and toggle 時系列!
       await dialog.getByRole("button", {name: "← すべての年度回に戻る", exact: true}).click();
       await page.locator(".past-sitting-card").first().waitFor({state: "visible"});
-      assert.equal(await dialog.locator(".past-sitting-card").count(), 4);
+      assert.equal(await dialog.locator(".past-sitting-card").count(), 5);
       assert((await dialog.locator(".past-sitting-card").first().textContent()).includes("50 → 70 → 85点"));
 
-      // Filter by subject in 年度回別 view.
-      for (const [label, expectedSittings] of [["理論", 2], ["電力", 1], ["法規", 1], ["すべて", 4]]) {
+      // Filter by subject in 年度回別 view (Law includes both full 2021 and partial 2005 in D1 history).
+      for (const [label, expectedSittings] of [["理論", 2], ["電力", 1], ["法規", 2], ["すべて", 5]]) {
         await dialog.getByRole("button", {name: label, exact: true}).click();
         await page.waitForFunction(n => document.querySelectorAll(".past-sitting-card").length === n, expectedSittings);
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
       }
 
-      // Switch to 時系列 view (6 chronological attempts).
+      // Switch to 時系列 view (7 chronological attempts).
       await dialog.getByRole("button", {name: "時系列", exact: true}).click();
-      await page.waitForFunction(() => document.querySelectorAll(".past-history-card:not(.past-sitting-card)").length === 6);
+      await page.waitForFunction(() => document.querySelectorAll(".past-history-card:not(.past-sitting-card)").length === 7);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
 
       await dialog.getByRole("button", {name: "閉じる", exact: true}).click();
@@ -307,7 +370,9 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
         colorScheme,
         scrollWidth: listMetrics.scrollWidth,
         listMinBtnHeight: listMetrics.minBtnHeight,
+        partialSummaryHeight: listMetrics.partialSummaryHeight,
         dialogMinBtnHeight: detailCheck.minBtnHeight,
+        partialBadgeContrast: listMetrics.partialBadgeContrast,
         unattemptedContrast: listMetrics.unattemptedContrast,
         passContrast: listMetrics.passContrast,
         failContrast: listMetrics.failContrast,
@@ -316,7 +381,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       await context.close();
     }
 
-    assert(formalPage.includes("renderPastSubjectSummary") && formalPage.includes("renderPastSittingCard") && formalCsp.includes("sha256-"));
+    assert(formalPage.includes("renderPastSubjectSummary") && formalPage.includes("renderPastSittingCard") && formalPage.includes("renderPastSittingGroups") && formalPage.includes("openPasskeyDialog") && formalCsp.includes("sha256-"));
     console.log(JSON.stringify({status: "PASS", viewport: "360x780", checks: report}));
   } finally {
     if (browser) await browser.close();

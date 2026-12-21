@@ -77,15 +77,19 @@ function productionCourses(){
     results.replaceChildren();
     const visible=rows.filter(r=>!picker.topic || r.topic===picker.topic);
     element("h3",name+" ｜ "+courseKinds[picker.kind],results);
-    element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
     if(picker.kind==="past"){
+      const partialAllCount=subjectAllRows.filter(r=>!isPastFullSitting(r)).length;
+      const fullVisibleCount=visible.filter(isPastFullSitting).length;
+      const partialVisibleCount=visible.length-fullVisibleCount;
+      const countText=!visible.length?"準備中／0件"
+        :partialAllCount>0?"フル "+fullVisibleCount+"件（一部収録 "+partialVisibleCount+"件）"
+        :visible.length+"件";
+      element("p",countText,results).className="supply";
       element("p",pastReviewNotice,results).className="secondary";
-      renderPastSubjectSummary(results,name,subjectAllRows);
-      const listWrap=element("div",undefined,results);
-      listWrap.className="past-sitting-list";
-      for(const r of visible) renderPastSittingCard(listWrap,r,()=>startConfirmation(r.i));
+      renderPastSittingGroups(results,name,subjectAllRows,visible,Boolean(picker.year),r=>startConfirmation(r.i));
       ensurePastScoreCache(()=>{if(box.isConnected && picker.kind==="past") refresh();});
     } else {
+      element("p",visible.length?visible.length+"件":"準備中／0件",results).className="supply";
       for(const r of visible){
         const row=element("div",undefined,results);
         row.className="course-row";

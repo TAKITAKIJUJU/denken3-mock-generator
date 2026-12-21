@@ -2,6 +2,7 @@
 // An environment pin grants one owner's educational use, not redistribution.
 import {handler} from "./worker.mjs";
 import {browserCode,codeFormat} from "./browser-owner.mjs";
+import {handlePasskeyRequest} from "./passkey.mjs";
 import * as study from "./completion-study.mjs";
 import * as life from "./material-life.mjs";
 import * as instant from "./personal-generation.mjs";
@@ -11,9 +12,9 @@ const hash=/^[a-f0-9]{64}$/;
 const cookieName="__Host-cbt_private";
 const headers={"X-Robots-Tag":"noindex, nofollow, noarchive","Cache-Control":"private, no-store",
   "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
-  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+  "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const denied=()=>new Response("Unavailable",{status:404,headers});
-const login=(bad=false)=>new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>電験三種 CBT · 本人確認</title><style>body{background:#f4f6fc;color:#182840;font:1rem system-ui;margin:1rem}main{max-width:28rem;margin:3rem auto}label,input,button{display:block}input,button{box-sizing:border-box;width:100%;min-height:3rem;font:inherit;margin:.5rem 0 1rem}</style><main><h1>電験三種 CBT</h1><p>個人専用学習サイト</p>${bad?"<p role=alert>アクセスキーを確認してください。</p>":""}<form method="post" action="/private-login"><label for="private">アクセスキー</label><input id="private" name="key" type="password" autocomplete="current-password" required maxlength="64"><button>学習を始める</button></form></main></html>`,
+const login=(bad=false)=>new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>電験三種 CBT · 本人確認</title><style>:root{color-scheme:only light}html,body{background:#fff;color:#16264a;margin:0;padding:0;font:1rem/1.5 system-ui,-apple-system,sans-serif}main{box-sizing:border-box;max-width:24rem;margin:0 auto;padding:24px 16px 32px}h1{font-size:1.35rem;margin:0 0 4px;color:#102d49}.sub{margin:0 0 18px;font-size:.9rem;color:#465e73}.card{border:1px solid #c9d9e9;border-radius:12px;padding:16px;background:#fff;margin-bottom:14px}.alert{background:#fff0ec;color:#8c2414;border:1px solid #c95440;border-radius:10px;padding:10px;margin:0 0 14px;font-size:.9rem;font-weight:650}.status{background:#f4f8fc;color:#102d49;border:1px solid #c3d2e2;border-radius:10px;padding:10px;margin:10px 0 0;font-size:.88rem}.status[data-state=error]{background:#fff0ec;color:#8c2414;border-color:#c95440}label,input,button{display:block}label{font-size:.88rem;font-weight:700;color:#243b53;margin-bottom:6px}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit;border-radius:10px;touch-action:manipulation}input{padding:8px 10px;border:1px solid #8aa0b5;background:#fff;color:#16264a;margin:0 0 12px}button{padding:10px 14px;border:1px solid #155598;background:#fff;color:#103a60;font-weight:750;cursor:pointer}button.primary{background:#155598;color:#fff;border-color:#155598}button:active:not(:disabled){transform:translateY(1px) scale(.985)}button:disabled{opacity:.6}.hint{margin:8px 0 0;font-size:.78rem;color:#465e73}</style><main><h1>電験三種 CBT</h1><p class="sub">個人専用学習サイト</p>${bad?"<p class=alert role=alert>アクセスキーを確認してください。</p>":""}<section class="card"><button id="passkey-login-btn" class="primary" type="button" hidden>パスキーでログイン</button><p id="passkey-status" class="status" role="status" hidden></p><p class="hint">登録済みの端末では、生体認証や画面ロックでログインできます。</p></section><section class="card"><form method="post" action="/private-login"><label for="private">アクセスキー（初回登録・復旧用）</label><input id="private" name="key" type="password" autocomplete="current-password" required maxlength="64"><button type="submit">アクセスキーでログイン</button></form></section></main><script src="/passkey/login.js" defer></script></html>`,
   {status:bad?401:200,headers:{...headers,"Referrer-Policy":"same-origin","Content-Type":"text/html; charset=utf-8"}});
 
 async function equal(a,b) {
@@ -66,6 +67,7 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           Number(env.PERSONAL_UNTIL)>Date.now()+3600000))return denied();
       const signedIn=await hasPrivateSession(req,env);
       if(u.pathname==="/robots.txt")return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain"}});
+      if(u.pathname.startsWith("/passkey/"))return handlePasskeyRequest(req,env,{signedIn,headers,privateCookieName:cookieName});
       if(u.pathname==="/private-login"&&req.method==="POST"){
         if(req.headers.get("origin")!==u.origin||req.headers.get("sec-fetch-site")==="cross-site"||
            req.headers.get("content-type")!=="application/x-www-form-urlencoded"||!req.body||

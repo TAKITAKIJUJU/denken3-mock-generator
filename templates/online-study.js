@@ -239,11 +239,14 @@ function studyPastArchive() {
     const allRows=chosen();
     const rows=allRows.filter(c=>!year.value||c.year===Number(year.value))
       .sort((a,b)=>b.year-a.year||(term[b.term]??0)-(term[a.term]??0));
-    element("p",rows.length+"件",results);
-    renderPastSubjectSummary(results,studySubjects.get(subject.value)||"",allRows);
-    const listWrap=element("div",undefined,results);
-    listWrap.className="past-sitting-list";
-    for(const row of rows) renderPastSittingCard(listWrap,row,()=>startConfirmation(row.i));
+    const partialAllCount=allRows.filter(r=>!isPastFullSitting(r)).length;
+    const fullVisibleCount=rows.filter(isPastFullSitting).length;
+    const partialVisibleCount=rows.length-fullVisibleCount;
+    const countText=!rows.length?"準備中／0件"
+      :partialAllCount>0?"フル "+fullVisibleCount+"件（一部収録 "+partialVisibleCount+"件）"
+      :rows.length+"件";
+    element("p",countText,results);
+    renderPastSittingGroups(results,studySubjects.get(subject.value)||"",allRows,rows,Boolean(year.value),row=>startConfirmation(row.i));
     ensurePastScoreCache(()=>{if(section.isConnected) render();});
   };
   const reset=()=>{

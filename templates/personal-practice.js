@@ -561,13 +561,27 @@ function appendPastDeltaChip(parent, delta) {
   return node;
 }
 
-function renderPastSubjectSummary(parent, subjectName, subjectCourses) {
-  if (!subjectCourses || !subjectCourses.length) return null;
-  const total = subjectCourses.length;
+const pastFullThresholds = {theory: 15, power: 14, law: 9};
+
+function isPastFullSitting(course) {
+  const min = pastFullThresholds[course && course.subject];
+  if (!min || !Number.isFinite(course && course.count)) return true;
+  return course.count >= min;
+}
+
+function pastQuestionCountBadgeText(course) {
+  if (!Number.isFinite(course && course.count)) return "";
+  return isPastFullSitting(course) ? (course.count + "問") : (course.count + "問のみ");
+}
+
+function renderPastSubjectSummary(parent, subjectName, fullCourses, partialCount = 0) {
+  if ((!fullCourses || !fullCourses.length) && !partialCount) return null;
+  const list = fullCourses || [];
+  const total = list.length;
   let attempted = 0;
   let passed = 0;
   let best = null;
-  for (const c of subjectCourses) {
+  for (const c of list) {
     const st = findPastSittingSummary(c);
     if (!st) continue;
     attempted++;
@@ -593,7 +607,7 @@ function renderPastSubjectSummary(parent, subjectName, subjectCourses) {
   track.setAttribute("aria-valuenow", String(passed));
   const fill = element("div", undefined, track);
   fill.className = "past-progress-fill";
-  fill.style.width = Math.round(passed * 100 / total) + "%";
+  fill.style.width = (total > 0 ? Math.round(passed * 100 / total) : 0) + "%";
   const kpis = element("dl", undefined, box);
   kpis.className = "past-sum-kpis";
   for (const [k, v, cls] of [
@@ -607,21 +621,36 @@ function renderPastSubjectSummary(parent, subjectName, subjectCourses) {
     const dd = element("dd", v, cell);
     if (cls) dd.className = cls;
   }
+  if (partialCount > 0) {
+    const note = total > 0
+      ? "フル収録回基準（一部収録 " + partialCount + "回は別枠）"
+      : "フル収録回なし（一部収録 " + partialCount + "回は別枠）";
+    element("p", note, box).className = "past-sum-note";
+  }
   return box;
 }
 
 function renderPastSittingCard(parent, course, onStart) {
   const st = findPastSittingSummary(course);
+  const isFull = isPastFullSitting(course);
   const state = !st ? "unattempted" : st.passed ? "pass" : "fail";
   const card = element("div", undefined, parent);
   card.className = "course-row past-sitting-item";
   card.dataset.pastState = state;
+  card.dataset.pastScope = isFull ? "full" : "partial";
   const head = element("div", undefined, card);
   head.className = "past-item-head";
   const heading = element("div", undefined, head);
   heading.className = "past-item-heading";
   element("strong", course.label, heading);
-  element("p", courseFacts(course), heading).className = "past-item-facts";
+  const countText = pastQuestionCountBadgeText(course);
+  const metaLine = element("div", undefined, heading);
+  metaLine.className = "past-item-meta-line";
+  if (countText) {
+    const countBadge = element("span", countText, metaLine);
+    countBadge.className = "past-count-badge" + (isFull ? "" : " is-partial");
+  }
+  element("p", courseFacts(course), metaLine).className = "past-item-facts";
   const badgeText = !st ? "未受験" : st.passed ? "合格ライン" : (st.passLine === 60 ? "60点未満" : st.passLine + "点未満");
   const badge = element("span", badgeText, head);
   badge.className = "past-badge " + (!st ? "past-badge-unattempted" : st.passed ? "past-badge-pass" : "past-badge-fail");
@@ -657,6 +686,32 @@ function renderPastSittingCard(parent, course, onStart) {
   }
   button(actions, "開始", onStart, true).setAttribute("aria-label", course.label + " 開始");
   return card;
+}
+
+function renderPastSittingGroups(parent, subjectName, subjectAllRows, visibleRows, yearFiltered, onStart) {
+  const fullAll = subjectAllRows.filter(isPastFullSitting);
+  const partialAll = subjectAllRows.filter(r => !isPastFullSitting(r));
+  const fullVisible = visibleRows.filter(isPastFullSitting);
+  const partialVisible = visibleRows.filter(r => !isPastFullSitting(r));
+  renderPastSubjectSummary(parent, subjectName, fullAll, partialAll.length);
+  const listWrap = element("div", undefined, parent);
+  listWrap.className = "past-sitting-list";
+  for (const r of fullVisible) renderPastSittingCard(listWrap, r, () => onStart(r));
+  if (!fullVisible.length && partialVisible.length) {
+    element("p", "該当するフル収録回はありません。下の一覧から一部収録回を確認できます。", listWrap).className = "past-history-empty";
+  }
+  if (partialVisible.length) {
+    const details = element("details", undefined, parent);
+    details.className = "past-partial-section";
+    if (yearFiltered && !fullVisible.length) details.open = true;
+    const summary = element("summary", undefined, details);
+    element("span", "一部収録回（古い年度・抜粋）", summary);
+    element("span", partialVisible.length + "件", summary).className = "past-partial-count";
+    const partialList = element("div", undefined, details);
+    partialList.className = "past-sitting-list past-partial-list";
+    for (const r of partialVisible) renderPastSittingCard(partialList, r, () => onStart(r));
+  }
+  return {fullAll, partialAll, fullVisible, partialVisible};
 }
 
 function openPastScoreHistory(options = "all") {
@@ -1066,9 +1121,191 @@ function historyPanel(history, before) {
   if (!offline && before !== undefined && document.documentElement.dataset.cbtChannel!=="guest") historyRecovery();
 }
 
+function passkeyB64uToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function passkeyBytesToB64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function openPasskeyDialog() {
+  createDialog("パスキー管理", "sheet passkey-dialog", (inner) => {
+    element("p", "この端末の生体認証や画面ロックを登録すると、次回からパスキーだけでログインできます。アクセスキーは初回登録・復旧用として引き続き使えます。", inner).className = "secondary";
+    const status = element("p", "登録状況を確認しています…", inner);
+    status.className = "passkey-status";
+    status.setAttribute("role", "status");
+
+    const form = element("div", undefined, inner);
+    form.className = "passkey-form";
+    const labelEl = element("label", "端末名（任意）", form);
+    labelEl.htmlFor = "passkey-label-input";
+    const labelInput = element("input", undefined, form);
+    labelInput.id = "passkey-label-input";
+    labelInput.type = "text";
+    labelInput.maxLength = 40;
+    labelInput.placeholder = "例：スマホ / 自宅PC";
+    const regBtn = button(form, "この端末のパスキーを登録", async () => {
+      if (!window.PublicKeyCredential || !navigator.credentials || !navigator.credentials.create) {
+        status.textContent = "このブラウザーはパスキー登録に対応していません。";
+        return;
+      }
+      regBtn.disabled = true;
+      status.textContent = "端末の認証画面を開いています…";
+      try {
+        const optRes = await fetch("/passkey/register/options", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          credentials: "same-origin",
+          body: "{}",
+        });
+        const optData = await optRes.json().catch(() => ({}));
+        if (!optRes.ok || !optData.publicKey || !optData.challengeId) {
+          status.textContent = optData.error || "パスキー登録を開始できませんでした。";
+          return;
+        }
+        const pk = optData.publicKey;
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge: passkeyB64uToBytes(pk.challenge),
+            rp: pk.rp,
+            user: {
+              id: passkeyB64uToBytes(pk.user.id),
+              name: pk.user.name,
+              displayName: pk.user.displayName,
+            },
+            pubKeyCredParams: pk.pubKeyCredParams,
+            timeout: pk.timeout || 60000,
+            attestation: pk.attestation || "none",
+            authenticatorSelection: pk.authenticatorSelection,
+            excludeCredentials: (pk.excludeCredentials || []).map(c => ({
+              type: c.type,
+              id: passkeyB64uToBytes(c.id),
+              ...(c.transports ? {transports: c.transports} : {}),
+            })),
+          },
+        });
+        if (!cred || !cred.response) {
+          status.textContent = "パスキー登録がキャンセルされました。";
+          return;
+        }
+        const transports = typeof cred.response.getTransports === "function" ? cred.response.getTransports() : [];
+        const verRes = await fetch("/passkey/register/verify", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          credentials: "same-origin",
+          body: JSON.stringify({
+            challengeId: optData.challengeId,
+            label: labelInput.value.trim(),
+            id: cred.id,
+            rawId: passkeyBytesToB64u(cred.rawId),
+            type: cred.type,
+            response: {
+              clientDataJSON: passkeyBytesToB64u(cred.response.clientDataJSON),
+              attestationObject: passkeyBytesToB64u(cred.response.attestationObject),
+              transports,
+            },
+          }),
+        });
+        const verData = await verRes.json().catch(() => ({}));
+        if (!verRes.ok || !verData.ok) {
+          status.textContent = verData.error || "パスキー登録の検証に失敗しました。";
+          return;
+        }
+        labelInput.value = "";
+        status.textContent = "パスキー「" + (verData.label || "パスキー端末") + "」を登録しました。";
+        await refreshList(false);
+      } catch (err) {
+        status.textContent = err && err.name === "InvalidStateError"
+          ? "この端末のパスキーは既に登録されています。"
+          : err && err.name === "NotAllowedError"
+            ? "パスキー登録がキャンセルされました。"
+            : "パスキー登録に失敗しました。";
+      } finally {
+        regBtn.disabled = false;
+      }
+    }, true);
+
+    const listWrap = element("div", undefined, inner);
+    async function refreshList(updateStatus = true) {
+      listWrap.replaceChildren();
+      try {
+        const res = await fetch("/passkey/credentials", {credentials: "same-origin"});
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (updateStatus) status.textContent = data.error || "パスキー一覧を取得できませんでした。";
+          regBtn.disabled = true;
+          return;
+        }
+        if (!data.configured) {
+          if (updateStatus) status.textContent = "パスキー機能は準備中です（専用DB未接続）。";
+          regBtn.disabled = true;
+          return;
+        }
+        regBtn.disabled = false;
+        const creds = data.credentials || [];
+        if (updateStatus) {
+          status.textContent = creds.length
+            ? "登録済みパスキー：" + creds.length + "件"
+            : "登録済みのパスキーはまだありません。";
+        }
+        if (!creds.length) return;
+        const ul = element("ul", undefined, listWrap);
+        ul.className = "passkey-list";
+        for (const item of creds) {
+          const li = element("li", undefined, ul);
+          li.className = "passkey-row";
+          const meta = element("div", undefined, li);
+          meta.className = "passkey-row-meta";
+          element("p", item.label || "パスキー端末", meta).className = "passkey-row-title";
+          const created = new Date(item.createdAt * 1000).toLocaleString();
+          const used = item.lastUsedAt ? " · 最終利用 " + new Date(item.lastUsedAt * 1000).toLocaleString() : "";
+          element("p", "登録 " + created + used, meta).className = "passkey-row-sub";
+          const delBtn = button(li, "削除", async () => {
+            delBtn.disabled = true;
+            try {
+              const dr = await fetch("/passkey/credentials/delete", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                credentials: "same-origin",
+                body: JSON.stringify({id: item.id}),
+              });
+              const dd = await dr.json().catch(() => ({}));
+              if (!dr.ok || !dd.ok) {
+                status.textContent = dd.error || "パスキーを削除できませんでした。";
+                delBtn.disabled = false;
+                return;
+              }
+              status.textContent = "パスキーを削除しました。";
+              await refreshList(false);
+            } catch {
+              status.textContent = "パスキーを削除できませんでした。";
+              delBtn.disabled = false;
+            }
+          });
+        }
+      } catch {
+        if (updateStatus) status.textContent = "パスキー一覧を取得できませんでした。";
+      }
+    }
+    refreshList(true);
+  });
+}
+
 function historyRecovery() {
   const actions = element("div", undefined, app);
   actions.className = "actions";
+  if (personalMode) {
+    const pkBtn = button(actions, "パスキー管理", () => openPasskeyDialog());
+    pkBtn.className = "passkey-open";
+  }
   button(actions, "履歴の復旧コード", () => createDialog("履歴の復旧コード", "sheet", (inner) => {
     element("p", "ブラウザーのデータを消す前にコードを安全な場所へ控えてください。コードを知っている人は答案と履歴を開けます。", inner);
     const code = element("input", undefined, inner);
