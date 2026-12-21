@@ -79,3 +79,13 @@ PY
 - tests/{test_v26_series,test_calculation_owner}.py、online/{calculation-coexistence,calculation-owner-fixture,calculation-owner.test,owner-natural-v26-browser,owner-natural-v26.test}.mjs、本文書で試験・運用を整備。
 - python -m pytest -q tests/test_v26_series.py tests/test_calculation_owner.py は7件成功。理論は54大問の系列重複なしと第1回固定の追加編成を別々に確認。図の有無はテスト用ラベル。新規SVGは4系列×7種類でChromium実測の文字重なり・枠外0件。
 - CALCULATION_COEXISTENCE=yes CLOUDFLARE_CF_FETCH_ENABLED=false node online/owner-natural-v26-browser.mjs は360×780で成功。PLAYWRIGHT_MODULE と CHROMIUM はローカル絶対パスを設定。ローカル21バインディング、合成過去問旧4＋新101、旧ルート1再開、合成模試3科目、既存相当の合成5セットと実生成4セットを使用。演習45問の切替、採点後の模試・演習12履歴の再読込を確認。
+
+### 全体回帰検証
+
+実装 b61a338d8b52cb3a699be0da2071998dcfa3407a。各コマンドの終了を待ち、以下の順で単独実行した。いずれも終了コード0。
+
+1. python -m pytest -q -rs tests tools --ignore=tools/ocr は2,983件成功、失敗0、サブテスト33件成功、非公開電力素材・カタログ依存12件スキップ、警告3件、1,113.59秒。ローカル依存パスに boto3 等を追加して実行。
+2. OCR専用環境の python -m unittest discover -s tools/ocr は4件成功、失敗0。
+3. online で npm test は207件中199件成功、失敗0、中断0、非公開入力依存8件スキップ、446.08秒。
+
+本番の実データ依存試験は上記成功数に含めていない。オンライン反映は行っていない。
