@@ -131,3 +131,53 @@ def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None,
     form.update(schema="natural-mock/v2.6", as_of=as_of, seed=seed, status="audit_pending",
                 past_similarity="not_certified")
     return form
+
+
+def _calculation_fields(form):
+    """Keep the notebook blind to choices, keys, figures, explanations and item IDs."""
+    from .pipeline import Calculation
+    from .knowledge import digest
+
+    if form["schema"] != "natural-mock/v2.6" or form["approval"] is not False:
+        raise ValueError("private v2.6 rehearsal required")
+    for group in form["majors"]:
+        if group["source_type"] != "calculation":
+            continue
+        for index, part in enumerate(group["parts"]):
+            key = digest([form["subject"], group["id"], index])
+            row = Calculation(id=key, subject=form["subject"], stem=part["stem"])
+            if row.stem != part["stem"]:
+                raise ValueError("stem whitespace would change in transport")
+            yield row.model_dump(), part
+
+
+def calculation_rows(form):
+    """Input for nb09 A. Do not log the result."""
+    return [record for record, _ in _calculation_fields(form)]
+
+
+def preview_rewrites(form, patches):
+    """Create a separate wording review copy. Never inherit a publication decision."""
+    from .pipeline import unchanged
+    from .knowledge import digest
+
+    copy = deepcopy(form)
+    fields = {r["id"]: (r, part) for r, part in _calculation_fields(copy)}
+    for patch in patches:
+        if (set(patch) != {"id", "subject", "original_hash", "stem", "status"}
+                or patch["id"] not in fields or patch["status"] != "audit_pending"):
+            raise ValueError("unknown or repeated wording patch")
+        row, part = fields.pop(patch["id"])
+        if (patch["subject"] != row["subject"] or patch["original_hash"] != digest(row)
+                or not unchanged(row["stem"], patch["stem"])):
+            raise ValueError("changed or stale wording patch")
+        part["stem"] = patch["stem"]
+        part["rewrite_base"] = patch["original_hash"]
+        part["gates_passed"] = False
+        part["gates"] = {"wording": "requires_reverification"}
+    for group in copy["majors"]:
+        if group.get("shared_stem") and any(
+                not p["stem"].startswith(group["shared_stem"]) for p in group["parts"]):
+            raise ValueError("shared conditions changed")
+    copy["status"] = "wording_review_only"
+    return copy

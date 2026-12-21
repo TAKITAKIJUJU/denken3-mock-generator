@@ -1,4 +1,5 @@
 """Public statutory headings and synthetic fixtures only, never a learner bank."""
+import json
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -137,9 +138,10 @@ def test_svg_reads():
             p = fig.reading(subject, k, 2)["parts"][0]
             assert len(p["choices"]) == 5 and ET.fromstring(p["svg"]) is not None
             assert p["svg"] != fig.svg(k, 5)
-            assert all(f"{x} " not in p["stem"] for x in fig._values(p["svg"]).values() if k != "transient")
             if k == "transient":
                 assert f'{fig._values(p["svg"])["tau"]} ms' not in p["stem"]
+            else:
+                assert all(f"{x} " not in p["stem"] for x in fig._values(p["svg"]).values())
 
 
 def test_holdout():
@@ -163,6 +165,10 @@ def test_original_pool_integration(subject):
     assert len(form["scored_routes"]) == (2 if subject == "theory" else 1)
     assert all(67 <= r["estimated_minutes"] <= 85 and r["points"] == 100 for r in form["scored_routes"])
     assert all(g["dependency"]["rounded_verified"] for g in form["majors"][14:])
+    assert route.calculation_rows(form)
+    if subject == "theory":
+        assert form["majors"][16]["domain"] != form["majors"][17]["domain"]
+        assert any(p.get("svg") for g in form["majors"][:14] for p in g["parts"])
     if subject == "power":
         assert sum(g["source_type"] == "knowledge" for g in form["majors"]) == 10
         assert sum(bool(g["parts"][0].get("svg")) for g in form["majors"][:14]) >= 3
@@ -205,3 +211,26 @@ def test_holdout_never_changes_selection():
     assert first == assemble("law", baseline, trends=right)
     assert evaluate_holdout(first, left)["A"]["delta"]["knowledge"] == 1
     assert evaluate_holdout(first, right)["A"]["delta"]["knowledge"] == 0
+
+
+def test_nb09_calculation_roundtrip():
+    from denken3.engine_foundation.v26.pipeline import Calculation, rewrites
+
+    form = law()
+    rows = route.calculation_rows(form)
+    assert len(rows) == 6 and all(set(r) == {"id", "subject", "stem"} for r in rows)
+    row = rows[0]
+
+    def infer(stage, requests):
+        if stage == "rewrite":
+            return [json.dumps(dict(stem=row["stem"].replace("を選べ。", "はどれか。")))]
+        return [json.dumps(dict(numbers=True, units=True, conditions=True, target=True, natural=True))]
+
+    patch = rewrites([Calculation.model_validate(row)], infer)[row["id"]]
+    copy = route.preview_rewrites(form, [patch])
+    assert route.calculation_rows(form)[0] == row
+    assert copy["status"] == "wording_review_only" and not copy["approval"]
+    assert route.calculation_rows(copy)[0]["stem"] == patch["stem"]
+    for bad in ([patch, patch], [dict(patch, stem="20 kV")], [dict(patch, original_hash="stale")]):
+        with pytest.raises(ValueError):
+            route.preview_rewrites(form, bad)

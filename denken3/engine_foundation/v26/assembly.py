@@ -1,13 +1,30 @@
 """One original sitting at a time. Scores and budgets apply to each elective path."""
 from collections import defaultdict
 from copy import deepcopy
-import re
 import math
+import re
 
 from ..natural_multiform import _run
 from ..sector_assembly import FRAME
 from ..theory_full_exam import DOMAINS
 from .trends import SIZES, band
+
+
+# Equivalences across the original, expansion and diagram families. Preserve
+# narrower distinctions within a domain. A reviewed topic can add more aliases.
+ALIASES = {
+    "capacitance": ("cap_share_voltage", "cap_series_voltage", "cap_dielectric_voltage",
+                    "cap_series_parallel_v", "plate_cap_voltage_pull"),
+    "rc_transient": ("transient", "rc_transient_v", "cap_charge_current_ramp"),
+    "ammeter": ("ammeter_shunt", "ammeter_true_res"),
+    "voltmeter": ("voltmeter_multiplier", "voltmeter_true_res"),
+    "series_resonance": ("thx_ac_series_res_f0", "thx_b_series_rlc_pair"),
+    "line_charging": ("pwx_tx_charging_current", "pwx_tx_charging_var"),
+    "short_circuit": ("pwx_prot_sc_mva", "pw_short_circuit_mva"),
+    "feeder": ("pw_feeder_pair", "pw_b2_two_load_radial", "pw_b3_parallel_feeder_sparse"),
+    "load_curve": ("load", "pw_dist_daily"),
+    "power_factor": ("pw_qbank", "pwx_prot_pf_cap_kvar"),
+}
 
 
 def _topic(g):
@@ -20,6 +37,9 @@ def _topic(g):
             return "opamp"
         if label.startswith("npn_"):
             return "npn"
+    for topic, members in ALIASES.items():
+        if g["family"] in members and raw == g["family"]:
+            return topic
     return raw.strip().casefold()
 
 
