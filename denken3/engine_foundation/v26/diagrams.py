@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 
 import sympy as sp
 
+from .comparisons import SERIES, TABLES, readings, make_pair
 from .explanations import facility_explanations, reading_explanation
 from .knowledge import Source, digest
 from .numeric import check_chain, comparison, numeric
@@ -12,6 +13,9 @@ from .numeric import check_chain, comparison, numeric
 A = {"power": {"single": "distribution", "load": "thermal", "sending": "transmission",
                "relay": "protection"},
      "theory": {"transient": "dc", "phasor": "ac"}}
+for _subject, _series in SERIES.items():
+    A[_subject].update({k: TABLES[k][0] for k in _series if k in TABLES})
+
 FORMULAS = {
     "transformer": "Pavg=E/T;LF=Pavg/Pmax",
     "network": "P=sum(Pi);I=P/U",
@@ -39,7 +43,19 @@ def svg(kind, seed):
         attr = f' data-quantity="{key}"' if key else ""
         els.append(f'<text x="{x}" y="{y}" text-anchor="middle"{attr}>{s}</text>')
 
-    if kind in ("load", "transformer"):
+    if kind in TABLES:
+        for y in (16, 60, 104, 148):
+            line(f"10,{y} 310,{y}")
+        for x in (10, 86, 192, 310):
+            line(f"{x},16 {x},148")
+        for x, label in zip((48, 139, 251), ("条件", *TABLES[kind][1:3])):
+            text(x, 43, label)
+        for i, (a, b) in enumerate(readings(kind, k)):
+            y = 87 + 44*i
+            text(48, y, "アイ"[i])
+            text(139, y, a, "ac"[i])
+            text(251, y, b, "bd"[i])
+    elif kind in ("load", "transformer"):
         h, high, low = rng.choice([7, 9, 11]), 50 + k * 5, 12 + k
         line("36,10 36,139 308,139")
         line(f"36,{139-high} {36+h*11},{139-high} {36+h*11},{139-low} 300,{139-low}")
@@ -118,7 +134,10 @@ def reading(subject, kind, seed):
     domain = A[subject][kind]
     image = svg(kind, seed)
     x = _values(image)
-    if kind == "single":
+    if kind in TABLES:
+        stem = TABLES[kind][4]
+        pair = make_pair(kind, x, seed)
+    elif kind == "single":
         stem = "図の直流系統で線路損失を無視するとき、母線の供給電流 [A] に最も近いものを選べ。"
         result = (x["p"] + x["q"]) * 1000 / x["u"]
     elif kind == "load":
@@ -142,13 +161,13 @@ def reading(subject, kind, seed):
     else:
         stem = "直列RL回路の抵抗・リアクタンスの電圧を図に示す。合成電圧の大きさ [V] に最も近いものを選べ。"
         result = sp.sqrt(x["x"]**2 + x["y"]**2)
-    part = (dict(stem=stem, svg=image, **pair) if kind in ("transient", "sending")
+    part = (dict(stem=stem, svg=image, **pair) if kind in TABLES or kind in ("transient", "sending")
             else _part(stem, image, result, seed))
     part = dict(reading_explanation(kind, x, part), status="candidate", gates_passed=True)
     basic = kind in ("single", "relay")
     return dict(id=digest([kind, seed]), family=kind, topic=kind, subject=subject,
                 section="A", source_type="calculation", domain=domain, minutes=3 if basic else 5,
-                difficulty="stretch" if kind == "transient" else "basic" if basic else "standard",
+                difficulty="stretch" if kind in ("transient", "coil_energy", "capacitor_charge") else "basic" if basic else "standard",
                 parts=[part])
 
 

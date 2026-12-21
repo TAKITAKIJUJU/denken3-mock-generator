@@ -61,19 +61,20 @@ function packet({subject,domain,items},catalog,sourceSha256){
 export async function verifyPractice(config,load){
   const registry=practiceRegistry({personal:{purpose:"denken3-owner-only-v1"}},config.catalog,config);
   assert(registry.size&&["law","power","theory"].every(s=>config.sets.some(x=>x.subject===s)));
-  const ids=[];
+  const ids=[],stems=[];
   for(const set of registry.values()){
-    const {plan}=await readPractice(set,async key=>{
+    const {plan,rows}=await readPractice(set,async key=>{
       const bytes=await load(key);
       assert(bytes.length<=524288&&hash(bytes)===key);
       return parse(bytes);
     });
+    stems.push(...rows.map(r=>r.stem.normalize("NFKC").replace(/\s/g,"")));
     ids.push(...plan.entries.map(e=>e.id));
   }
-  assert(unique(ids));
+  assert(unique(ids)&&unique(stems));
 }
 
-export async function buildPractice(ownerBytes,source,review){
+export async function buildPractice(ownerBytes,source,review,base=null){
   const catalog=hash(ownerBytes),sourceSha256=hash(source);
   assert(parse(ownerBytes).personal?.purpose==="denken3-owner-only-v1"&&review.scope===scope&&
     review.catalog===catalog&&review.sourceSha256===sourceSha256);
@@ -87,6 +88,24 @@ export async function buildPractice(ownerBytes,source,review){
     objects.set(key,bytes);
     return {subject:d.subject,domain:d.domain,key};
   });
+  if(base){
+    // Reproduce all four fixed sets from the trusted recipes, independent of the grant.
+    const reference=parse(execFileSync(process.env.PYTHON||"python",["-c",
+      "import json; from tools.calculation_extension import extension; print(json.dumps(extension()))"],
+      {cwd:fileURLToPath(new URL("../",import.meta.url)),stdio:"pipe"}));
+    assert(hash(canonicalBytes(parse(source)))===hash(canonicalBytes(reference)),"HOLD_CALCULATION_MISMATCH");
+    const prior=parse(base.raw);
+    assert(hash(base.raw)===base.pin&&base.pin===review.baseSha256&&prior.catalog===catalog&&
+      prior.until===review.until&&prior.sets.length===5);
+    await verifyPractice(prior,base.load);
+    const pattern=arr=>arr.map(s=>s.subject).sort().join(",");
+    assert(pattern(prior.sets)==="law,power,theory,theory,theory");
+    assert(pattern(sets)==="law,law,power,power"&&unique([...prior.sets,...sets].map(s=>s.subject+"/"+s.domain)));
+    const expected=["law/demand_control","law/facility_efficiency","power/substation","power/transmission"];
+    assert.deepEqual(sets.map(s=>s.subject+"/"+s.domain).sort(),expected);
+    for(const {key} of prior.sets)objects.set(key,await base.load(key));
+    sets.unshift(...prior.sets.map(set=>({sourceSha256:prior.sourceSha256,...set})));
+  }
   const config={schema,catalog,scope,sourceSha256,sets,until:review.until};
   await verifyPractice(config,key=>objects.get(key));
   return {config,objects};
@@ -103,8 +122,8 @@ async function main([op,...args]){
     console.log("PASS",config.sets.length);
     return;
   }
-  assert(op==="build"&&args.length===4);
-  const [owner,source,grant,out]=args;
+  assert(op==="build"&&args.length===4||op==="append"&&args.length===6);
+  const [owner,source,grant,out,dir,pin]=args;
   const parent=await realpath(dirname(resolve(out))),dest=resolve(parent,basename(resolve(out)));
   const absent=p=>access(p).then(()=>assert.fail(),e=>assert.equal(e.code,"ENOENT"));
   for(let d=parent;;d=dirname(d)){
@@ -112,7 +131,9 @@ async function main([op,...args]){
     if(d===dirname(d))break;
   }
   await absent(dest);
-  const {config,objects}=await buildPractice(await readFile(owner),await readFile(source),parse(await readFile(grant)));
+  const base=op==="append"?{raw:await readFile(resolve(dir,"practice.json")),pin,
+    load:k=>readFile(resolve(dir,practicePrefix,k))}:null;
+  const {config,objects}=await buildPractice(await readFile(owner),await readFile(source),parse(await readFile(grant)),base);
   const tmp=await mkdtemp(resolve(parent,".practice-"));
   try{
     await mkdir(resolve(tmp,practicePrefix),{recursive:true});

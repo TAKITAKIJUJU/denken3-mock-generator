@@ -26,3 +26,24 @@ test("owner-only practice pin, expiry, display and readback",async()=>{
   docs[1].items[0].parts[0].explanation2way.kind="knowledge";
   await assert.rejects(buildPractice(ownerBytes,canonicalBytes(docs),{...review,sourceSha256:await fingerprint(docs)}));
 });
+
+test("append four fixed sets preserves all five started plans and checks both grants",async()=>{
+  const {execFileSync}=await import("node:child_process");
+  const {ownerBytes,source,review}=await fixtureInputs(owner,true);
+  const prior=await buildPractice(ownerBytes,source,review);
+  const base={raw:canonicalBytes(prior.config),pin:await fingerprint(prior.config),load:k=>prior.objects.get(k)};
+  const extra=execFileSync(process.env.PYTHON||"python",["-c",
+    "import json; from tools.calculation_extension import extension; print(json.dumps(extension()))"],
+    {cwd:new URL("../",import.meta.url),stdio:"pipe"});
+  const {createHash}=await import("node:crypto");
+  const grant={...review,baseSha256:base.pin,sourceSha256:createHash("sha256").update(extra).digest("hex")};
+  const pack=await buildPractice(ownerBytes,extra,grant,base);
+  assert.equal(pack.objects.size,9);
+  const registry=c=>practiceRegistry(owner,review.catalog,c);
+  for(const [key,set] of registry(prior.config)){
+    const read=s=>readPractice(s,k=>JSON.parse(Buffer.from(pack.objects.get(k))));
+    assert.deepEqual((await read(set)).plan,(await read(registry(pack.config).get(key))).plan);
+  }
+  await assert.rejects(buildPractice(ownerBytes,extra,grant,{...base,pin:"0".repeat(64)}));
+  await assert.rejects(verifyPractice(pack.config, k=>prior.objects.has(k)?pack.objects.get(k):Buffer.from("{}")));
+});

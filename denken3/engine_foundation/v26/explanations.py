@@ -31,10 +31,11 @@ def _attach(part, *, result, unit, look, steps, shortcut, conditions, pitfalls,
     }
     validate_explanation2way(view, expected_kind="calculation", correct_index=index)
     rationales = []
+    source = "図" if part.get("svg") else "与条件"
     for i, choice in enumerate(choices):
         label = choice["text"]
         if i == index:
-            reason = f"図から求めた値を表示桁にそろえると {expected} {unit} になる。"
+            reason = f"{source}から求めた値を表示桁にそろえると {expected} {unit} になる。"
         elif pair:
             fields = label.removeprefix("（ア）").split("　（イ）")
             if len(fields) != 2:
@@ -44,7 +45,7 @@ def _attach(part, *, result, unit, look, steps, shortcut, conditions, pitfalls,
             reason = f"{label} は {wrong} が各条件の{pair_anchor}と合わない。計算値は {expected} {unit}。"
         else:
             relation = "小さい" if sp.Rational(label) < sp.Rational(expected) else "大きい"
-            reason = f"{label} {unit} は図から求めた {expected} {unit} より{relation}。"
+            reason = f"{label} {unit} は{source}から求めた {expected} {unit} より{relation}。"
         rationales.append(reason)
     return _projection(part, view, rationales)
 
@@ -59,6 +60,9 @@ def _projection(part, view, rationales):
 
 def reading_explanation(kind, x, part):
     """Return a fresh part with release-format explanation and five rationales."""
+    from .comparisons import TABLES, explain
+    if kind in TABLES:
+        return explain(kind, x, part)
     if kind == "single":
         p, q, u = (x[k] for k in ("p", "q", "u"))
         return _attach(part, result=sum((1000*p/u, 1000*q/u)), unit="A",

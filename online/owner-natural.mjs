@@ -132,7 +132,11 @@ export function ownerNaturalV26Releases(owner,pin,raw){
     for(const subject of names){
       const x=e.releases[subject];
       const replacement=Object.hasOwn(x??{},"replacesRoute1");
-      valid(shape(x,["manifest","admission","until","forms",...(replacement?["replacesRoute1"]:[])])&&
+      const resume=Object.hasOwn(x??{},"resume");
+      if(resume)valid(shape(x.resume,["manifest","admission","until"])&&digest(x.resume.manifest)&&
+        digest(x.resume.admission)&&Number.isSafeInteger(x.resume.until)&&x.resume.until>0);
+      valid(shape(x,["manifest","admission","until","forms",...(replacement?["replacesRoute1"]:[]),
+        ...(resume?["resume"]:[])])&&
         (!replacement||subject!=="law"&&x.replacesRoute1===true)&&digest(x.manifest)&&digest(x.admission)&&
         Number.isSafeInteger(x.forms)&&x.forms>=1&&x.forms<=12&&alive(x.until));
       out[subject]={...x,subject,catalog:pin,zipSha256:e.zipSha256};
@@ -285,7 +289,7 @@ export const practiceTopics={
   theory:{electronics:"電子回路",ac:"単相交流",electrostatics:"静電気",magnetism:"電磁気",
     dc:"直流回路・過渡現象",three_phase:"三相交流",measurement:"電気計測"},
   power:{hydro:"水力発電",thermal:"火力発電",substation:"変電",transmission:"送電",distribution:"配電",protection:"保護・調相"},
-  law:{facility_management:"電気施設管理"}
+  law:{facility_management:"電気施設管理",demand_control:"需要管理",facility_efficiency:"設備効率・力率改善"}
 };
 export function practiceRegistry(owner,catalog,config){
   const registry=new Map();
@@ -297,10 +301,12 @@ export function practiceRegistry(owner,catalog,config){
       alive(config.until)&&Array.isArray(config.sets)&&config.sets.length>0&&config.sets.length<=48);
     for(const [i,set] of config.sets.entries()){
       const {subject,domain,key}=set;
-      valid(shape(set,["subject","domain","key"])&&digest(key)&&!registry.has(key)&&
+      const inherited=Object.hasOwn(set,"sourceSha256");
+      valid((inherited?shape(set,["subject","domain","key","sourceSha256"])&&digest(set.sourceSha256):
+        shape(set,["subject","domain","key"]))&&digest(key)&&!registry.has(key)&&
         v26Subjects.includes(subject)&&Object.hasOwn(practiceTopics[subject],domain));
       const topic=practiceTopics[subject][domain];
-      registry.set(key,{...set,topic,catalog,until:config.until,sourceSha256:config.sourceSha256,form:i+1,
+      registry.set(key,{...set,topic,catalog,until:config.until,sourceSha256:set.sourceSha256??config.sourceSha256,form:i+1,
         label:({theory:"理論",power:"電力",law:"法規"})[subject]+"・"+topic+" 第"+
           (1+Array.from(registry.values()).filter(x=>x.subject===subject&&x.domain===domain).length)+"セット"});
     }

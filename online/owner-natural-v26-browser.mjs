@@ -50,6 +50,7 @@ async function main(){
   const rest=JSON.parse(await readFile(join(here,"completion-shapes.json"))),shapes={theory,...rest};
   const owner={schema:2,personal:{purpose:"denken3-owner-only-v1"},members:{},pools:[],enemies:[],retained:[],
     courses:["theory","power"].map(s=>({mode:"D",rules:shapes[s],keys:[]}))};
+  if(combined)coexist.addLegacyCourses(owner);
   const ownerBytes=canonicalBytes(owner),catalog=sha(ownerBytes);
   const directory=await mkdtemp(join(await realpath(tmpdir()),"v26-browser-fixture-"));
   const manifest=join(directory,"manifest.json"),bundle=join(directory,"modules.json");
@@ -199,21 +200,23 @@ async function main(){
       const [own]=await Promise.all([page.waitForResponse(onCourses),page.reload()]);
       if(combined){
         check(!guestDoc.ownerPracticeSets?.length&&!guestDoc.courses.length,"guest_empty");
-        await coexist.exercise({page,picker,tap,seen,stock:await own.json(),errors,design:noDesignRegression,stage:s=>stage=s});
+        await coexist.exercise({page,picker,tap,seen,stock:await own.json(),errors,correct:extra.correct,design:noDesignRegression,stage:s=>stage=s});
         const again=await direct("/api/courses",{headers:{Cookie:ownerCookie}});
         const refreshed=await again.json();
         check(refreshed.courses.length===105&&refreshed.ownerNaturalForms.length===3&&
-          refreshed.ownerPracticeSets.length===3,"stock_after_grading");
-        const drills=refreshed.history.filter(h=>h.mode==="E");
-        check(refreshed.history.length===8&&drills.length===3&&drills.every(h=>h.available&&h.result.score===h.maximum),
+          refreshed.ownerPracticeSets.length===9,"stock_after_grading");
+        const drills=refreshed.history.filter(h=>h.mode==="E"||h.mode==="D"&&h.result);
+        check(refreshed.history.length===14&&drills.length===12&&drills.every(h=>h.available&&h.result.score===h.maximum),
           "retained_history");
         for(const drill of drills){
           const replay=await direct("/api/session",{method:"POST",headers:{Origin:origin,Cookie:ownerCookie,
             "Content-Type":"application/json"},body:JSON.stringify({id:drill.id})});
-          check(replay.ok&&Object.keys((await replay.json()).review).length===5,"review_from_history");
+          const saved=await replay.json(),reviews=Object.values(saved.review);
+          check(replay.ok&&(drill.mode==="E"?reviews.length===5:reviews.length>=16)&&
+            reviews.some(r=>r.explanation2way?.fast&&r.explanation2way?.detailed),"review_from_history");
         }
         check(egress===0,"no_egress");
-        console.log("PASS 360x780 past 105/1428, legacy resume, v26 x3, practice x3, review x15");
+        console.log("PASS 360x780 past 105/1428, legacy resume, v26 x3, practice x9, review x45, history x12");
         return;
       }
       check((await own.json()).ownerNaturalForms?.length===7,"refetched_signed_in_stock");

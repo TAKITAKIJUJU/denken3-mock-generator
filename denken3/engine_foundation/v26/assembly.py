@@ -43,10 +43,43 @@ def _topic(g):
     return raw.strip().casefold()
 
 
-def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_seconds=15,
-             required_comparison=None):
-    """groups come from trusted generators or validated knowledge, never arbitrary AI JSON."""
+def assemble(subject, groups, **kwargs):
+    return assemble_many(subject, groups, count_forms=1, **kwargs)[0]
+
+
+def assemble_many(subject, groups, *, count_forms, trends=None, conflicts=(), previous=(),
+                  max_seconds=15, required_comparison=None):
     from ortools.sat.python import cp_model
+    if type(count_forms) is not int or not 1 <= count_forms <= 3:
+        raise ValueError("invalid sitting count")
+    model = cp_model.CpModel()
+    excluded = set(previous)
+    all_used, penalties, readers = defaultdict(list), [], []
+    for i in range(count_forms):
+        comparison = (required_comparison[i] if isinstance(required_comparison, tuple)
+                      else required_comparison)
+        used, costs, read = _sitting(subject, groups, model, trends, max_seconds, comparison)
+        readers.append(read)
+        penalties.extend(costs)
+        for k, expr in used.items():
+            all_used[k].append(expr)
+    families = defaultdict(list)
+    for g in groups:
+        families[g["family"]].extend(all_used[g["id"]])
+    for family, terms in families.items():
+        model.add(sum(terms) <= int(family not in excluded))
+    for left, right in conflicts:
+        model.add(sum(all_used[left]) + sum(all_used[right]) <= 1)
+    if penalties:
+        model.minimize(sum(penalties))
+    solver, state = _run(model, max_seconds)
+    if state not in ("OPTIMAL", "FEASIBLE"):
+        raise ValueError(f"HOLD: assembly {state}")
+    return [read(solver, state) for read in readers]
+
+
+def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
+    """groups come from trusted generators or validated knowledge, never arbitrary AI JSON."""
 
     if subject not in SIZES:
         raise ValueError("unsupported subject")
@@ -62,7 +95,7 @@ def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_sec
     if (type(max_seconds) not in (int, float) or not 0 < max_seconds <= 120
             or not 0 < len(groups) <= 1024):
         raise ValueError("invalid solver bounds")
-    pool, families, topics, positions = {}, defaultdict(list), defaultdict(list), {}
+    pool, topics, positions = {}, defaultdict(list), {}
     for g in groups:
         key, family, section = g["id"], g["family"], g["section"]
         fields = g["parts"]
@@ -84,9 +117,7 @@ def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_sec
         pool[key] = g
         positions[key] = [p["answer_index"] for p in fields]
         topics[_topic(g)].append(key)
-        families[family].append(key)
 
-    model = cp_model.CpModel()
     slots = []
     for n in range(size):
         section = "A" if n < a else "B"
@@ -99,11 +130,6 @@ def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_sec
         return sum(x for i in indices for k, x in slots[i].items() if predicate(pool[k]))
 
     used = {k: sum(s.get(k, 0) for s in slots) for k in pool}
-    excluded = set(previous)
-    for family, keys in families.items():
-        model.add(sum(used[k] for k in keys) <= int(family not in excluded))
-    for left, right in conflicts:
-        model.add(used[left] + used[right] <= 1)
     edges = set(zip(range(size - 1), range(1, size)))
     if theory:
         edges.add((15, 17))
@@ -172,20 +198,17 @@ def assemble(subject, groups, *, trends=None, conflicts=(), previous=(), max_sec
             diff = model.new_int_var(0, len(indices), "")
             model.add_abs_equality(diff, count(indices, pred) - round(len(indices)*observed/rate.count))
             penalties.append(diff)
-    if penalties:
-        model.minimize(sum(penalties))
-    solver, state = _run(model, max_seconds)
-    if state not in ("OPTIMAL", "FEASIBLE"):
-        raise ValueError(f"HOLD: assembly {state}")
-    majors = []
-    for n, slot in enumerate(slots):
-        g = deepcopy(pool[next(k for k, x in slot.items() if solver.value(x))])
-        g.update(question_number=n + 1, elective=theory and n >= 16)
-        for p, points in zip(g["parts"], scores[n], strict=True):
-            p["points"] = points
-        majors.append(g)
-    paths = [dict(numbers=[n + 1 for n in route],
-                  points=sum(sum(scores[n]) for n in route),
-                  estimated_minutes=sum(majors[n]["minutes"] for n in route)) for route in routes]
-    return dict(subject=subject, origin="original", approval=False, state=state,
-                time_minutes=minutes, majors=majors, scored_routes=paths)
+    def read(solver, state):
+        majors = []
+        for n, slot in enumerate(slots):
+            g = deepcopy(pool[next(k for k, x in slot.items() if solver.value(x))])
+            g.update(question_number=n + 1, elective=theory and n >= 16)
+            for p, points in zip(g["parts"], scores[n], strict=True):
+                p["points"] = points
+            majors.append(g)
+        paths = [dict(numbers=[n + 1 for n in route],
+                      points=sum(sum(scores[n]) for n in route),
+                      estimated_minutes=sum(majors[n]["minutes"] for n in route)) for route in routes]
+        return dict(subject=subject, origin="original", approval=False, state=state,
+                    time_minutes=minutes, majors=majors, scored_routes=paths)
+    return used, penalties, read

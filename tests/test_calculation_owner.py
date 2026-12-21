@@ -70,3 +70,21 @@ def test_existing_calculation_inputs(tmp_path):
     assert len(objects) == 5
     objects[0].write_bytes(b"{}")
     assert invoke("verify", pack, pin(config)) != 0
+
+
+def test_extension_math_and_2way():
+    from dataclasses import replace
+    from tools.calculation_extension import recipes, extension
+    from denken3.engine_foundation.explanation2way import validate_explanation2way
+    docs = extension()
+    assert [len(d["items"]) for d in docs] == [5]*4
+    for doc in docs:
+        parts = [g["parts"][0] for g in doc["items"]]
+        assert sorted(p["answer_index"] for p in parts) == list(range(5))
+        for p in parts:
+            validate_explanation2way(p["explanation2way"], expected_kind="calculation",
+                                     correct_index=p["answer_index"])
+            assert len(p["distractor_reasons"]) == 4
+    for row in recipes():
+        with pytest.raises(ValueError, match="verification"):
+            replace(row, formula=row.formula+1).build(1, 1)

@@ -12,7 +12,8 @@ from .. import workload_calibration as workload
 from ..bank_engineering import format_choice, parse_choice
 from ..sector_assembly import _sparse
 from ..explanation2way import validate_explanation2way
-from .assembly import assemble
+from .assembly import assemble, assemble_many
+from .comparisons import SERIES
 from .diagrams import A, FORMULAS, facility, reading
 from .knowledge import Card, validate
 from .numeric import nearest
@@ -106,11 +107,19 @@ def adapt(groups, metadata=None):
         yield g
 
 
-def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None, knowledge_corrections=None,
+def generate(subject, **kwargs):
+    return generate_series(subject, count=1, **kwargs)[0]
+
+
+def generate_series(subject, *, count, seed, as_of, registry, drafts=(), formulas=None, knowledge_corrections=None,
              calculations=None, metadata=None, trends=None, previous=(), variants=8):
     """calculations are trusted in-process Route 1 groups. AI drafts cannot supply them."""
     if not 1 <= variants <= 32:
         raise ValueError("variant count")
+    previous = set(previous)
+    remaining = tuple(k for k in SERIES.get(subject, ()) if k not in previous)
+    if type(count) is not int or not 1 <= count <= (1 if subject == "law" else len(remaining)):
+        raise ValueError("HOLD: insufficient distinct comparisons")
     pool = []
     for row in drafts:
         group = validate(row, registry, as_of=as_of)
@@ -142,9 +151,15 @@ def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None, knowle
         if calculations is None:
             build = {"theory": legacy._build_theory_candidates, "power": legacy._build_power_candidates}[subject]
             corpus = legacy._offline_corpus(subject, 579 if subject == "theory" else 539)
-            calculations = build(seed, corpus, False, variants=1)
+            calculations = build(seed, corpus, False, variants=2 if count > 1 else 1)
         pool.extend(adapt(calculations, metadata))
+        if subject == "theory" and (count > 1 or previous):
+            from .scalars import foundations
+            for i in range(min(5, variants)):
+                pool.extend(foundations(seed+i))
         for kind in A[subject]:
+            if kind in SERIES[subject] and kind not in remaining[:count]:
+                continue
             pool.extend(reading(subject, kind, seed+i) for i in range(variants))
     # Inspect the displayed key and complete 2WAY for every new diagram
     # before OR-Tools ever sees it. No legacy candidate can impersonate it.
@@ -155,12 +170,14 @@ def generate(subject, *, seed, as_of, registry, drafts=(), formulas=None, knowle
                 validate_explanation2way(part.get("explanation2way"),
                                         expected_kind="calculation",
                                         correct_index=part["answer_index"])
-    form = assemble(subject, pool, trends=trends, previous=previous,
+    forms = assemble_many(subject, pool, count_forms=count, trends=trends, previous=previous,
+                    max_seconds=60 if count > 1 else 15,
                     conflicts=legacy._candidate_conflicts(pool),
-                    required_comparison={"theory": "transient", "power": "sending"}.get(subject))
-    form.update(schema="natural-mock/v2.6", as_of=as_of, seed=seed, status="audit_pending",
+                    required_comparison=remaining[:count] or None)
+    for form in forms:
+        form.update(schema="natural-mock/v2.6", as_of=as_of, seed=seed, status="audit_pending",
                 past_similarity="not_certified")
-    return form
+    return forms
 
 
 def _calculation_fields(form):

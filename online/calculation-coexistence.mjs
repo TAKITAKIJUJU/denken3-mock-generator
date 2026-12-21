@@ -7,23 +7,47 @@ import {join} from "node:path";
 import {readFile,writeFile} from "node:fs/promises";
 import {fixtureInputs} from "./calculation-owner-fixture.mjs";
 import {practicePrefix,ownerNaturalMockReleases,makeOwnerNaturalPlan} from "./owner-natural.mjs";
-import {canonicalBytes} from "./contracts.mjs";
+import {components,canonicalBytes} from "./contracts.mjs";
 const hash=b=>createHash("sha256").update(b).digest("hex");
 
+// Four key-based legacy catalogue entries coexist with the 101 archives.
+// Their bodies are not needed to check the inventory. Start an archive below.
+export function addLegacyCourses(owner){
+  for(let i=0;i<4;i++){
+    const rules=structuredClone(owner.courses[i%2].rules);
+    rules.year=1980+i;
+    const count=rules.slots.length,keys=rules.slots.map((_,j)=>hash(i+"/"+j));
+    for(const key of keys)owner.members[key]={state:"owner-personal",scope:"official-written-educational",
+      versions:Object.fromEntries(components.map(c=>[c,hash(c+key)])),binding:{meta:{origin:{kind:"source"}}}};
+    owner.courses.push({mode:"A",keys,rules,count,listed:count+count-14,graded:20,maximum:100,
+      seconds:5400,optional:i%2?0:2,choices:i%2?[]:[16,17]});
+  }
+}
+
 export async function prepare(owner,catalog,dir,manifest){
-  const {ownerBytes,source,review}=await fixtureInputs(owner);
+  const {ownerBytes,source,review}=await fixtureInputs(owner,true);
   const paths=["owner","source","review","pack"].map(x=>join(dir,x));
   await Promise.all([ownerBytes,source,canonicalBytes(review)].map((b,i)=>writeFile(paths[i],b)));
   execFileSync(process.execPath,[new URL("./calculation-owner-build.mjs",import.meta.url).pathname,"build",...paths],{stdio:"pipe"});
+  const base=paths[3],pin=hash(await readFile(join(base,"practice.json")));
+  paths[3]=join(dir,"extended");
+  const extra=join(dir,"extra");
+  execFileSync(process.env.PYTHON||"python",["-m","tools.calculation_extension",extra],{stdio:"pipe"});
+  await writeFile(paths[2],canonicalBytes({...review,sourceSha256:hash(await readFile(extra)),baseSha256:pin}));
+  paths[1]=extra;
+  execFileSync(process.execPath,[new URL("./calculation-owner-build.mjs",import.meta.url).pathname,
+    "append",...paths,base,pin],{stdio:"pipe"});
   const raw=await readFile(join(paths[3],"practice.json"));
   const objects=new Map();
   for(const {key} of JSON.parse(raw).sets){
     objects.set(practicePrefix+key,await readFile(join(paths[3],practicePrefix,key)));
   }
+  const correct=new Map(JSON.parse(raw).sets.map(({key},i)=>
+    [i+1,JSON.parse(objects.get(practicePrefix+key)).rows.map(r=>r.row.parts[0].correct-1)]));
   const example=JSON.parse(objects.values().next().value).rows[0].row;
-  const past=Array.from({length:105},(_,i)=>{
+  const past=Array.from({length:101},(_,i)=>{
     const subject=["theory","power","law"][i%3],year=2025-Math.floor(i/3);
-    const count=i<63?14:13;
+    const count=i<45?14:13;
     const rows=Array.from({length:count},(_,j)=>({...example,stem:"合成 "+i+"-"+j,number:String(j+1),
       parts:example.parts.map(({explanation2way,...p})=>({...p,choices:p.choices.map((c,k)=>({...c,id:String(k+1)}))}))}));
     const bytes=gzipSync(canonicalBytes(rows)),archive=hash(bytes);
@@ -32,8 +56,12 @@ export async function prepare(owner,catalog,dir,manifest){
       count,listed:count,graded:count,numbers:rows.map(q=>q.number),partCounts:rows.map(()=>1),
       seconds:subject==="law"?3900:5400,maximum:5*count,optional:0,choices:[]};
   });
+  for(const [index,c] of owner.courses.entries()){
+    if(c.mode==="A")past.push({catalog,index,kind:"past",title:"合成旧形式"+index,subject:c.rules.profile.subject,
+      year:c.rules.year,keys:c.keys,hold:false,status:"approved",slots:{"1.1":{correct:1,fallback:"official"}}});
+  }
   await writeFile(manifest,JSON.stringify(past));
-  return {objects,args:["--practice-pack",paths[3],"--practice-sha256",hash(raw)]};
+  return {objects,correct,args:["--practice-pack",paths[3],"--practice-sha256",hash(raw)]};
 }
 
 export async function legacyResume(mf,owner,catalog,legacy,cookie,post){
@@ -55,13 +83,13 @@ export async function legacyResume(mf,owner,catalog,legacy,cookie,post){
   }
 }
 
-export async function exercise({page,picker,tap,seen,stock,errors,design,stage}){
+export async function exercise({page,picker,tap,seen,stock,errors,design,correct,stage}){
   assert.equal(stock.courses.length,105);
   assert.equal(stock.courses.reduce((n,c)=>n+c.count,0),1428);
-  assert.equal(stock.ownerPracticeSets.length,3);
+  assert.equal(stock.ownerPracticeSets.length,9);
   assert.equal(stock.ownerNaturalForms.length,3);
   const dlg=page.getByRole("dialog");
-  for(const [kind,items] of [["past",[stock.courses[0]]],["original",stock.ownerNaturalForms],["topic",stock.ownerPracticeSets]]){
+  for(const [kind,items] of [["past",[stock.courses.find(c=>c.label==="合成過去問0")]],["original",stock.ownerNaturalForms],["topic",stock.ownerPracticeSets]]){
     for(const item of items){
       stage(kind+"_"+item.subject);
       await page.evaluate(()=>history.replaceState(null,"","/"));
@@ -78,13 +106,19 @@ export async function exercise({page,picker,tap,seen,stock,errors,design,stage})
         assert.equal(seen.instant.stage,"ready");
         assert.equal(seen.start.view.maximum,item.maximum);
       }
-      if(kind!=="topic")continue;
+      if(kind==="past")continue;
       stage("grade_"+item.subject);
       const art=page.locator("article.practice-question");
-      for(let i=0;i<5;i++){
+      const questions=seen.start.view.questions;
+      for(const [i,q] of questions.entries()){
         if(i)await tap("次へ");
         assert.equal(await art.locator("[data-explanation-2way]").count(),0);
-        await art.locator("label.choice").nth(i).tap();
+        if(q.optional&&i===17)continue;
+        if(q.optional)await tap("このB問題を選ぶ",art);
+        for(let j=0;j<q.parts.length;j++){
+          const index=kind==="topic"?correct.get(item.form)[i]:0;
+          await art.locator("fieldset").nth(j).locator("label.choice").nth(index).tap();
+        }
       }
       await tap("メニュー");
       await tap("終了確認へ",dlg);
@@ -94,7 +128,7 @@ export async function exercise({page,picker,tap,seen,stock,errors,design,stage})
       await tap("問題別に復習");
       await tap("復習一覧");
       await page.locator(".jump-grid button").first().tap();
-      for(let i=0;i<5;i++){
+      for(let i=0;i<(kind==="topic"?5:1);i++){
         if(i)await tap("次へ");
         const panel=art.locator("[data-explanation-2way]"),tabs=panel.getByRole("tab");
         const expected=seen.submit.review[seen.start.view.questions[i].parts[0].slot].explanation2way;

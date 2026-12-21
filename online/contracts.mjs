@@ -460,7 +460,10 @@ export function permitted(catalog,plan,auth) {
     return mode==="owner-personal"&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
       (v26||!Object.hasOwn(n,"version"))&&(v26?["theory","power","law"]:["theory","power"]).includes(subject)&&
       r?.subject===subject&&r.until*1000>Date.now()&&
-      r.catalog===plan.catalog&&hex64(n.manifest)&&hex64(n.admission)&&r.manifest===n.manifest&&r.admission===n.admission&&
+      r.catalog===plan.catalog&&hex64(n.manifest)&&hex64(n.admission)&&
+      ((r.manifest===n.manifest&&r.admission===n.admission)||
+       (v26&&n.form===offset+1&&r.resume?.until*1000>Date.now()&&
+        r.resume.manifest===n.manifest&&r.resume.admission===n.admission))&&
       Number.isInteger(n.form)&&n.form>offset&&n.form<=offset+(v26?r.forms:3)&&plan.edition.mode==="D"&&!plan.generated&&!plan.assembly&&!plan.archive&&
       Array.isArray(plan.keys)&&plan.keys.length===(subject==="theory"?18:subject==="law"?13:17)&&plan.keys.every(hex64)&&
       plan.entries?.length===plan.keys.length&&same(plan.choices,subject==="theory"?[16,17]:[]);

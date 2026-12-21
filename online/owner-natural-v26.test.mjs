@@ -72,3 +72,22 @@ test("replacement requires matching subject-specific grant and cannot revoke ano
   assert.equal((await n.ownerNaturalV26Offers({catalog:f.owner,releases:f.parse(raw),load:f.load}))
     .filter(x=>x.subject==="theory").length,0);
 });
+
+test("first sitting history pins require unchanged prior rows and live grants",async()=>{
+  const {retainFirst}=await import("./v26-personal-build.mjs");
+  const {owner,parse}=await setup();
+  const prior=await makeV26Fixture({catalog:pin,owner,counts:{theory:1,power:1,law:1}});
+  const next=await makeV26Fixture({catalog:pin,owner,counts:{theory:3,power:1,law:1}});
+  const pack={config:next.envelope,objects:new Map([...next.objects].map(([k,v])=>[k.split("/").pop(),v]))};
+  const first=parse(prior.envelope).theory;
+  const plan=await n.makeOwnerNaturalV26Plan({release:first,load:prior.load,subject:"theory",form:4,
+    rules:n.ownerNaturalV26Rules(owner,"theory")});
+  const auth=()=>({ok:true,mode:"owner-personal",ownerNaturalV26:parse(next.envelope)});
+  assert(!permitted(owner,plan,auth()));
+  await retainFirst(pack,owner,prior.envelope,prior.load);
+  assert(permitted(owner,plan,auth()));
+  next.envelope.releases.theory.resume.until=1;
+  assert(!permitted(owner,plan,auth()));
+  pack.objects.set(next.envelope.releases.theory.manifest,Buffer.from('{"forms":[{"digests":[]}]}'));
+  await assert.rejects(retainFirst(pack,owner,prior.envelope,prior.load));
+});

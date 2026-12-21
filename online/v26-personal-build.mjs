@@ -27,7 +27,10 @@ function learnerForm(form,subject){
     assert(major.parts.every(p=>p.explanation2way&&p.gates_passed===true),"HOLD_EXPLANATION_2WAY");
   }
   if(!law){
-    const compare=form.majors.find(m=>m.section==="A"&&m.family===(theory?"transient":"sending"));
+    const series=theory?["transient","coil_energy","capacitor_charge"]:["sending","hydro_output","copper_loss"];
+    const matches=form.majors.filter(m=>m.section==="A"&&m.source_type==="calculation"&&series.includes(m.family));
+    assert.equal(matches.length,1,"HOLD_NEW_READING_AND_COMPARISON");
+    const [compare]=matches;
     assert(compare?.parts[0]?.svg&&compare.parts[0].choices.every(x=>x.text.startsWith("（ア）")&&x.text.includes("（イ）")),
       "HOLD_NEW_READING_AND_COMPARISON");
   }
@@ -70,9 +73,13 @@ export async function buildV26OwnerPack({ownerBytes,catalog,source,review,until}
   for(const subject of names.sort()){
     const rules=ownerNaturalV26Rules(owner,subject);
     assert(rules&&Array.isArray(batch[subject])&&batch[subject].length>=1&&batch[subject].length<=12);
-    const rulePin=await fingerprint(rules),forms=[];
+    const rulePin=await fingerprint(rules),forms=[],used=new Set();
     for(const [index,form] of batch[subject].entries()){
       const doc=learnerForm(form,subject),digests=[];
+      for(const m of form.majors){
+        assert(!used.has(m.family),"HOLD_REUSED_FAMILY");
+        used.add(m.family);
+      }
       const {packets,digests:ordered}=await originalRows(doc,{courseRules:rules,expectedRulesSha:rulePin});
       for(const [i,key] of ordered.entries()){
         const packet=JSON.parse(new TextDecoder().decode(packets.get(key)));
@@ -100,9 +107,27 @@ export async function buildV26OwnerPack({ownerBytes,catalog,source,review,until}
   return {config,objects};
 }
 
+// Admit the original first sitting for history only after a byte-for-byte
+// match of every row. Worker load still checks each frozen digest and order.
+export async function retainFirst(pack,owner,previous,load){
+  const catalog=pack.config.catalog;
+  const old=ownerNaturalV26Releases(owner,catalog,JSON.stringify(previous));
+  assert.deepEqual(Object.keys(old).sort(),["law","power","theory"]);
+  for(const [subject,release] of Object.entries(old)){
+    const next=pack.config.releases[subject];
+    assert(release.forms===1&&next&&release.replacesRoute1===next.replacesRoute1);
+    const {digests}=await readOwnerNaturalV26Form({release,load,subject,
+      rules:ownerNaturalV26Rules(owner,subject),form:subject==="law"?1:4});
+    const manifest=JSON.parse(Buffer.from(pack.objects.get(next.manifest)));
+    assert.deepEqual(manifest.forms[0].digests,digests);
+    next.resume={manifest:release.manifest,admission:release.admission,until:release.until};
+  }
+  assert.equal(Object.keys(ownerNaturalV26Releases(owner,catalog,JSON.stringify(pack.config))).length,3);
+}
+
 async function main(){
   process.umask(0o077);
-  const [catalogPath,batchPath,reviewPath,untilRaw,out]=process.argv.slice(2);
+  const [catalogPath,batchPath,reviewPath,untilRaw,out,previous]=process.argv.slice(2);
   assert(catalogPath&&batchPath&&reviewPath&&out);
   const parent=await realpath(dirname(resolve(out))),dest=resolve(parent,basename(resolve(out)));
   for(let dir=parent;;dir=dirname(dir)){
@@ -113,6 +138,15 @@ async function main(){
   const ownerBytes=await readFile(catalogPath),source=await readFile(batchPath);
   const review=JSON.parse(await readFile(reviewPath,"utf8"));
   const pack=await buildV26OwnerPack({ownerBytes,catalog:hash(ownerBytes),source,review,until:Number(untilRaw)});
+  if(previous||review.previousSha256){
+    const raw=await readFile(resolve(previous,"OWNER_NATURAL_V26_RELEASES.json"));
+    assert(hash(raw)===review.previousSha256);
+    await retainFirst(pack,JSON.parse(ownerBytes),JSON.parse(raw),async k=>{
+      const bytes=await readFile(resolve(previous,prefix,k));
+      assert(hash(bytes)===k);
+      return JSON.parse(bytes);
+    });
+  }
   const tmp=await (await import("node:fs/promises")).mkdtemp(resolve(parent,".v26-pack-"));
   try{
     const storage=resolve(tmp,prefix);
