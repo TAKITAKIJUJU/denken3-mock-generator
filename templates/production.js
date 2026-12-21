@@ -17,9 +17,15 @@ const picker = {subject:"theory",kind:"past",year:"",topic:""};
 // Only consume form descriptors explicitly announced by the authenticated
 // Worker. A generator's presence, a history row, or a local seed is not stock.
 function productionCatalogCourses(data){
-  if(data.personal!==true || data.guest || !Array.isArray(data.ownerNaturalForms)) return data.courses;
+  if(data.personal!==true || data.guest || !(Array.isArray(data.ownerNaturalForms)||Array.isArray(data.ownerPracticeSets))) return data.courses;
   const seen=new Set(),forms=[];
-  for(const r of data.ownerNaturalForms){
+  for(const r of data.ownerPracticeSets??[]){
+    if(r?.variant!=="owner-calculation-v1"||r.kind!=="topic"||!Object.hasOwn(examProfiles,r.subject)||
+       !Number.isSafeInteger(r.form)||r.form<1||r.form>48||r.count!==5||!r.topic||!r.label||seen.has(r.form))continue;
+    seen.add(r.form);
+    forms.push({...r,versioned:true,available:true,ownerPracticeForm:r.form});
+  }
+  for(const r of data.ownerNaturalForms??[]){
     const v26=r?.variant==="natural-mock-v26";
     if(!r || !(v26?["theory","power","law"]:["theory","power"]).includes(r.subject) || r.kind!=="original" ||
        (!v26&&r.variant!==undefined) ||
@@ -97,7 +103,7 @@ function productionCourses(){
       b.setAttribute("aria-pressed",String(b.dataset[key]===picker[key]));
     });
     const [name,score,rule]=examProfiles[picker.subject];
-    info.textContent=score+(picker.kind==="past" && picker.subject==="law" ? "" : "　"+rule);
+    info.textContent=picker.kind==="topic"?"計算問題を分野ごとに演習します。":score+(picker.kind==="past" && picker.subject==="law" ? "" : "　"+rule);
     filter.replaceChildren();
     const offers=courseList.map((c,i)=>({...c,i})).filter(c=>!ownerStock || c.available!==false);
     const subjectOffers=offers.filter(c=>c.subject===picker.subject);

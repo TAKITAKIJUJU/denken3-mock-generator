@@ -250,12 +250,13 @@ async function api(request, env, path, extension, verifyRelease) {
   const release=extension?.release;
   const integrated=Boolean(release&&personal&&extension.integratedOwner);
   const personalForms=Boolean(release&&personal&&!integrated&&extension.ownerNatural&&(env.OWNER_NATURAL_MOCK_RELEASES||env.OWNER_NATURAL_V26_RELEASES));
+  const personalPractice=Boolean(personal&&extension.ownerNatural&&release?.practice&&!integrated&&!extension.formalModes&&env.HOST==="cbt.tshr-admin.com");
   const formReader=prefix=>async key=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
     await objectBytes(env,key,524288,prefix)));
   const formLoad=formReader("cbt/route1-owner/v1/"), v26Load=formReader("cbt/v26-owner/v1/");
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
-  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
+  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms||personalPractice?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
@@ -364,6 +365,8 @@ async function api(request, env, path, extension, verifyRelease) {
     auth.integratedOwner=true;
     auth.v25SupplyEnabled=env.OWNER_V25_SUPPLY==="on";
   }
+  if(personalPractice&&auth?.ok&&auth.mode==="owner-personal")
+    auth.ownerPractice=extension.ownerNatural.practiceRegistry(catalog,catalogPin,release.practice);
   if(personalForms&&auth?.ok&&auth.mode==="owner-personal"){
     auth.ownerNatural=extension.ownerNatural.ownerNaturalMockReleases(catalog,catalogPin,env.OWNER_NATURAL_MOCK_RELEASES);
     auth.ownerNaturalV26=extension.ownerNatural.ownerNaturalV26Releases(catalog,catalogPin,env.OWNER_NATURAL_V26_RELEASES);
@@ -416,6 +419,17 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if (personal && path === "/api/instant") {
     if (!auth?.ok) throw new RangeError("HOLD");
+    if(personalPractice&&doc.variant===extension.ownerNatural.practiceVariant){
+      const n=extension.ownerNatural;
+      const set=[...auth.ownerPractice.values()].find(x=>x.form===doc.form&&x.subject===doc.subject);
+      if(!set||doc.mode!=="E"||Object.keys(doc).length!==5||typeof doc.request!=="string")
+        throw new RangeError("practice selector");
+      const index=1200000+set.form;
+      if(catalog.courses[index]||release.offers(catalogPin,catalog,auth).some(x=>x.index===index))
+        throw new RangeError("practice index");
+      const {plan}=await n.readPractice(set,formReader(n.practicePrefix));
+      return reply(200,await createPlan(db,catalog,catalogPin,owner,{index,request:doc.request},null,auth,null,false,plan));
+    }
     if(personalForms){
       // Stage 1 opens only this finite fixed-form selector; never generic generation.
       const {subject,form,request:nonce,mode,variant}=doc;
@@ -437,6 +451,7 @@ async function api(request, env, path, extension, verifyRelease) {
       // Immutable CAS rows only. No generated R2 body, retention sweeps or DB migration.
       return reply(200,await createPlan(db,catalog,catalogPin,owner,{index,request:nonce},null,auth,null,false,plan));
     }
+    if(personalPractice)throw new RangeError("practice only");
     if(integrated&&(!modern||!auth.v25SupplyEnabled||
         !((doc.mode==="D"&&doc.variant==="original-mock-v1")||(doc.mode==="E"&&doc.variant==="bank-practice"&&auth.studyHead))))
       return reply(200,{stage:"hold",planId:null,reasonCode:"supply_retired",error:"新B・新Cの教材は現在開始できません。開始済みの受験は履歴から開けます。"});
@@ -500,7 +515,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
-        ...(release&&!plan.ownerNatural&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
+        ...(release&&!plan.ownerNatural&&!plan.ownerPractice&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
         ...(retention ? {retention} : {}),
@@ -523,6 +538,7 @@ async function api(request, env, path, extension, verifyRelease) {
         // Open tabs with the Stage 1 page must retain their archive screen
         // and protocol, not be asked to load the new UI on a stale script.
         const natural={};
+        if(auth?.ownerPractice)natural.ownerPracticeSets=extension.ownerNatural.practiceOffers(auth.ownerPractice);
         if(personalForms&&auth?.ownerNatural){
           const n=extension.ownerNatural;
           const [legacy,v26]=await Promise.all([
@@ -562,6 +578,13 @@ async function api(request, env, path, extension, verifyRelease) {
   // Retired archives are only readable after D1 returned a started attempt.
   // startPlan's pre-insert loader is intentionally confined to active offers.
   const load = async (plan,started=false) => {
+    if(plan.ownerPractice){
+      if(!personalPractice||!permitted(catalog,plan,auth))throw new RangeError("practice revoked");
+      const n=extension.ownerNatural;
+      const frozen=await n.readPractice(auth.ownerPractice.get(plan.ownerPractice),formReader(n.practicePrefix));
+      if(JSON.stringify(frozen.plan)!==JSON.stringify(plan))throw new RangeError("practice mismatch");
+      return projection(plan,frozen.rows);
+    }
     if(plan.ownerNatural){
       if(!personalForms||!permitted(catalog,plan,auth))throw new RangeError("owner form revoked");
       const rules=plan.edition.rules,subject=rules.profile.subject;

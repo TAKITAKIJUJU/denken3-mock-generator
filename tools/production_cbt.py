@@ -1,5 +1,7 @@
 """Build the online Worker module map only. No deploy, bindings or HTML files."""
 import argparse
+import hashlib
+import subprocess
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -147,11 +149,19 @@ def prepare_compatibility(records, previous):
     return active, [r for r in previous if digest(r) not in new_archives]
 
 
-def build(records=(), previous=(), *, integrated=False):
+def build(records=(), previous=(), *, integrated=False, practice=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
     page, policy = _page(public_online=True, unified_entry=True, production=True)
+    release = "publication(records,undefined,resumeOnly)"
+    if practice is not None:
+        archives = [r for r in records if r.get("archive")]
+        if (integrated or len(archives) != 105 or sum(r["count"] for r in archives) != 1428
+                or {r["catalog"] for r in archives} != {practice["catalog"]}
+                or any(1200000 < r["index"] <= 1200048 for r in records)):
+            raise ValueError("owner practice requires the preserved production archive")
+        release = "{..." + release + ",practice:" + json.dumps(practice) + "}"
     if integrated:
         if not any(record.get("archive") for record in records) or not previous:
             raise ValueError("integrated owner build requires current and previous owner archive inputs")
@@ -169,7 +179,7 @@ import {unifiedHandler} from "./unified-entry.mjs";
 import {publication} from "./publication.mjs";
 const [page,csp,records,resumeOnly]=''' + json.dumps([page.decode(), policy, records, resume_only], ensure_ascii=False) + ''';
 export default unifiedHandler(guestHandler(page,csp,{
-    retireSource:false,retireAuthored:false,release:publication(records,undefined,resumeOnly)
+    retireSource:false,retireAuthored:false,release:''' + release + '''
 }),hasPrivateSession);
 '''
     modules = {"entry.mjs": entry}
@@ -189,12 +199,24 @@ if __name__ == "__main__":
     parser.add_argument("--integrated-owner", action="store_true",
                         help="build the explicit formal owner shell plus unchanged guest shell, offline only")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--practice-pack", type=Path)
+    parser.add_argument("--practice-sha256")
     args = parser.parse_args()
     if args.integrated_owner and not (args.manifest and args.resume_manifest):
         parser.error("--integrated-owner requires --manifest and --resume-manifest")
+    practice = None
+    if args.practice_pack or args.practice_sha256:
+        if not (args.practice_pack and args.practice_sha256 and args.manifest and not args.integrated_owner):
+            parser.error("expected production manifest, practice pack and pin")
+        raw = (args.practice_pack / "practice.json").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != args.practice_sha256:
+            parser.error("practice pin mismatch")
+        subprocess.run(["node", str(ROOT / "online/calculation-owner-build.mjs"), "verify",
+                        str(args.practice_pack), args.practice_sha256], check=True)
+        practice = json.loads(raw)
     bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
                    json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
-                   integrated=args.integrated_owner)
+                   integrated=args.integrated_owner, practice=practice)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

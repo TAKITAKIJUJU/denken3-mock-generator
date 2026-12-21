@@ -11,6 +11,8 @@ import {Miniflare} from "miniflare";
 import {canonicalBytes,fingerprint} from "./contracts.mjs";
 import {makeV26Fixture} from "./owner-natural-v26-fixture.mjs";
 
+import * as coexist from "./calculation-coexistence.mjs";
+const combined=process.env.CALCULATION_COEXISTENCE==="yes";
 const here=fileURLToPath(new URL(".",import.meta.url));
 const host="cbt.tshr-admin.com",origin="https://"+host,env=process.env;
 const sha=b=>createHash("sha256").update(b).digest("hex");
@@ -20,7 +22,7 @@ const route1Prefix="cbt/route1-owner/v1/";
 const hidden=new Set(["correct","answer_id","answer_index","steps","rationales","explanation2way","exact_answer","audit_stem"]);
 const noAnswer=value=>!value||typeof value!=="object"||Object.entries(value).every(([k,x])=>!hidden.has(k)&&noAnswer(x));
 
-async function legacyFixture(catalog,shapes) {
+async function legacyFixture(catalog,shapes,fixture) {
   // Index is enough to exercise unchanged offer discovery; no private Route 1 item
   // is needed. Actual previous releases' attempt/review use owner-natural-browser.mjs.
   const purpose="denken3-route1-personal-release-v1",zipSha256=sha("existing synthetic pack");
@@ -31,7 +33,8 @@ async function legacyFixture(catalog,shapes) {
     const shape=shapes[subject],rules=await fingerprint(shape);
     const base={purpose,catalog,subject,rules,zipSha256};
     const manifest=put({...base,forms:Array.from({length:3},(_,i)=>({
-      id:subject+"-original-form-"+(i+1),digests:shape.slots.map((_,j)=>sha(subject+":"+i+":"+j)),
+      id:subject+"-original-form-"+(i+1),digests:shape.slots.map((_,j)=>i===0&&fixture?
+        put([...fixture.docs.values()].find(x=>x.meta?.id===subject+"-v26-1-"+(j+1))):sha(subject+":"+i+":"+j)),
     }))});
     const admission=put({...base,scope:"owner-personal-only",independentEditorialApproval:false,manifest,until});
     releases[subject]={manifest,admission,until,forms:3};
@@ -50,20 +53,21 @@ async function main(){
   const ownerBytes=canonicalBytes(owner),catalog=sha(ownerBytes);
   const directory=await mkdtemp(join(await realpath(tmpdir()),"v26-browser-fixture-"));
   const manifest=join(directory,"manifest.json"),bundle=join(directory,"modules.json");
-  let modules;
+  let modules,extra;
   try{
     // Production start is intentionally closed unless at least one past-paper
     // publication exists. Supply an archive descriptor, not any real questions.
     await writeFile(manifest,JSON.stringify([{catalog,archive:sha("synthetic archive index"),index:10000,kind:"past",
       title:"合成過去問",subject:"theory",year:2025,term:"上期",count:1,listed:1,graded:1,numbers:["1"],
       partCounts:[1],seconds:5400,maximum:5,optional:0,choices:[]}]),{flag:"wx",mode:0o600});
-    execFileSync(env.PYTHON||"python",["-m","tools.production_cbt","--manifest",manifest,"--output",bundle],
+    if(combined)extra=await coexist.prepare(owner,catalog,directory,manifest);
+    execFileSync(env.PYTHON||"python",["-m","tools.production_cbt","--manifest",manifest,"--output",bundle,...(extra?.args??[])],
       {cwd:resolve(here,".."),stdio:"pipe"});
     modules=JSON.parse(await readFile(bundle));
   } finally {await rm(directory,{recursive:true,force:true});}
   check(modules["entry.mjs"]&&modules["owner-natural.mjs"]&&modules["passkey.mjs"],"production_bundle");
-  const v26=await makeV26Fixture({catalog,owner,counts:{law:1}});
-  const legacy=await legacyFixture(catalog,shapes);
+  const v26=await makeV26Fixture({catalog,owner,counts:combined?{law:1,theory:1,power:1}:{law:1},replace:combined?["theory","power"]:[]});
+  const legacy=await legacyFixture(catalog,shapes,combined?v26:null);
   const guestBank={schema:2,personal:{purpose:"denken3-guest-reference-v1"},members:{},enemies:[],retained:[],
     pools:Array.from({length:7},()=>({mode:"E"})),courses:Array.from({length:7},()=>({mode:"A",rules:theory,keys:[]}))};
   for(let i=1;i<=218;i++)guestBank.members[String(i).padStart(64,"0")]={state:"owner-personal",scope:"public-official-reference",
@@ -73,7 +77,7 @@ async function main(){
   const key=randomBytes(32).toString("hex"),stable=randomBytes(32).toString("hex");
   const recoveryCookie="__Host-cbt_session="+randomBytes(32).toString("hex");
   let egress=0,browser;
-  const mf=new Miniflare({cf:false,compatibilityDate:"2026-07-30",modulesRoot:here,
+  const options={cf:false,compatibilityDate:"2026-07-30",modulesRoot:here,
     modules:Object.entries(modules).map(([name,contents])=>({type:"ESModule",path:resolve(here,name),contents})),
     bindings:{HOST:host,CATALOG:catalog,PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:stable,PERSONAL_OWNER:"yes",
       GUEST_READY:"yes",GUEST_CATALOG:guestPin,OWNER_NATURAL_MOCK_RELEASES:JSON.stringify(legacy.envelope),
@@ -82,7 +86,12 @@ async function main(){
     r2Buckets:{BANK:"v26-browser-bank",GUEST_BANK:"v26-browser-guest-bank"},
     ratelimits:Object.fromEntries(["API_LIMIT","START_LIMIT","GUEST_TOTAL_LIMIT","GUEST_API_LIMIT","GUEST_START_LIMIT"]
       .map((k,i)=>[k,{simple:{limit:2000,period:60},namespace_id:String(97310900+i)}])),
-    outboundService:()=>{egress++;throw Error("denied egress");}});
+    outboundService:()=>{egress++;throw Error("denied egress");}};
+  if(combined){
+    Object.assign(options.bindings,{PERSONAL_STUDY_MODE:"owner-v1",PERSONAL_STUDY_PIN:sha("inactive overlay")});
+    check(["bindings","d1Databases","r2Buckets","ratelimits"].reduce((n,k)=>n+Object.keys(options[k]).length,0)===21,"binding_count");
+  }
+  const mf=new Miniflare(options);
   try {
     stage="seed_local";
     for(const name of ["DB","GUEST_DB"]){
@@ -99,7 +108,7 @@ async function main(){
     const bank=await mf.getR2Bucket("BANK");
     await bank.put("cbt/v1/"+catalog,ownerBytes);
     await (await mf.getR2Bucket("GUEST_BANK")).put("cbt/v1/"+guestPin,guestBytes);
-    for(const [path,bytes] of [...v26.objects,...legacy.objects]){
+    for(const [path,bytes] of [...v26.objects,...legacy.objects,...(extra?.objects??[])]){
       check(path.endsWith("/"+sha(bytes)),"sha_bound_packet");
       await bank.put(path,bytes);
     }
@@ -111,6 +120,12 @@ async function main(){
       headers:{Origin:origin,Cookie:recoveryCookie,"Content-Type":"application/json"},
       body:JSON.stringify({mode:"D",subject:"law",variant:"natural-mock-v26",form:1,request:randomBytes(16).toString("hex")})});
     check([400,401,403,404,409].includes(denied.status),"guest_v26_denied");
+    if(combined){
+      const guestAttempt=await direct("/api/instant",{method:"POST",
+        headers:{Origin:origin,"Content-Type":"application/json"},
+        body:JSON.stringify({mode:"E",subject:"theory",variant:"owner-calculation-v1",form:1,request:randomBytes(16).toString("hex")})});
+      check([400,401,403,404,409].includes(guestAttempt.status),"guest_practice_denied");
+    }
     const login=await direct("/private-login",{method:"POST",redirect:"manual",
       headers:{Origin:origin,Cookie:recoveryCookie,"Content-Type":"application/x-www-form-urlencoded"},
       body:new URLSearchParams({key}).toString()});
@@ -122,9 +137,15 @@ async function main(){
       (!ownerRes.headers.get("set-cookie")?.includes("__Host-cbt_session=")||
         ownerRes.headers.get("set-cookie").includes(recoveryCookie)),"owner_history_preserved");
     const ownerStock=await ownerRes.json(),available=ownerStock.ownerNaturalForms||[];
+    if(combined){
+      stage="legacy_recovery";
+      await coexist.legacyResume(mf,owner,catalog,legacy,recoveryCookie,(op,body)=>direct("/api/"+op,{
+        method:"POST",headers:{Cookie:ownerCookie,Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}));
+    }else{
     check(ownerStock.courses?.some(x=>x.kind==="past"&&x.label==="合成過去問"),"past_offer_unchanged");
     check(available.length===7&&available.filter(x=>x.subject==="theory").length===3&&
       available.filter(x=>x.subject==="power").length===3&&available.filter(x=>x.subject==="law").length===1,"coexistence_3_3_1");
+    }
     const law=available.find(x=>x.subject==="law");
 
     stage="chromium";
@@ -153,7 +174,7 @@ async function main(){
               seen[op]=JSON.parse(body);
               if(["courses","plans","instant","start","save","viewed","session"].includes(op)&&!seen[op].result&&!noAnswer(seen[op]))
                 errors.push("premature_answers");
-              if(op==="instant"){
+              if(!combined&&op==="instant"){
                 const p=req.postDataJSON();
                 if(p.subject!=="law"||p.form!==law.form||p.variant!=="natural-mock-v26")errors.push("wrong_intent");
               }
@@ -162,12 +183,13 @@ async function main(){
           await route.fulfill({status:res.status,headers:output,body});
         } catch {errors.push("routing");await route.abort().catch(()=>{});}
       });
-      const page=await phone.newPage();page.setDefaultTimeout(11000);
+      const page=await phone.newPage();page.setDefaultTimeout(combined?25000:11000);
       page.on("pageerror",()=>errors.push("page_error"));
       const onCourses=res=>new URL(res.url()).pathname==="/api/courses";
       const tap=(s,p=page)=>p.getByRole("button",{name:s,exact:true}).tap();
       const picker=page.locator(".picker");
       const noDesignRegression=()=>page.evaluate(()=>document.documentElement.scrollWidth===360&&innerHeight===780&&
+        [...document.querySelectorAll("button")].every(b=>!b.getClientRects().length||b.offsetHeight>=44)&&
         getComputedStyle(document.body).backgroundColor==="rgb(255, 255, 255)"&&!/[★☆🏆🎯🔥]/u.test(document.body.innerText));
       stage="browser_stock";
       const [guest]=await Promise.all([page.waitForResponse(onCourses),page.goto(origin+"/")]);
@@ -175,6 +197,25 @@ async function main(){
       check(guest.status()===200&&guestDoc.guest===true&&!guestDoc.ownerNaturalForms?.length,"guest_stock_zero");
       ownerView=true;
       const [own]=await Promise.all([page.waitForResponse(onCourses),page.reload()]);
+      if(combined){
+        check(!guestDoc.ownerPracticeSets?.length&&!guestDoc.courses.length,"guest_empty");
+        await coexist.exercise({page,picker,tap,seen,stock:await own.json(),errors,design:noDesignRegression,stage:s=>stage=s});
+        const again=await direct("/api/courses",{headers:{Cookie:ownerCookie}});
+        const refreshed=await again.json();
+        check(refreshed.courses.length===105&&refreshed.ownerNaturalForms.length===3&&
+          refreshed.ownerPracticeSets.length===3,"stock_after_grading");
+        const drills=refreshed.history.filter(h=>h.mode==="E");
+        check(refreshed.history.length===8&&drills.length===3&&drills.every(h=>h.available&&h.result.score===h.maximum),
+          "retained_history");
+        for(const drill of drills){
+          const replay=await direct("/api/session",{method:"POST",headers:{Origin:origin,Cookie:ownerCookie,
+            "Content-Type":"application/json"},body:JSON.stringify({id:drill.id})});
+          check(replay.ok&&Object.keys((await replay.json()).review).length===5,"review_from_history");
+        }
+        check(egress===0,"no_egress");
+        console.log("PASS 360x780 past 105/1428, legacy resume, v26 x3, practice x3, review x15");
+        return;
+      }
       check((await own.json()).ownerNaturalForms?.length===7,"refetched_signed_in_stock");
       for(const [subject,number] of [["theory",3],["power",3],["law",1]]){
         await picker.locator('[data-subject="'+subject+'"]').tap();
@@ -251,4 +292,4 @@ async function main(){
     }finally{await phone.close();}
   }finally{await browser?.close();await mf.dispose();}
 }
-main().catch(e=>{console.error("HOLD",stage,e.check||e.name);process.exitCode=1;});
+main().catch(e=>{console.error("HOLD",stage,e.check||e.name,e.stack?.match(/\.mjs:\d+:\d+/g));process.exitCode=1;});

@@ -1,0 +1,51 @@
+"""Real offline generators with dummy corpora. No production services or content."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from denken3.engine_foundation import law_facility, power_calc, sector_assembly, theory_bank, theory_practice_expansion
+from tools.production_cbt import build
+
+
+def test_coexistence_requires_production_frame():
+    with pytest.raises(ValueError, match="production archive"):
+        build([], practice={"catalog": "a"*64})
+
+
+def test_existing_calculation_inputs(tmp_path):
+    theory = theory_practice_expansion.assemble_theory_domain_drill(
+        "measurement", ("fixture",)*579, require_2way=True)
+    bank = theory_bank.generate_bank(20261218, ("fixture",)*579, presentation="learner")
+    docs = [bank, theory]
+    for subject, domain, engine, size in [
+            ("power", "distribution", power_calc, 539), ("law", "facility_management", law_facility, 310)]:
+        corpus = ("fixture",)*size
+        groups = []
+        for seed in range(3):
+            rows = (engine.generate_power_groups(seed, corpus) if subject == "power"
+                    else engine.candidates(seed, corpus, meti_pdf=tmp_path/"missing")[0])
+            groups.extend(dict(g, source_type="calculation") for g in rows
+                          if g["domain"] == domain and g["section"] == "A")
+        groups = list({g["id"]: g for g in groups}.values())
+        ready = sector_assembly.prepare(groups, corpus, subject, lambda typ, view: engine.solve_blind(view))
+        docs.append(sector_assembly.assemble(ready, subject, "practice", domain))
+    owner, source, grant, pack = [tmp_path/name for name in ("owner", "source", "grant", "pack")]
+    owner.write_text(json.dumps({"schema": 2, "personal": {"purpose": "denken3-owner-only-v1"}}))
+    source.write_text(json.dumps(docs, ensure_ascii=False))
+    def pin(path):
+        return sha256(path.read_bytes()).hexdigest()
+    grant.write_text(json.dumps(dict(catalog=pin(owner), sourceSha256=pin(source),
+                                     scope="owner-personal-only", until=4102444800)))
+    def invoke(*args):
+        return subprocess.run(["node", "online/calculation-owner-build.mjs", *args],
+                              capture_output=True, check=False).returncode
+    assert invoke("build", owner, source, grant, pack) == 0
+    config = pack/"practice.json"
+    assert invoke("verify", pack, pin(config)) == 0
+    objects = list((pack/"cbt/calculation-owner/v1").iterdir())
+    assert len(objects) == 5
+    objects[0].write_bytes(b"{}")
+    assert invoke("verify", pack, pin(config)) != 0

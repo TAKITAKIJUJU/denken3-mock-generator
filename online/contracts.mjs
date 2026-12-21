@@ -446,6 +446,14 @@ export function permitted(catalog,plan,auth) {
   // Pre-audit plans carried audit records only on the signed path.
   const mode = plan.authorization ?? (plan.entries.every(e=>e.audit) ? "signed" : "synthetic");
   if (!(catalog.schema === 2 && resolved.ok && resolved.mode === mode)) return false;
+  if(plan.ownerPractice){
+    const r=resolved.ownerPractice?.get(plan.ownerPractice);
+    return mode==="owner-personal"&&catalog.personal?.purpose==="denken3-owner-only-v1"&&
+      !!r&&r.until*1000>Date.now()&&r.catalog===plan.catalog&&r.subject===plan.edition.rules?.profile?.subject&&
+      plan.edition.mode==="E"&&!plan.ownerNatural&&!plan.archive&&!plan.generated&&!plan.assembly&&
+      plan.entries?.length===5&&plan.keys?.length===5&&same(plan.choices,[])&&
+      plan.keys.every((k,i)=>k===r.key+"."+(i+1));
+  }
   if(plan.ownerNatural){
     const n=plan.ownerNatural,subject=plan.edition?.rules?.profile?.subject,v26=n.version==="v26";
     const r=(v26?resolved.ownerNaturalV26:resolved.ownerNatural)?.[subject],offset=v26&&subject!=="law"?3:0;

@@ -172,7 +172,7 @@ export async function createPlan(db,catalog,hash,owner,doc,load,auth,autoSelect=
     requireCurrent(catalog,plan,auth);
     if (!currentPin(plan,hash,auth) || !permitted(catalog,plan,auth)) throw new RangeError();
     if(paper){
-      if(plan.archive!==paper.archive||JSON.stringify(plan.ownerNatural)!==JSON.stringify(paper.ownerNatural))
+      if(plan.ownerPractice!==paper.ownerPractice||plan.archive!==paper.archive||JSON.stringify(plan.ownerNatural)!==JSON.stringify(paper.ownerNatural))
         throw new RangeError();
       return {planId:row.id,jobId:row.job,stage:"ready"};
     }

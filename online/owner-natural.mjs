@@ -276,3 +276,76 @@ export async function makeOwnerNaturalV26Plan(args){
     catalog:release.catalog,edition,entries,keys,choices,label:v26Label(subject,form),
     note:"本人の個人学習用です。公開筆記の傾向を参考にした独自作問で、本試験と同じ難易度を保証するものではありません。",...s};
 }
+
+// Fixed calculation sets have their own CAS prefix and grant. Never accept
+// a bank member, a natural form or a client-provided digest as a selector.
+export const practiceVariant="owner-calculation-v1";
+export const practicePrefix="cbt/calculation-owner/v1/";
+export const practiceTopics={
+  theory:{electronics:"電子回路",ac:"単相交流",electrostatics:"静電気",magnetism:"電磁気",
+    dc:"直流回路・過渡現象",three_phase:"三相交流",measurement:"電気計測"},
+  power:{hydro:"水力発電",thermal:"火力発電",substation:"変電",transmission:"送電",distribution:"配電",protection:"保護・調相"},
+  law:{facility_management:"電気施設管理"}
+};
+export function practiceRegistry(owner,catalog,config){
+  const registry=new Map();
+  if(!config)return registry;
+  try{
+    valid(shape(config,["schema","catalog","scope","sourceSha256","sets","until"])&&
+      owner.personal?.purpose==="denken3-owner-only-v1"&&digest(catalog)&&config.catalog===catalog&&
+      config.schema===practiceVariant&&config.scope==="owner-personal-only"&&digest(config.sourceSha256)&&
+      alive(config.until)&&Array.isArray(config.sets)&&config.sets.length>0&&config.sets.length<=48);
+    for(const [i,set] of config.sets.entries()){
+      const {subject,domain,key}=set;
+      valid(shape(set,["subject","domain","key"])&&digest(key)&&!registry.has(key)&&
+        v26Subjects.includes(subject)&&Object.hasOwn(practiceTopics[subject],domain));
+      const topic=practiceTopics[subject][domain];
+      registry.set(key,{...set,topic,catalog,until:config.until,sourceSha256:config.sourceSha256,form:i+1,
+        label:({theory:"理論",power:"電力",law:"法規"})[subject]+"・"+topic+" 第"+
+          (1+Array.from(registry.values()).filter(x=>x.subject===subject&&x.domain===domain).length)+"セット"});
+    }
+    return registry;
+  }catch{return new Map();}
+}
+
+function practiceEdition(set){
+  const {subject,key}=set,points=subject==="law"?6:5;
+  const rules=structuredClone(lawRules);
+  rules.sitting=subject+":2026:annual";
+  Object.assign(rules.profile,{id:"owner-calculation-"+subject,subject,minutes:15,
+    legal_reference_day:subject==="law"?v26Date:null,maximum:5*points,a:Array(5).fill(points),required_b:[]});
+  rules.slots=rules.slots.slice(0,5).map(slot=>({...slot,points:[points]}));
+  return {mode:"E",rules,choices:[],shuffled:false,keys:rules.slots.map(s=>key+"."+s.number)};
+}
+
+export function practiceOffers(registry){
+  return [...registry.values()].map(set=>({subject:set.subject,topic:set.topic,label:set.label,
+    form:set.form,kind:"topic",variant:practiceVariant,...summary(practiceEdition(set))}));
+}
+
+export async function readPractice(set,load){
+  valid(set&&alive(set.until));
+  const packet=await load(set.key);
+  valid(shape(packet,["schema","catalog","subject","domain","day","sourceSha256","rows"])&&
+    packet.schema===practiceVariant&&packet.catalog===set.catalog&&packet.subject===set.subject&&
+    packet.sourceSha256===set.sourceSha256&&packet.domain===set.domain&&
+    packet.day===(set.subject==="law"?v26Date:null)&&Array.isArray(packet.rows)&&packet.rows.length===5);
+  const edition=practiceEdition(set);
+  const nonempty=x=>typeof x==="string"&&x.trim().length>0;
+  const entries=packet.rows.map(({meta,row},i)=>{
+    const slot=edition.rules.slots[i],p=row.parts[0];
+    provenance(meta,edition.rules,slot,"E",{ok:true,mode:"owner-personal"});
+    valid(validV26SVG(row.figure)&&validV26SVG(row.solution_figure)&&meta.origin.kind==="original"&&meta.topic===set.domain&&
+      meta.day===packet.day&&meta.legal===(set.subject==="law")&&row.number===slot.number&&
+      nonempty(row.stem)&&row.parts.length===1&&p.points===slot.points[0]&&
+      Number.isSafeInteger(p.correct)&&p.formula===""&&p.choices.length===5&&
+      new Set(p.choices.map(c=>c.id)).size===5&&p.choices.every(c=>nonempty(c.id)&&nonempty(c.text)&&c.math==="")&&
+      p.rationales.length===5&&p.rationales.every(nonempty)&&p.lines.length&&p.lines.every(nonempty));
+    requireTwoWay(p.explanation2way,p.correct-1,"calculation");
+    requireDisplay(row,"original",{enforceDisplay:true});
+    return {binding:{meta,slot:slot.number},id:meta.id,family:meta.family,source:null,order:[p.choices.map(c=>c.id)]};
+  });
+  for(const k of ["id","family"])valid(new Set(entries.map(e=>e[k])).size===5);
+  return {rows:packet.rows.map(x=>x.row),plan:{ownerPractice:set.key,authorization:"owner-personal",
+    catalog:set.catalog,edition,entries,keys:edition.keys,choices:[],label:set.label,note:"本人専用の計算演習です。",...summary(edition)}};
+}
