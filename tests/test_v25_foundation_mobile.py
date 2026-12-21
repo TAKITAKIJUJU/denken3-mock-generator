@@ -68,7 +68,7 @@ def test_v25_portrait_layout():
                 page.screenshot(path=path, animations="disabled")
             # A clipped root can hide an oversized interactive control; guard both metrics.
             page.locator(".picker button:visible").first.evaluate(
-                "el => el.style.setProperty('transform', 'translateX(-640px)', 'important')")
+                "el => { el.style.setProperty('transition', 'none', 'important'); el.style.setProperty('transform', 'translateX(-640px)', 'important'); }")
             assert "BUTTON" in metrics(page)["outside"]
         finally:
             browser.close()
