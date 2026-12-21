@@ -273,7 +273,7 @@ function courseMeta(course) {
 function courseMode(label, versioned = false) {
   if(typeof productionCourses==="function"){
     const fixed=courseList.find(c=>c.label===label);
-    return fixed ? courseKinds[fixed.kind] : "過去の受験";
+    return fixed && courseKinds[fixed.kind] ? courseKinds[fixed.kind] : "過去の受験";
   }
   if (versioned && / [EF] 承認済みバンク · /.test(label)) return "承認済みバンク · 部分演習";
   if (versioned && main.hasAttribute("data-cbt-unified"))

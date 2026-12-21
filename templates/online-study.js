@@ -135,8 +135,8 @@ function renderStudy(data) {
       if (data.history.some(item => item.result)) studyLink(links, "弱点候補を確認", "/analysis#weakness");
     } else {
       const guide = studyPanel("模試の選び方");
-      studyNote(guide, formalModes ? "年度別過去問改変模試と完全オリジナル模試のうち、承認済みの教材を選べます。" : guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
-        "年度別の改変模試や、公式過去問を組み合わせた模試から選べます。");
+      studyNote(guide, formalModes ? "過去問そのまま・過去問傾向の自然再現模試のうち、承認済みの教材を選べます。" : guest ? "公式過去問形式では、問題を公式PDFで開き、ここで解答・採点・復習できます。" :
+        "公式過去問や承認済みの模試から選べます。");
       // Formal B is offered only through the owner-only original mock grant.
       // An older mixed mock or empirical flag cannot announce formal supply.
       const originalMocks = formalModes && !guest && !data.hold

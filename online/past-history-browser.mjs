@@ -248,6 +248,11 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert.equal(listMetrics.scrollWidth, 360, "list overflow");
       assert.equal(listMetrics.bodyBg, "rgb(255, 255, 255)");
       assert(!/[★☆🏆🎯🔥]/.test(listMetrics.bodyText), "no stars or emojis allowed");
+      assert(!listMetrics.bodyText.includes("年度別過去問改変模試"), "annual mock mode must be removed from UI");
+      assert.deepEqual(
+        await page.locator('.picker [aria-label="出題形式"] button').allInnerTexts(),
+        ["過去問そのまま", "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"],
+      );
       assert(listMetrics.minBtnHeight >= 44, `picker minBtnHeight=${listMetrics.minBtnHeight}`);
       assert.equal(listMetrics.allManipulation, true);
       assert.equal(listMetrics.summaryNow, "1");
@@ -330,7 +335,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
           scrollWidth: document.documentElement.scrollWidth,
           dlgOverflow: dlg.scrollWidth - dlg.clientWidth,
           minBtnHeight: Math.min(...buttons.map(b => b.getBoundingClientRect().height)),
-          dlgBg: getComputedStyle(dlg).backgroundColor,
+          dlgBg: getComputedStyle(dlg).backgroundColor, btnInfo: buttons.map(b=>({text:b.textContent, h:b.getBoundingClientRect().height, cls:b.className})),
         };
       });
       assert.equal(detailCheck.title, "理論 R6上 · 点数履歴");
@@ -341,7 +346,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       assert(detailCheck.cardsText[1].includes("2回目") && detailCheck.cardsText[1].includes("70 / 100点") && detailCheck.cardsText[1].includes("前回比 +20点"));
       assert(detailCheck.cardsText[2].includes("1回目") && detailCheck.cardsText[2].includes("50 / 100点") && detailCheck.cardsText[2].includes("初回"));
       assert(detailCheck.scrollWidth <= 360 && detailCheck.dlgOverflow <= 1);
-      assert(detailCheck.minBtnHeight >= 44);
+      assert(detailCheck.minBtnHeight >= 44, JSON.stringify(detailCheck.btnInfo));
       assert.equal(detailCheck.dlgBg, "rgb(255, 255, 255)");
 
       // 3. Return to full 年度回別 summary, test subject filters, and toggle 時系列!

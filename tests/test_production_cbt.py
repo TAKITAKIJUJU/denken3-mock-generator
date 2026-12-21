@@ -62,10 +62,21 @@ def test_production_mobile(color_scheme):
         page.route("**/*", route)
         page.goto("https://denken3-final.test/")
         assert not errors, errors
+        mode_buttons = page.locator('.picker [aria-label="出題形式"] button')
+        assert mode_buttons.all_inner_texts() == [
+            "過去問そのまま",
+            "過去問傾向の自然再現模試",
+            "分野別演習（計算分野特化）",
+        ]
+        assert "年度別過去問改変模試" not in page.locator("body").inner_text()
+        min_btn_height = page.evaluate(
+            "Math.min(...[...document.querySelectorAll('.picker button')].map(b=>b.getBoundingClientRect().height))"
+        )
+        assert min_btn_height >= 44
+        assert page.evaluate("!/[★☆🏆🎯🔥]/.test(document.body.innerText)")
         for subject in ("理論", "電力", "法規"):
             page.get_by_role("button", name=subject, exact=True).click()
-            for kind in ("過去問そのまま", "年度別過去問改変模試",
-                         "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"):
+            for kind in ("過去問そのまま", "過去問傾向の自然再現模試", "分野別演習（計算分野特化）"):
                 page.get_by_role("button", name=kind, exact=True).click()
                 assert page.locator(".picker h3").inner_text() == subject+" ｜ "+kind
                 assert page.locator(".supply").inner_text() == "準備中／0件"
