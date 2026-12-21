@@ -101,9 +101,10 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       }
       return app.fetch(forwarded,{HOST:env.HOST,ISOLATED:"yes",DB:env.DB,BANK:env.BANK,
         API_LIMIT:env.API_LIMIT,START_LIMIT:env.START_LIMIT,CATALOG:env.CATALOG,
-        // Explicit personal-use grant, never forwarded by guest or isolated entries.
+        // Owner authentication above protects this grant. A recovered browser
+        // may retain its earlier history identity; that identity is not a permission.
         ...(!formalModes&&release&&u.hostname==="cbt.tshr-admin.com"&&
-          browserCode(forwarded)===env.PERSONAL_HISTORY_KEY&&env.LOCAL_STUDY===undefined&&
+          env.LOCAL_STUDY===undefined&&
           env.PERSONAL_UNTIL===undefined&&env.PERSONAL_C_PIN===undefined&&
           typeof env.OWNER_NATURAL_MOCK_RELEASES==="string"&&env.OWNER_NATURAL_MOCK_RELEASES.length<=4096?
           {OWNER_NATURAL_MOCK_RELEASES:env.OWNER_NATURAL_MOCK_RELEASES}:{}),

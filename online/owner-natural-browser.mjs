@@ -75,9 +75,65 @@ async function main(){
     const denial=await denied.json();
     check([400,401,403,404,409].includes(denied.status)&&!denial.planId&&!denial.view,"no_guest_start");
     console.log("guest boundary: PASS");
+    // Existing production devices can have a valid recovery/history identity
+    // different from the shared default. Recovery alone is not owner login.
+    stage="legacy-recovery-before-login";
+    const recoveryCookie="__Host-cbt_session="+randomBytes(32).toString("hex");
+    const onlyRecovery={Cookie:recoveryCookie};
+    const before=await mf.dispatchFetch(origin+"/api/courses",{headers:onlyRecovery});
+    const beforeBody=await before.json();
+    check(!beforeBody.ownerNaturalForms?.length,"legacy_cookie_alone_cannot_list");
+    const privateHistory=await mf.dispatchFetch(origin+"/api/past-history",{headers:onlyRecovery});
+    check(privateHistory.status===401,"legacy_cookie_alone_cannot_read_history");
+    stage="legacy-recovery-after-login";
+    const signIn=await mf.dispatchFetch(origin+"/private-login",{method:"POST",redirect:"manual",
+      headers:{Origin:origin,Cookie:recoveryCookie,"Content-Type":"application/x-www-form-urlencoded"},
+      body:new URLSearchParams({key}).toString()});
+    const privateCookie=signIn.headers.get("set-cookie")?.split(";")[0];
+    check(signIn.status===303&&privateCookie?.startsWith("__Host-cbt_private="),"access_key_login");
+    const ownerHeaders={Cookie:privateCookie+"; "+recoveryCookie};
+    const after=await mf.dispatchFetch(origin+"/api/courses",{headers:ownerHeaders});
+    const afterBody=await after.json(), offers=afterBody.ownerNaturalForms??[];
+    check(after.status===200&&afterBody.personal===true&&offers.length===6&&
+      ["theory","power"].every(s=>offers.filter(o=>o.subject===s).length===3),"legacy_owner_stock_3_plus_3");
+    check(/no-store/i.test(after.headers.get("cache-control")??""),"owner_stock_not_cached");
+    const afterCookie=after.headers.get("set-cookie")??"";
+    check(!afterCookie.includes("__Host-cbt_session=")||afterCookie.includes(recoveryCookie),"legacy_recovery_identity_preserved");
+    console.log("legacy browser stock transition: 0 -> 3+3, existing history identity retained");
     stage="launch";
     const {chromium}=await import(env.PLAYWRIGHT_MODULE||"playwright");
     browser=await chromium.launch({executablePath:env.CHROMIUM,args:["--host-resolver-rules=MAP * ~NOTFOUND","--disable-dev-shm-usage"]});
+    // Revisit the same phone tab after owner login and check the refreshed API.
+    // Guest UI intentionally omits the entire owner-only mode, rather than listing it.
+    stage="browser-legacy-login-transition";
+    const phone=await browser.newContext({viewport:{width:360,height:780},colorScheme:"light",
+      isMobile:true,hasTouch:true,serviceWorkers:"block"});
+    try {
+      let logged=false;
+      await phone.route("**/*",async route=>{
+        const req=route.request(),u=new URL(req.url());
+        if(u.origin!==origin){egress++;return route.abort();}
+        const headers=new Headers(await req.allHeaders());
+        headers.set("cookie",logged?ownerHeaders.Cookie:onlyRecovery.Cookie);
+        const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers,
+          body:req.postDataBuffer()||undefined,redirect:"manual"});
+        const body=Buffer.from(await res.arrayBuffer()),out=Object.fromEntries(res.headers);
+        for(const k of ["content-length","transfer-encoding","content-encoding","connection","set-cookie"])delete out[k];
+        await route.fulfill({status:res.status,headers:out,body});
+      });
+      const page=await phone.newPage();
+      const courses=res=>new URL(res.url()).pathname==="/api/courses";
+      const [guest]=await Promise.all([page.waitForResponse(courses),page.goto(origin+"/")]);
+      check(!(await guest.json()).ownerNaturalForms?.length,"guest_zero_browser");
+      logged=true;
+      const [owner]=await Promise.all([page.waitForResponse(courses),page.reload()]);
+      check((await owner.json()).ownerNaturalForms?.length===6,"legacy_owner_refetch");
+      for(const subject of ["theory","power"]){
+        await page.locator('.picker [data-subject="'+subject+'"]').tap();
+        check((await page.locator('.picker [data-kind="original"] .mode-stock').innerText()).includes("配信中 3回"),
+          "legacy_browser_badges_show_three");
+      }
+    } finally { await phone.close(); }
     const visited=new Set(),distinct=new Set();let attempts=0;
     for(const subject of ["theory","power"])for(const form of [1,2,3])for(const elective of subject==="theory"?["17","18"]:[null]){
       const mark=s=>stage=subject+"-"+form+"-"+(elective||"fixed")+"-"+s;
@@ -91,7 +147,7 @@ async function main(){
         await ctx.route("**/*",async route=>{
           const req=route.request(),u=new URL(req.url());if(u.origin!==origin){egress++;return route.abort();}
           try{
-            const headers=new Headers(await req.allHeaders());headers.set("cookie","__Host-cbt_private="+key);
+            const headers=new Headers(await req.allHeaders());headers.set("cookie",ownerHeaders.Cookie);
             const res=await mf.dispatchFetch(req.url(),{method:req.method(),headers,body:req.postDataBuffer()||undefined,redirect:"manual"});
             const data=Buffer.from(await res.arrayBuffer()),out=Object.fromEntries(res.headers);
             for(const k of ["content-length","transfer-encoding","content-encoding","connection","set-cookie"])delete out[k];

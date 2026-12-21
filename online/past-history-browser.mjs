@@ -328,6 +328,8 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       const dialog = page.locator("dialog.past-history-dialog");
       await dialog.waitFor({state: "visible"});
       await page.locator(".past-sitting-banner").waitFor({state: "visible"});
+      // Measure the hit targets after the sheet entrance transform has settled.
+      await dialog.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
       const detailCheck = await page.evaluate(() => {
         const dlg = document.querySelector("dialog.past-history-dialog");
         const buttons = [...dlg.querySelectorAll("button")].filter(b => !b.hidden && b.offsetParent !== null);
