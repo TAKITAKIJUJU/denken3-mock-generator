@@ -88,3 +88,26 @@ def test_extension_math_and_2way():
     for row in recipes():
         with pytest.raises(ValueError, match="verification"):
             replace(row, formula=row.formula+1).build(1, 1)
+
+
+def test_remaining_interval_limit_energy_balance_and_positions():
+    from fractions import Fraction
+    from tools.calculation_extension import extension, recipes
+
+    by_family = {row.family: row for row in recipes()}
+    assert "diversity" not in by_family
+    recipe = by_family["remaining_interval_limit"]
+    assert (recipe.domain, recipe.unit) == ("demand_control", "kW")
+    [demand] = [doc for doc in extension() if doc["field"] == recipe.domain]
+    assert demand["subject"] == "law"
+    assert sum(item["kind"] == recipe.family for item in demand["items"]) == 1
+
+    limit_kw, elapsed_minutes, used_kwh = recipe.givens
+    assert 0 < elapsed_minutes < 30
+    assert 0 < used_kwh < Fraction(limit_kw, 2)
+    remaining_hours = Fraction(30 - elapsed_minutes, 60)
+    for position in range(5):
+        part = recipe.build(111, position)
+        assert part["answer_index"] == position
+        displayed_kw = Fraction(part["choices"][position]["text"])
+        assert used_kwh + displayed_kw * remaining_hours == Fraction(limit_kw, 2)
