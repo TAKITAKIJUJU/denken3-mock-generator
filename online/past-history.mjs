@@ -269,3 +269,75 @@ export async function pastHistory(db, owner, params) {
   const rows = truncated ? results.slice(0, pastHistoryLimit) : results;
   return {...aggregatePastHistory(rows, subjectFilter), truncated};
 }
+
+// Past-only management. Old Workers do not recognize negative versions. Remove a
+// confirmed unfinished session atomically and preserve its exposure/time evidence
+// separately, so even the original Worker cannot resume or auto-score that id.
+export function isPastAttempt(plan) {
+  return !!plan && !plan.generated && !plan.assembly && !plan.ownerNatural && !plan.ownerPractice
+    && plan.edition?.mode === "A";
+}
+export function pastAttemptFields(row, plan, discardReady=true) {
+  if (!isPastAttempt(plan)) return {};
+  const answers=parseJson(row.answers);
+  const valid=answers && Object.entries(answers).every(([k,v])=>/^\d+\.\d+$/.test(k)&&typeof v==="string"&&/^[1-5]$/.test(v));
+  return {pastAttempt:true, answeredCount:valid?Object.keys(answers).length:null,
+    canDiscard:discardReady && !!valid && row.result===null && Number.isSafeInteger(row.version) && row.version>=0,
+    ...(row.result===null && valid?{write_version:row.version}:{})};
+}
+export async function hasPastDiscardAudit(db) {
+  // May run against a pre-migration DB. Never fall back to a less safe delete.
+  const row=await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE
+    (type='table' AND name IN ('past_discard_receipts','past_discard_exposures','past_discard_intervals'))
+    OR (type='view' AND name='past_all_exposures') OR (type='trigger' AND name='past_discard_no_restart')`).first();
+  return row?.n===5;
+}
+export async function discardPastAttempt(db,owner,doc) {
+  if(Object.keys(doc).length!==3||doc.confirm!==true||typeof doc.id!=="string"||
+     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(doc.id)||
+     !Number.isSafeInteger(doc.write_version)||doc.write_version<0)throw new RangeError();
+  if(!await hasPastDiscardAudit(db))return 503;
+  const find=()=>db.prepare("SELECT plan,plan_id,result,snapshot,version,answers FROM attempts WHERE owner=? AND id=?").bind(owner,doc.id).first();
+  const receipt=()=>db.prepare("SELECT revision FROM past_discard_receipts WHERE owner=? AND attempt=?").bind(owner,doc.id).first();
+  const row=await find();
+  if(!row){const prev=await receipt();return !prev?404:prev.revision===doc.write_version?200:409;}
+  if(!row.plan_id||row.result!==null||row.snapshot!==null||row.version!==doc.write_version||
+     !pastAttemptFields(row,parseJson(row.plan)).canDiscard)return 409;
+  const op=crypto.randomUUID();
+  const admitted="EXISTS(SELECT 1 FROM past_discard_receipts WHERE owner=? AND attempt=? AND operation=?)";
+  const own=[owner,doc.id,op];
+  // D1 batch runs as one DB transaction. Every destructive statement requires
+  // THIS transaction's freshly minted receipt, not merely a previous receipt.
+  const batch=await db.batch([
+    db.prepare(`INSERT INTO past_discard_receipts(owner,attempt,plan_id,start_nonce,revision,operation,discarded)
+      SELECT a.owner,a.id,a.plan_id,a.nonce,a.version,?,unixepoch() FROM attempts a JOIN plans p
+        ON p.id=a.plan_id AND p.owner=a.owner AND p.frozen=a.plan
+      WHERE a.owner=? AND a.id=? AND a.plan_id=? AND a.plan=? AND a.version=?
+        AND a.result IS NULL AND a.snapshot IS NULL
+        AND json_extract(a.plan,'$.edition.mode')='A'
+        AND json_extract(a.plan,'$.generated') IS NULL AND json_extract(a.plan,'$.assembly') IS NULL
+        AND json_extract(a.plan,'$.ownerNatural') IS NULL AND json_extract(a.plan,'$.ownerPractice') IS NULL
+        AND NOT EXISTS(SELECT 1 FROM material_life WHERE owner=a.owner AND plan_id=a.plan_id)
+        AND NOT EXISTS(SELECT 1 FROM instant_members WHERE owner=a.owner AND plan_id=a.plan_id)
+      ON CONFLICT DO NOTHING`).bind(op,owner,doc.id,row.plan_id,row.plan,doc.write_version),
+    db.prepare(`INSERT INTO past_discard_exposures(owner,attempt,position,member,family,source,prior_member,prior_family,prior_source,exposed,viewed)
+      SELECT owner,attempt,position,member,family,source,prior_member,prior_family,prior_source,exposed,viewed FROM question_exposures
+      WHERE owner=? AND attempt=? AND ${admitted}`).bind(owner,doc.id,...own),
+    db.prepare(`INSERT INTO past_discard_intervals(owner,token,attempt,t0,t1,received)
+      SELECT owner,token,attempt,t0,t1,received FROM study_intervals WHERE owner=? AND attempt=? AND ${admitted}`).bind(owner,doc.id,...own),
+    db.prepare(`DELETE FROM question_exposures WHERE owner=? AND attempt=? AND ${admitted}`).bind(owner,doc.id,...own),
+    db.prepare(`DELETE FROM study_intervals WHERE owner=? AND attempt=? AND ${admitted}`).bind(owner,doc.id,...own),
+    db.prepare(`DELETE FROM attempts WHERE owner=? AND id=? AND plan_id=? AND plan=? AND version=?
+      AND result IS NULL AND snapshot IS NULL AND ${admitted}`).bind(owner,doc.id,row.plan_id,row.plan,doc.write_version,...own),
+    // Normal source-generation jobs can reference the original frozen plan.
+    // Preserve them, and their plan. The schema-level no-restart guard applies
+    // to those plans on the predecessor too. Only a proven orphan is removable.
+    db.prepare(`DELETE FROM plans WHERE owner=? AND id=? AND frozen=? AND ${admitted}
+      AND NOT EXISTS(SELECT 1 FROM attempts WHERE plan_id=plans.id)
+      AND NOT EXISTS(SELECT 1 FROM generation_jobs WHERE plan_id=plans.id)
+      AND NOT EXISTS(SELECT 1 FROM material_life WHERE plan_id=plans.id)
+      AND NOT EXISTS(SELECT 1 FROM instant_members WHERE plan_id=plans.id)`).bind(owner,row.plan_id,row.plan,...own),
+  ]);
+  if(batch[0].meta.changes===1&&batch[5].meta.changes===1)return 200;
+  const prev=await receipt();return prev?.revision===doc.write_version?200:409;
+}

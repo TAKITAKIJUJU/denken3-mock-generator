@@ -9,7 +9,9 @@ import {fingerprint} from "./contracts.mjs";
 
 const tables=["plans","attempts","exposures","generation_jobs","generation_work","generation_leases",
   "question_exposures","study_intervals","material_life"];
-const tablesFor=data=>Object.hasOwn(data,"instant_members")?[...tables,"instant_members"]:tables;
+const discardTables=["past_discard_receipts","past_discard_exposures","past_discard_intervals"];
+const tablesFor=data=>[...tables,...(Object.hasOwn(data,"instant_members")?["instant_members"]:[]),
+  ...(Object.hasOwn(data,"past_discard_receipts")?discardTables:[])];
 const schema="denken3-private-history-v1";
 const valid=ok=>{if(!ok)throw new RangeError("history transfer stopped");};
 const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -22,7 +24,9 @@ async function integrity(db){
 async function readTables(db,owner){
   const result={};
   const extra=await db.prepare("SELECT 1 FROM sqlite_master WHERE name='instant_members'").first();
-  for(const name of extra?[...tables,"instant_members"]:tables){
+  const found=(await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('past_discard_receipts','past_discard_exposures','past_discard_intervals')").all()).results.length;
+  valid(found===0||found===discardTables.length);
+  for(const name of [...tables,...(extra?["instant_members"]:[]),...(found?discardTables:[])]){
     const rows=[];
     // Preserve history tie-breaks. Limit page size for large frozen plans.
     let last=0;
@@ -44,6 +48,12 @@ async function validateRows(data){
   valid(data.schema===schema && hash(data.owner));
   const t=data.tables, owner=data.owner;
   for(const name of tablesFor(t))valid(Array.isArray(t[name]) && t[name].every(r=>r.owner===owner));
+  valid(discardTables.every(k=>Object.hasOwn(t,k))||discardTables.every(k=>!Object.hasOwn(t,k)));
+  const receipts=new Map((t.past_discard_receipts??[]).map(r=>[r.attempt,r]));
+  const stoppedPlans=new Set([...receipts.values()].map(r=>r.plan_id));
+  valid(receipts.size===(t.past_discard_receipts??[]).length&&
+    t.attempts.every(a=>!receipts.has(a.id)&&!stoppedPlans.has(a.plan_id)));
+  for(const k of discardTables.slice(1))valid((t[k]??[]).every(row=>receipts.has(row.attempt)));
   const plans=new Map(t.plans.map(p=>[p.id,p]));
   for(const r of t.instant_members??[])valid(plans.has(r.plan_id));
   const life=new Map(t.material_life.map(m=>[m.plan_id,m]));
@@ -115,8 +125,8 @@ export async function restorePersonal({db,bucket,owner,writersPaused,target,byte
     valid(await bucket.put(key,Buffer.from(text),{onlyIf:{etagDoesNotMatch:"*"},sha256:sha(text)}));
   }
   for(const name of tablesFor(data.tables)){
-    if(name==="material_life" || name==="instant_members"){
-      const file=name==="material_life" ? "0007_material_life.sql" : "0008_instant_members.sql";
+    if(name==="material_life" || name==="instant_members" || name==="past_discard_receipts"){
+      const file=name==="material_life" ? "0007_material_life.sql" : name==="instant_members" ? "0008_instant_members.sql" : "0010_past_discard_audit.sql";
       const migration=await readFile(new URL("./migrations/"+file,import.meta.url),"utf8");
       await db.batch(migration.split(/;(?!\s*END;)/).map(s=>s.trim()).filter(Boolean).map(sql=>db.prepare(sql)));
     }

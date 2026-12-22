@@ -67,6 +67,14 @@ async function main() {
   });
   const mkArchive = (index, subject, year, term, title, count = 20, pointsEach = 5) => {
     const rows = makePaperRows(`${subject}-${year}-${term}`, count, pointsEach);
+    if (year===2001 && subject==="theory") {
+      // Synthetic examples exercise the preserved archive format, not answer data.
+      const stem=String.raw`合成の比 $\frac{6}{2}$ を読む。`;
+      rows[0].stem="DB原典（公式PDF未照合）　旧形式・演習配点（1欄5点）　B問題　"+stem;
+      rows[0].parts[0].prompt=stem;
+      rows[0].parts[0].choices[0].text=String.raw`値 $\sqrt{9}$`;
+      rows[1].parts[0].prompt="二つ目だけの問い方。";
+    }
     return {
       kind: "past", catalog, index, subject, year, term, title,
       numbers: rows.map(r => r.number), choices: [], partCounts: rows.map(() => 1),
@@ -171,7 +179,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       page.on("pageerror", e => errors.push(String(e)));
       await page.route("**/*", async route => {
         const req = route.request();
-        if (!req.url().startsWith(origin)) {
+        if (new URL(req.url()).origin !== origin) {
           externalRequests++;
           return route.abort();
         }
@@ -393,6 +401,66 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       });
       await context.close();
     }
+
+    // Enter from the course list, interrupt without answering, then discard only
+    // after confirmation. All fixtures and writes are local and synthetic.
+    const phone=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,
+      colorScheme:"light",serviceWorkers:"block"});
+    try {
+      let blocked=0,errors=0;
+      await phone.route("**/*", async route=>{
+        const req=route.request(),url=new URL(req.url());
+        if(url.origin!==origin){blocked++;return route.abort();}
+        const h=new Headers(await req.allHeaders());h.set("cookie",ownerCookie);
+        const r=await mf.dispatchFetch(req.url(),{headers:h,method:req.method(),body:req.postDataBuffer()||undefined,redirect:"manual"});
+        const hh=Object.fromEntries(r.headers);
+        for(const k of ["set-cookie","content-length","content-encoding","transfer-encoding","connection"])delete hh[k];
+        await route.fulfill({status:r.status,headers:hh,body:Buffer.from(await r.arrayBuffer())});
+      });
+      const page=await phone.newPage();page.on("pageerror",()=>{errors++;});page.setDefaultTimeout(12000);
+      const b=(name)=>page.getByRole("button",{name,exact:true});
+      const start=async()=>{
+        await page.locator(".picker .past-row-prog-val").first().waitFor();
+        await page.locator(".picker details.past-partial-section summary").click();
+        const card=page.locator(".past-partial-list .course-row").filter({hasText:"理論 2001年度"});
+        await card.locator("button.primary").click();await b("開始する").click();
+        await page.locator("article.practice-question").waitFor();
+      };
+      const leave=async()=>{await b("メニュー").click();await b("保存して中断").click();await b("保存して一覧へ").click();
+        await page.locator(".picker .past-subject-summary").waitFor();};
+      await page.goto(origin+"/");await start();
+      const art=page.locator("article.practice-question");
+      assert.equal(await art.locator(".question-meta").innerText(),"必須B · 5点");
+      const visual=await art.innerText();
+      assert.equal(visual.split("合成の比").length-1,1);
+      assert(!/[★☆]|DB原典|旧形式・演習配点|\\frac/.test(visual));
+      assert.equal(await art.locator("mfrac").count(),1);
+      assert.equal(await art.locator("msqrt").count(),1);
+      const adequate=await page.evaluate(()=>{
+        const h=document.querySelector(".cbt-head");
+        const nodes=[...h.querySelectorAll(".cbt-title,#remaining,.exam-menu,#unanswered,#save-status")].filter(e=>e.offsetWidth);
+        const boxes=nodes.map(e=>e.getBoundingClientRect());
+        return boxes.every((b,i)=>boxes.slice(i+1).every(c=>b.x>=c.right||b.y>=c.bottom||b.right<=c.x||b.bottom<=c.y))&&
+          [...document.querySelectorAll("button")].filter(e=>e.offsetWidth).every(e=>e.getBoundingClientRect().height>=44)&&
+          document.documentElement.scrollWidth===innerWidth;
+      });assert(adequate,"Header controls at 360px, 44px targets");
+      await b("見直し").click();assert.equal(await b("見直し").getAttribute("aria-pressed"),"true");
+      await b("次へ").click();assert((await art.innerText()).includes("二つ目だけの問い方。"));
+      await leave();
+      const management=page.locator("details.empty-past-records");await management.waitFor();
+      assert.equal(await management.evaluate(n=>n.open),false);
+      assert.equal(await page.getByRole("heading",{name:"受験を再開"}).count(),0);
+      await management.locator("summary").click();await b("中断記録を破棄").click();
+      await b("破棄せず戻る").click();assert.equal(await management.count(),1);
+      await b("中断記録を破棄").click();await b("この1件を破棄する").click();
+      await management.waitFor({state:"detached"});
+      await start();await art.locator('input[value="1"]').check();
+      await leave();
+      const normal=page.getByRole("heading",{name:"受験を再開"});await normal.waitFor();
+      await b("再開").click();await art.locator('input[value="1"]:checked').waitFor();
+      assert.equal(blocked,0);assert.equal(errors,0);
+      report.push({pastQuestionDisplay:"PASS",discardConfirmation:"PASS",header360:"PASS",external:0});
+    } finally {await phone.close();}
 
     assert(formalPage.includes("renderPastSubjectSummary") && formalPage.includes("renderPastSittingCard") && formalPage.includes("renderPastSittingGroups") && formalPage.includes("openPasskeyDialog") && formalCsp.includes("sha256-"));
     console.log(JSON.stringify({status: "PASS", viewport: "360x780", checks: report}));

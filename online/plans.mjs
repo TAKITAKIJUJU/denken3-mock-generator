@@ -28,9 +28,16 @@ async function currentAssemblyContract(catalog, plan) {
   return pool && await fingerprint(pool) === plan.assembly.poolDigest;
 }
 
+async function exposureEvidence(db) {
+  // During a staged rollout the old DB still works normally. On a migrated DB
+  // detached-but-audited exposures retain their prior/seen meaning.
+  return (await db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='view' AND name='past_all_exposures'").first())
+    ? "past_all_exposures" : "question_exposures";
+}
 async function loadOwnerExposure(db, owner) {
+  const evidence=await exposureEvidence(db);
   const [qe, leg] = await db.batch([
-    db.prepare("SELECT DISTINCT member,family,source FROM question_exposures WHERE owner=?").bind(owner),
+    db.prepare(`SELECT DISTINCT member,family,source FROM ${evidence} WHERE owner=?`).bind(owner),
     db.prepare("SELECT DISTINCT member,family FROM exposures WHERE owner=?").bind(owner),
   ]);
   const members = new Set(), families = new Set(), sources = new Set();
@@ -287,6 +294,7 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
   const studyHead=(fixedC||plan.generated?.study==="personal_study_approved")?auth?.studyHead:null;
   const studyGuard=studyHead?` AND EXISTS(SELECT 1 FROM private_study_head
     WHERE id=1 AND catalog=? AND cpin=? AND generation=?)`:"";
+  const evidence=await exposureEvidence(db);
   const [, ,read] = await db.batch([
     db.prepare(`INSERT OR IGNORE INTO attempts(id,owner,nonce,intent,plan,label,started,deadline,plan_id)
       SELECT ?,owner,?,?,frozen,json_extract(frozen,'$.label'),?,?+json_extract(frozen,'$.seconds'),id
@@ -300,11 +308,11 @@ export async function startPlan(db,catalog,owner,doc,auth,load,checkAdmission,gu
       INSERT INTO question_exposures
       SELECT e.owner,e.id,pos,mid,fam,src,
         EXISTS(SELECT 1 FROM exposures WHERE owner=e.owner AND member=mid)
-          OR EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND member=mid AND attempt<>e.id),
+          OR EXISTS(SELECT 1 FROM ${evidence} WHERE owner=e.owner AND member=mid AND attempt<>e.id),
         EXISTS(SELECT 1 FROM exposures WHERE owner=e.owner AND family=fam)
-          OR EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND family=fam AND attempt<>e.id),
+          OR EXISTS(SELECT 1 FROM ${evidence} WHERE owner=e.owner AND family=fam AND attempt<>e.id),
         CASE WHEN src IS NULL THEN NULL
-          WHEN EXISTS(SELECT 1 FROM question_exposures WHERE owner=e.owner AND source=src AND attempt<>e.id) THEN 1
+          WHEN EXISTS(SELECT 1 FROM ${evidence} WHERE owner=e.owner AND source=src AND attempt<>e.id) THEN 1
           WHEN EXISTS(SELECT 1 FROM exposures WHERE owner=e.owner) THEN NULL
           ELSE 0 END,
         started,NULL FROM entries e`).bind(id,owner),
@@ -324,7 +332,7 @@ export async function viewed(db,row,doc,now) {
   if (!row.plan_id || Object.keys(doc).length!==2 || !Number.isInteger(doc.position) ||
       doc.position<1 || doc.position>JSON.parse(row.plan).entries.length) throw new RangeError();
   await db.prepare(`UPDATE question_exposures SET viewed=? WHERE owner=? AND attempt=? AND position=?
-    AND viewed IS NULL AND EXISTS(SELECT 1 FROM attempts WHERE id=? AND result IS NULL AND deadline>?)`)
+    AND viewed IS NULL AND EXISTS(SELECT 1 FROM attempts WHERE id=? AND version>=0 AND result IS NULL AND deadline>?)`)
     .bind(now,row.owner,row.id,doc.position,row.id,now).run();
 }
 

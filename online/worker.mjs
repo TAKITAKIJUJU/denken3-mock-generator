@@ -1,5 +1,5 @@
 import {analysis} from "./analysis.mjs";
-import {pastHistory} from "./past-history.mjs";
+import {pastHistory,pastAttemptFields,discardPastAttempt,hasPastDiscardAudit} from "./past-history.mjs";
 import {describePools} from "./assembly.mjs";
 import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
@@ -124,6 +124,17 @@ function active(view, selected) {
   return view.questions.filter(q => !q.optional || q.number === selected).flatMap(q => q.parts);
 }
 
+// Called only for a completed attempt. Historical archives (including old
+// catalog-backed mode A) are verdict-only even when their source has imported
+// HTML, figures, formulae or rich explanations. Never spread a past key.
+export function completedReview(plan,parts,keys,answers) {
+  const past=Boolean(plan.archive || plan.edition?.mode==="A");
+  return Object.fromEntries(parts.map(p=>{
+    const k=keys[p.slot], chosen=answers[p.slot];
+    return [p.slot,past?{correct:k.correct,chosen,answerOnly:true}:{...k,chosen}];
+  }));
+}
+
 function grade(view, keys, answers, selected) {
   const chosen = active(view,selected);
   const result = {score:0,maximum:view.maximum,unanswered:0};
@@ -204,7 +215,7 @@ async function start(db, catalog, input, owner, load) {
 }
 
 const reads = ["/api/courses","/api/history","/api/analysis","/api/past-history"];
-const writes = ["/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
+const writes = ["/api/discard","/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
 
 // Read an immutable sidecar, not a replacement owner catalog. The D1 head
 // grants NEW starts. Frozen attempts still reference their immutable practice
@@ -257,6 +268,7 @@ async function api(request, env, path, extension, verifyRelease) {
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
   if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms||personalPractice?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
+  if(path==="/api/discard" && (!extension?.ownerAttemptActions||!personal))return reply(401,{error:"本人認証が必要です。"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
@@ -307,6 +319,10 @@ async function api(request, env, path, extension, verifyRelease) {
     return reply(200,{code});
   }
   const owner = await ownerHash(code);
+  if(path==="/api/discard"){
+    const status=await discardPastAttempt(db,owner,doc);
+    return status===200?reply(200,{discarded:true}):reply(status,{error:status===503?"安全な破棄機能がまだ準備されていません。":status===404?"指定された受験が見つかりません。":"状態が変わったか、破棄できない受験です。一覧を更新してください。"});
+  }
   if (life && path==="/api/material-life")
     return reply(200,await life.change(db,env.BANK,owner,doc));
   if (path === "/api/past-history") {
@@ -501,12 +517,13 @@ async function api(request, env, path, extension, verifyRelease) {
     const cursor = new URL(request.url).searchParams.get("before");
     if (cursor !== null && !/^[\w-]{1,36}$/.test(cursor))
       throw new RangeError();
-    const columns = "id,label,started,result,plan";
+    const columns = extension?.ownerAttemptActions ? "id,label,started,result,plan,answers,version" : "id,label,started,result,plan";
     const recent = cursor === null
-      ? db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? ORDER BY rowid DESC LIMIT 101`).bind(owner)
-      : db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND rowid<(SELECT rowid FROM attempts WHERE owner=? AND id=?) ORDER BY rowid DESC LIMIT 101`).bind(owner,owner,cursor);
+      ? db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND version>=0 ORDER BY rowid DESC LIMIT 101`).bind(owner)
+      : db.prepare(`SELECT ${columns} FROM attempts WHERE owner=? AND version>=0 AND rowid<(SELECT rowid FROM attempts WHERE owner=? AND id=?) ORDER BY rowid DESC LIMIT 101`).bind(owner,owner,cursor);
     const rows = (await recent.all()).results;
     const page = rows.slice(0,100);
+    const discardReady=extension?.ownerAttemptActions && page.some(r=>r.result===null) && await hasPastDiscardAudit(db);
     const plans=page.map(r=>JSON.parse(r.plan));
     const retentionStates=life && await life.states(db,owner,plans);
     const history = page.map((r,i) => {
@@ -515,6 +532,7 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
+        ...(extension?.ownerAttemptActions?pastAttemptFields(r,plan,!!discardReady):{}),
         ...(release&&!plan.ownerNatural&&!plan.ownerPractice&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),
           maximum:result?.maximum ?? plan.maximum ?? null} : {}),
@@ -608,8 +626,11 @@ async function api(request, env, path, extension, verifyRelease) {
     if(release && path==="/api/start" && !record && !(integrated&&plan.generated)) throw new RangeError("supply retired");
     if(plan.archive){
       if(!record || !auth.papers?.has(plan.archive)) throw new RangeError("unavailable");
-      const rows=await release.readPaper(env,record);
+      const original=await release.readPaper(env,record);
+      const rows=auth.ok&&auth.mode==="owner-personal"&&release.presentPast ?
+        await release.presentPast(env,record,plan,original) : original;
       const data=projection(plan,rows);
+      release.presentPaper?.(data.view.questions,rows,record);
       rows.forEach((q,i)=>q.parts.forEach((part,j)=>{
         const key=data.keys[(i+1)+"."+(j+1)];
         // Past-exam exact mode is answer-check/scoring only (no explanations).
@@ -618,10 +639,14 @@ async function api(request, env, path, extension, verifyRelease) {
       if(data.view.maximum!==record.maximum) throw new RangeError("points");
       return data;
     }
-    const data=projection(plan,plan.generated && personal ?
-      await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan));
+    const original=plan.generated && personal ?
+      await extension.life.loadBody(db,env.BANK,owner,plan) : await questions(env,plan);
+    const rows=record?.kind==="past"&&auth?.ok&&auth.mode==="owner-personal"&&release.presentPast ?
+      await release.presentPast(env,record,plan,original) : original;
+    const data=projection(plan,rows);
     if(release&&(!integrated||!plan.generated)) data.view.label=release.title(plan,offers,auth);
     if(record) release.enrich(data,record);
+    if(record?.kind==="past")release.presentPaper?.(data.view.questions,rows,record);
     return data;
   };
   if (path === "/api/start") {
@@ -649,6 +674,7 @@ async function api(request, env, path, extension, verifyRelease) {
     row = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(doc.id,owner).first();
     if (!row) return reply(404,{error:"指定された受験が見つかりません。"});
   }
+  if(row.version<0)return reply(410,{error:"この未提出の受験は破棄済みです。"});
   const plan = JSON.parse(row.plan);
   if (!permitted(catalog,plan,auth)) return reply(409,{error:"この受験の教材は現在利用できません。"});
   if (path === "/api/viewed") {
@@ -715,15 +741,7 @@ async function api(request, env, path, extension, verifyRelease) {
     response.empirical=extension.instant.empiricalSummary(plan.generated.empirical,selected);
   if(result&&["theory","power","law"].includes(plan.edition?.rules?.profile?.subject))
     response.analysisSubject=plan.edition.rules.profile.subject;
-  if (result) {
-    response.review = Object.fromEntries(active(view,selected).map(p => {
-      const k = keys[p.slot];
-      if (pastOnly) {
-        return [p.slot, {correct:k.correct, chosen:answers[p.slot], answerOnly:true}];
-      }
-      return [p.slot, {...k, chosen: answers[p.slot]}];
-    }));
-  }
+  if (result) response.review=completedReview(plan,active(view,selected),keys,answers);
   return reply(200,response);
 }
 

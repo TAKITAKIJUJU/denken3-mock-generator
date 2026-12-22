@@ -4,11 +4,16 @@
 // A matching seal proves equality, not authenticity or permission to activate.
 import {createHash} from "node:crypto";
 import {canonicalBytes, fingerprint} from "./contracts.mjs";
+import {pastPresentationPrefix} from "./past-presentation.mjs";
 import {readAuthority} from "./completion-authority.mjs";
 import {importSignedEdition} from "./completion-import.mjs";
 
 const tables=["plans","attempts","exposures","generation_jobs","generation_work",
   "generation_leases","question_exposures","study_intervals","admission_head"];
+const discardTables=["past_discard_receipts","past_discard_exposures","past_discard_intervals"];
+const discardShape=new Map([...discardTables.map(key=>[key,"table"]),
+  ["past_discard_member","index"],["past_discard_family","index"],["past_discard_source","index"],
+  ["past_all_exposures","view"],["past_discard_no_restart","trigger"]]);
 const schema="denken3-isolated-recovery-v1";
 const unavailable=()=>new RangeError("isolated recovery unavailable");
 const check=condition=>{ if (!condition) throw unavailable(); };
@@ -24,8 +29,11 @@ async function databaseSeal(db) {
     WHERE tbl_name NOT GLOB 'sqlite_*' AND tbl_name NOT GLOB '_cf_*'
       AND tbl_name <> 'd1_migrations' ORDER BY type,name`);
   const present=structure.filter(r=>r.type==="table");
+  // Old sealed pairs predate 0010. A partial migration is not a valid source.
+  const seen=structure.filter(r=>discardShape.has(r.name));
+  check(!seen.length || (seen.length===discardShape.size && seen.every(r=>discardShape.get(r.name)===r.type)));
   const required=[...tables,...["material_life","instant_members","private_study_head"]
-    .filter(key=>present.some(r=>r.name===key))];
+    .filter(key=>present.some(r=>r.name===key)),...(seen.length?discardTables:[])];
   check(present.length===required.length && present.every(r=>required.includes(r.name)));
   const hash=createHash("sha256");
   record(hash,structure);
@@ -55,7 +63,7 @@ async function inventory(bucket,readBytes) {
   let objects=0,bytes=0;
   // Include retained history, scope sidecars and immutable receipts. Do not
   // enumerate unrelated keys. ETags detect local drift, NOT content equality.
-  for (const prefix of ["cbt/v1/","isolated/admission/","isolated/fixed-d/","generated/v1/"]) {
+  for (const prefix of ["cbt/v1/","isolated/admission/","isolated/fixed-d/","generated/v1/",pastPresentationPrefix]) {
     let cursor,previous="";
     do {
       const page=await bucket.list({prefix,limit:128,...(cursor ? {cursor} : {})});
@@ -70,7 +78,7 @@ async function inventory(bucket,readBytes) {
           const raw=new Uint8Array(await object.arrayBuffer());
           check(raw.length===size);
           const digest=createHash("sha256").update(raw).digest("hex");
-          if (prefix==="cbt/v1/") check(key===prefix+digest);
+          if (prefix==="cbt/v1/" || prefix===pastPresentationPrefix) check(key===prefix+digest);
           if (prefix==="generated/v1/") check(key.endsWith("/"+digest));
           record(contents,[key,size,digest]);
         }

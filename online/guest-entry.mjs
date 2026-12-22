@@ -44,13 +44,13 @@ export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,rel
   // recipe engine. The latter receives no owner course or source workbook.
   const instant={offerings:c=>offerings(c).map(x=>({...x,C:false,D:false})),readyPlans,
     createInstant:(db,c,p,o,doc,a,b,load)=>createInstant(db,c,p,o,doc,a,b,load,{guest:true})};
-  const guest=handler(guestPage,csp,{study,life,personal:authorizeGuest,instant,retireSource,retireAuthored,release:release && {...release,offers:()=>[]},formalModes});
+  const guest=handler(guestPage,csp,{study,life,personal:authorizeGuest,instant,retireSource,retireAuthored,release:release && {...release,offers:()=>[],presentPast:undefined},formalModes});
   let guestScope;
   return {async fetch(req,env){
     const u=new URL(req.url);
     if(u.pathname==="/private-login"||u.pathname.startsWith("/passkey/")||await hasPrivateSession(req,env))return owner.fetch(req,env);
     if(u.origin==="https://"+env.HOST&&isTrackAPath(u.pathname))return trackAUnauthorized();
-    if(u.origin==="https://"+env.HOST&&u.pathname==="/api/past-history")
+    if(u.origin==="https://"+env.HOST&&["/api/past-history","/api/discard"].includes(u.pathname))
       return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
           "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY",

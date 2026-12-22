@@ -149,12 +149,19 @@ def prepare_compatibility(records, previous):
     return active, [r for r in previous if digest(r) not in new_archives]
 
 
-def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None):
+def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
     page, policy = _page(public_online=True, unified_entry=True, production=True)
     release = "publication(records,undefined,resumeOnly)"
+    if past_presentation_pin is not None:
+        # Only the explicitly verified owner practice frame below receives this
+        # optional R2 presentation pin. No new bindings and no presentation bytes.
+        if (integrated or practice is None or type(past_presentation_pin) is not str
+                or not re.fullmatch("[a-f0-9]{64}", past_presentation_pin)):
+            raise ValueError("invalid past presentation owner pin or production frame")
+        release = "publication(records,undefined,resumeOnly," + json.dumps(past_presentation_pin) + ")"
     if practice is not None:
         # The preserved live shelf has both CAS archives and older catalog-backed
         # past courses; both are validated before counting their major questions.
@@ -214,7 +221,11 @@ if __name__ == "__main__":
     parser.add_argument("--practice-pack", type=Path)
     parser.add_argument("--practice-sha256")
     parser.add_argument("--track-a-pin", help="SHA-256 of independently validated owner-only Track A admission; not data")
+    parser.add_argument("--past-presentation-pin", help="SHA-256 of independently reviewed owner past presentation index; no data")
     args = parser.parse_args()
+    if args.past_presentation_pin is not None and not (args.manifest and args.practice_pack and args.practice_sha256 and not args.integrated_owner
+            and re.fullmatch("[a-f0-9]{64}", args.past_presentation_pin)):
+        parser.error("--past-presentation-pin requires a valid digest and a private production manifest and practice pack")
     if args.integrated_owner and not (args.manifest and args.resume_manifest):
         parser.error("--integrated-owner requires --manifest and --resume-manifest")
     practice = None
@@ -229,7 +240,8 @@ if __name__ == "__main__":
         practice = json.loads(raw)
     bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
                    json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
-                   integrated=args.integrated_owner, practice=practice, track_a_pin=args.track_a_pin)
+                   integrated=args.integrated_owner, practice=practice, track_a_pin=args.track_a_pin,
+                   past_presentation_pin=args.past_presentation_pin)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

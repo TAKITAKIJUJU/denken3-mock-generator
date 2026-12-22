@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {pastPresentationPrefix} from "./past-presentation.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {runtime} from "./test-runtime.mjs";
@@ -11,7 +13,8 @@ import {sealIsolatedPair,verifyIsolatedRestore} from "./completion-recovery.mjs"
 // the migration files, not SQL extracted from a backup.
 async function copySynthetic(from,to) {
   for (const name of ["plans","attempts","exposures","generation_jobs","generation_work",
-    "generation_leases","question_exposures","study_intervals","admission_head","private_study_head"]) {
+    "generation_leases","question_exposures","study_intervals","admission_head","private_study_head",
+    "past_discard_receipts","past_discard_exposures","past_discard_intervals"]) {
     const rows=(await from.db.prepare("SELECT rowid AS rowid,* FROM "+name+" ORDER BY rowid").all()).results;
     if (!rows.length) continue;
     const cols=Object.keys(rows[0]).filter(k=>!["admission_head","private_study_head"].includes(name) || k!=="rowid");
@@ -66,11 +69,22 @@ test("quiesced D1 + R2 isolated restore checks the external checkpoint, content 
     .bind(nonce(),a.id).run();
   await db.prepare("INSERT INTO private_study_head VALUES(1,?,?,1,?)")
     .bind(s.catalog,"0".repeat(64),JSON.stringify(["a".repeat(64)])).run();
+  // Synthetic 0010 state only. Copy and hash actual rows, not just table names.
+  const prefix=pastPresentationPrefix, overlay='{"fixture":"restore"}';
+  const key=prefix+createHash("sha256").update(overlay).digest("hex");
+  await source.bucket.put(key,overlay);
+  await db.batch([
+    db.prepare("INSERT INTO past_discard_receipts VALUES('synthetic-owner','d-a','d-p','d-n',0,'d-op',7)"),
+    db.prepare("INSERT INTO past_discard_exposures VALUES('synthetic-owner','d-a',1,'m','f',null,0,0,null,6,null)"),
+    db.prepare("INSERT INTO past_discard_intervals VALUES('synthetic-owner','d-t','d-a',3,4,5)"),
+  ]);
   const seal=await sealIsolatedPair(source);
   assert.equal(seal.delivery,"HOLD");
   assert.equal(seal.rows.attempts,2);
   assert.equal(seal.rows.study_intervals,1);
   assert.equal(seal.rows.private_study_head,1);
+  for(const t of ["past_discard_receipts","past_discard_exposures","past_discard_intervals"])
+    assert.equal(seal.rows[t],1);
   assert(seal.rows.question_exposures>32); // cross the keyset page boundary
   assert.deepEqual(Object.keys(seal).sort(),["bytes","delivery","digest","generation","objects","rows","schema"]);
   const restored=await start();
@@ -79,6 +93,15 @@ test("quiesced D1 + R2 isolated restore checks the external checkpoint, content 
   const verify=(changes={})=>verifyIsolatedRestore({...target,...changes},seal);
   const hold={name:"RangeError",message:"isolated recovery unavailable"};
   assert.deepEqual(await verify(),{matched:true,delivery:"HOLD"});
+  // Equal counts and an unchanged receipt cannot mask an edited exposure row.
+  await target.db.prepare("UPDATE past_discard_exposures SET prior_family=1").run();
+  await assert.rejects(verify(),hold);
+  await target.db.prepare("UPDATE past_discard_exposures SET prior_family=0").run();
+  await target.bucket.put(key,overlay.replace("restore","changed"));
+  await assert.rejects(sealIsolatedPair(target),hold); // wrong exact CAS key even without external seal
+  await target.bucket.delete(key);
+  await assert.rejects(verify(),hold); // missing object, regardless of current exam selection
+  await target.bucket.put(key,overlay);
   await assert.rejects(verify({isolated:false}),hold);
   await assert.rejects(verify({writersPaused:false}),hold);
   await assert.rejects(verify({registry:{}}),hold);
@@ -118,4 +141,6 @@ test("quiesced D1 + R2 isolated restore checks the external checkpoint, content 
   await assert.rejects(verifyIsolatedRestore({...await options(restored),checkpoint:newer},seal),hold);
   await assert.rejects(sealIsolatedPair({...source,checkpoint:newer}),hold);
   await assert.rejects(sealIsolatedPair(source),hold);
+  await changed.db.prepare("DROP TABLE past_discard_intervals").run(); // synthetic copy only
+  await assert.rejects(sealIsolatedPair(changed),hold); // partial 0010, not legacy schema
 });

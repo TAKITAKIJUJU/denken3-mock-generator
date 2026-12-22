@@ -139,7 +139,7 @@ export async function recordActivity(db,owner,doc,now,catalog,auth) {
   const [,read] = await db.batch([
     db.prepare(`INSERT INTO study_intervals(owner,token,attempt,t0,t1,received)
       SELECT owner,?,id,?,?,? FROM attempts
-      WHERE owner=? AND id=? AND plan_id IS NOT NULL AND result IS NULL
+      WHERE owner=? AND id=? AND version>=0 AND plan_id IS NOT NULL AND result IS NULL
         AND started<=? AND deadline>? AND ? >= ?
         AND (SELECT count(*) FROM study_intervals WHERE owner=? AND attempt=?)<960
         AND (SELECT count(*) FROM study_intervals WHERE owner=? AND received>?)<720

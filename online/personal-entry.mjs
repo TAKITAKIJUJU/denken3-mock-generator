@@ -41,7 +41,7 @@ export async function authorizePersonal(catalog) {
 
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
-  const app=handler(trackAHomePage(page,release?.trackA),csp,{study,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
+  const app=handler(trackAHomePage(page,release?.trackA),csp,{study,ownerAttemptActions:true,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -78,7 +78,7 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       }
       if(!signedIn){
         if(isTrackAPath(u.pathname))return trackAUnauthorized();
-        if(u.pathname==="/api/past-history")
+        if(["/api/past-history","/api/discard"].includes(u.pathname))
           return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
         return req.method==="GET"&&!u.pathname.startsWith("/api/")?login(pinEnabled):denied();
       }

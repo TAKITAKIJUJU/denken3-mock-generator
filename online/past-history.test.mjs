@@ -255,6 +255,7 @@ export default integratedHandler({
   async function takePast(paperIndex, correctCount) {
     const plan = await api("plans", {index: paperIndex, ...rn()});
     const started = await api("start", {planId: plan.planId, ...rn()});
+    assert.equal(started.review,undefined);
     const answers = {};
     for (let i = 1; i <= 10; i++) {
       answers[`${i}.1`] = i <= correctCount ? "1" : "2";
@@ -263,6 +264,10 @@ export default integratedHandler({
       id: started.id, selected: null, answers, flags: [], write_version: started.write_version,
     });
     assert.equal(graded.result.score, correctCount * 10);
+    assert(Object.values(graded.review).every(v=>v.answerOnly===true&&
+      Object.keys(v).sort().join(",")==="answerOnly,chosen,correct"));
+    const reopened=await api("session",{id:started.id});
+    assert.deepEqual(reopened.review,graded.review);
     return started.id;
   }
 

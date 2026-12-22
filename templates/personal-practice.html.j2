@@ -94,7 +94,7 @@ fieldset { margin: .65rem 0; min-inline-size: 0; border: 1px solid #a4b3c2; bord
 legend { padding: 0 5px; font-size: .88rem; font-weight: 650 }
 .choice-list { display: grid; gap: 7px; margin-bottom: 8px }
 .choice {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px;
   min-height: 48px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
   touch-action: manipulation;
 }
@@ -102,8 +102,7 @@ legend { padding: 0 5px; font-size: .88rem; font-weight: 650 }
 .choice:has(input:checked) { background: #e8f2ff; border-color: #22609e; box-shadow: inset 0 0 0 1px #22609e }
 .choice input { accent-color: var(--blue); margin: 0; inline-size: 18px; block-size: 18px }
 .choice-body { min-width: 0; overflow-wrap: anywhere }
-.choice-tick { visibility: hidden; color: #145b9b; font-weight: 700 }
-.choice:has(input:checked) .choice-tick { visibility: visible }
+
 .choice figure { margin: .15rem 0 0 }
 .clear-answer { font-size: .88rem }
 .media-frame { max-width: 100%; min-width: 0; margin: .5rem 0 }
@@ -167,6 +166,18 @@ dialog[open] { display: flex; flex-direction: column }
 .review-summary[data-correct="true"] { border-color: #24705f; background: #e6f5ee }
 .reason-list { padding-left: 1.6em; margin: .5rem 0; overflow-wrap: anywhere }
 .reason-list li { margin-block: .4rem; white-space: pre-wrap }
+/* The timer and menu never share a box with the shrinking title; if the row
+   becomes too narrow, status/controls wrap rather than obscuring the text. */
+.cbt-head-row { flex-wrap: wrap; row-gap: 3px }
+.cbt-head-row .cbt-title { flex: 1 1 4.5rem; min-width: 0 }
+.cbt-head #remaining,.cbt-head #save-status { flex: 0 0 auto }
+.cbt-head-row .cbt-progress { flex: 1 1 9rem }
+.cbt-head button,.cbt-footer button,.review-flag { min-height: 44px; min-width: 44px }
+.record-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: .4rem }
+.empty-past-records > summary { min-height: 44px; padding: .65rem .3rem; cursor: pointer }
+.source-math { display:inline-block; max-width:100%; vertical-align:middle; overflow-x:auto; white-space:nowrap }
+.source-math math { white-space:nowrap; font-size:1.05em; padding:.13em .06em }
+.math-hold { color:#634214; font-size:.9em }
 @media (max-width: 540px) {
   .sheet { width: 100%; max-width: none; margin: auto 0 0; border-radius: 14px 14px 0 0 }
 }

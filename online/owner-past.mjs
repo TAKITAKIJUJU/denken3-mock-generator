@@ -71,3 +71,237 @@ export function restoreInline(text,dict){
   if(result.includes("data-m="))throw new RangeError("unresolved math");
   return result;
 }
+
+// Display only. This function receives an already allowlisted question view. Never project
+// a raw question/part/choice wholesale: archives include the rubric in those same objects.
+const MATH_NS="http://www.w3.org/1998/Math/MathML";
+const HOLD_MATH="数式表示保留（原典照合が必要です）";
+const failMath=()=>{throw new RangeError("unsupported display formula");};
+const xmlText=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const tag=(name,children)=>"<"+name+">"+children+"</"+name+">";
+const Greek=Object.freeze(Object.fromEntries((
+  "alpha α beta β gamma γ delta δ epsilon ϵ varepsilon ε zeta ζ eta η theta θ vartheta ϑ "+
+  "iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π varpi ϖ rho ρ sigma σ tau τ upsilon υ "+
+  "phi ϕ varphi φ chi χ psi ψ omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ "+
+  "Upsilon Υ Phi Φ Psi Ψ Omega Ω").split(" ").reduce((a,v,i)=>i%2?(a[a.length-1].push(v),a):[...a,[v]],[])));
+const ops=Object.freeze(Object.fromEntries([
+  ["times","×"],["cdot","·"],["div","÷"],["pm","±"],["mp","∓"],["le","≤"],["leq","≤"],
+  ["ge","≥"],["geq","≥"],["approx","≈"],["simeq","≃"],["equiv","≡"],["neq","≠"],["ne","≠"],
+  ["propto","∝"],["infty","∞"],["angle","∠"],["parallel","∥"],["perp","⊥"],["circ","∘"],
+  ["degree","°"],["to","→"],["rightarrow","→"],["leftarrow","←"],["leftrightarrow","↔"],
+  ["Rightarrow","⇒"],["Leftrightarrow","⇔"],["therefore","∴"],["because","∵"],
+  ["sim","∼"],["ll","≪"],["odot","⊙"],["sum","∑"],["int","∫"],["partial","∂"],["nabla","∇"],["ldots","…"],["cdots","⋯"],
+  ["ell","ℓ"],["%", "%"],["#","#"],["{","{"],["}","}"],["|","‖"]
+]));
+const rootTag=(s,display)=>'<math xmlns="'+MATH_NS+'" display="'+(display?"block":"inline")+'">'+s+"</math>";
+// Conservative, bounded expression grammar. Unsupported commands, mismatched groups,
+// incomplete fractions/scripts etc. HOLD the entire expression; never guess missing tokens.
+export function pastMathML(source,display=false){
+  if(typeof source!=="string"||!source.trim()||source.length>2048)return null;
+  let i=0, budget=800, depth=0;
+  const space=()=>{while(/\s/u.test(source[i]??"!"))i++;};
+  function group(){
+    space();if(source[i++]!=="{")failMath();
+    const body=list("}");if(!body)failMath();return tag("mrow",body);
+  }
+  function literal(){
+    space();if(source[i++]!=="{")failMath();
+    const j=source.indexOf("}",i);if(j<0)failMath();const raw=source.slice(i,j);
+    if(!raw||/[{}\\$^_\u0000-\u001f]/u.test(raw))failMath();
+    i=j+1;return raw;
+  }
+  function command(){
+    const m=/^[A-Za-z]+|^[^A-Za-z]/u.exec(source.slice(i));
+    if(!m)failMath();i+=m[0].length;return m[0];
+  }
+  function atom(single=false){
+    if(--budget<0)failMath();let ch=source[i];
+    if(ch==="{")return group();
+    if(ch==="\\"){
+      i++;const cmd=command();
+      if(Object.hasOwn(Greek,cmd))return tag("mi",Greek[cmd]);
+      if(Object.hasOwn(ops,cmd))return tag("mo",xmlText(ops[cmd]));
+      if(["frac","dfrac","tfrac"].includes(cmd))return tag("mfrac",group()+group());
+      if(cmd==="sqrt"){
+        space();let index;if(source[i]==="["){i++;index=list("]");if(!index)failMath();}
+        const rad=group();return index?tag("mroot",rad+tag("mrow",index)):tag("msqrt",rad);
+      }
+      if(["text","textrm","operatorname"].includes(cmd))return tag(cmd==="operatorname"?"mi":"mtext",xmlText(literal()));
+      if(["mathrm","mathbf","mathit"].includes(cmd))return '<mrow mathvariant="'+({mathrm:"normal",mathbf:"bold",mathit:"italic"})[cmd]+'">'+group()+'</mrow>';
+      if(["sin","cos","tan","cot","log","ln","exp","max","min","lim","det"].includes(cmd))return '<mi mathvariant="normal">'+cmd+"</mi>";
+      if(["vec","hat","bar","overline","dot","ddot"].includes(cmd)){const b=group();return '<mover accent="true">'+b+tag("mo",({vec:"→",hat:"^",bar:"¯",overline:"¯",dot:"˙",ddot:"¨"})[cmd])+"</mover>";}
+      if([",",":",";"," ","quad","qquad"].includes(cmd))return tag("mtext",({"quad":"\u2003","qquad":"\u2003\u2003"})[cmd]??"\u2009");
+      if(cmd==="left"||cmd==="right"){
+        // Never discard pair information or turn an unbalanced pair into a plausible formula.
+        if(cmd!=="left")failMath();
+        space();const l=source[i++],r={"(":")","[":"]","|":"|"}[l];if(!r)failMath();
+        const body=list("\\right");space();if(source[i++]!==r)failMath();
+        return tag("mrow",tag("mo",l)+body+tag("mo",r));
+      }
+      failMath();
+    }
+    if(/[0-9]/u.test(ch??"!")){
+      const n=single?ch:/^\d+(?:\.\d+)?/.exec(source.slice(i))[0];i+=n.length;return tag("mn",n);
+    }
+    if(/[A-Za-z\u0370-\u03ffµΩℓ]/u.test(ch??"!")){i++;return tag("mi",xmlText(ch));}
+    if(ch==="("||ch==="["){i++;const end=ch==="("?")":"]";const body=list(end);return tag("mrow",tag("mo",ch)+body+tag("mo",end));}
+    if(ch&&"+-−=×÷*/:.,|<>±∓≈≠≡≤≥∥∞∠°%→⇒·∙′″!∑∫∂√〜".includes(ch)){i++;return tag("mo",xmlText(ch));}
+    failMath();
+  }
+  function list(end){
+    if(++depth>24)failMath();let s="";
+    while(i<source.length){space();if(i===source.length)break;
+      if(end&&source.startsWith(end,i)){i+=end.length;depth--;return s;}
+      // A printed degree without a quantity (e.g. a bracketed unit or {}^\circ)
+      // is not an unknown variable. Preserve an explicit empty base on isotope scripts.
+      let a;
+      if(source.startsWith("{}",i)&&/[_^]/u.test(source[i+2]??"!")){i+=2;a="<mrow></mrow>";}
+      else if(source[i]==="^"&&/^(?:\^\\circ(?![A-Za-z])|\^\{\\circ\})/u.test(source.slice(i)))a="<mrow></mrow>";
+      else a=atom();
+      let sub,sup;space();
+      while(source[i]==="_"||source[i]==="^"||source[i]==="'"){
+        if(source[i]==="'"){if(sup)failMath();let n=0;while(source[i]==="'"){i++;n++;}if(n>4)failMath();sup=tag("mo","′".repeat(n));space();continue;}
+        const op=source[i++];space();
+        // In TeX an unbraced signed or parenthesized "script" takes only its
+        // first token. Refuse that ambiguous notation rather than imply the
+        // whole following expression is superscripted. Bare calculator input
+        // is separately recognized and explicitly grouped before this stage.
+        if(/^[+−(\[)-]/u.test(source.slice(i)))failMath();
+        const arg=source[i]==="{"?group():atom(true);
+        if(op==="_"){if(sub)failMath();sub=arg;}else{if(sup)failMath();sup=arg;}space();
+      }
+      if(sub&&sup)a=tag("msubsup",a+sub+sup);else if(sub)a=tag("msub",a+sub);else if(sup)a=tag("msup",a+sup);s+=a;
+    }
+    depth--;if(end)failMath();return s;
+  }
+  try{const body=list("");return body?rootTag(tag("mrow",body),display):null;}catch{return null;}
+}
+
+// Pinned display-overlays use a stricter closed vocabulary than the runtime emitter:
+// just the math namespace, text leaves and approved layout nodes, no attributes/annotations.
+function safePinnedMath(s){
+  if(typeof s!=="string"||s.length>16000||!s.startsWith('<math xmlns="'+MATH_NS+'">')||!s.endsWith("</math>"))return false;
+  const inner=s.slice(('<math xmlns="'+MATH_NS+'">').length,-7);
+  const re=/<(\/?)(mrow|mi|mn|mo|mtext|mfrac|msqrt|msup|msub|msubsup|mover)>|[^<]+/gy;
+  const leaf=n=>["mi","mn","mo","mtext"].includes(n);
+  const arity={mfrac:2,msup:2,msub:2,msubsup:3,mover:2};
+  const st=[];let pos=0,roots=0,count=0;
+  while(pos<inner.length){const m=re.exec(inner);if(!m||m.index!==pos||++count>1500)return false;pos=re.lastIndex;
+    if(m[2]){
+      if(m[1]){const top=st.pop();if(top?.name!==m[2]||!top.children||(arity[top.name]&&top.children!==arity[top.name]))return false;}
+      else{if(st.length>=32||leaf(st.at(-1)?.name))return false;if(st.length)st.at(-1).children++;else roots++;st.push({name:m[2],children:0});}
+    }else{if(!leaf(st.at(-1)?.name)||/[\u0000-\u001f\u007f>]|&(?!amp;|lt;|gt;)/u.test(m[0]))return false;st.at(-1).children++;}
+  }return roots>0&&!st.length;
+}
+const closeOf={"$":"$","$$":"$$","\\(":"\\)","\\[":"\\]"};
+// Undelimited DB text is frequently a mix of prose, ordinary parentheses, and a
+// single annotated symbol. Convert only the explicitly delimited *atom*, not the
+// following operators/parentheses; guessing the boundaries changes correct formulas.
+function bareMath(s,pos,token){
+  let i=pos+token.length;const groups=[];
+  function group(open,close){
+    if(s[i]!==open)return false;
+    let n=1;i++;
+    while(i<s.length&&n){
+      const c=s[i];if(c==="\n"||c==="\r"||c==="$"||/[。！？]/u.test(c))break;
+      if(c==="\\"){i+=Math.min(2,s.length-i);continue;}
+      i++;if(c===open)n++;if(c===close)n--;
+    }return true;
+  }
+  function macro(cmd){
+    if(cmd==="\\left"){
+      const j=s.indexOf("\\right",i);if(j>=0&&j-i<=2048){i=j+6;if(i<s.length)i++;}return;
+    }
+    if(cmd==="\\sqrt")group("[","]");
+    while(group("{","}")){}
+  }
+  if(token.startsWith("\\"))macro(token);
+  while(s[i]==="_"||s[i]==="^"){
+    i++;if(group("{","}"))continue;
+    // Outside TeX delimiters, the DB uses ordinary calculator notation:
+    // 10^-12, r_12, x^(1/2). Group the entire written numeric token; the TeX
+    // rule of a one-token script would silently turn 10^12 into 10¹ × 2.
+    const start=i,n=/^[+−-]?\d+(?:\.\d+)?/u.exec(s.slice(i));
+    if(n){i+=n[0].length;groups.push([start,i]);continue;}
+    if(s[i]==="("){group("(",")");groups.push([start,i]);continue;}
+    const m=/^\\[A-Za-z]+/.exec(s.slice(i));if(m){i+=m[0].length;macro(m[0]);continue;}
+    if(/[A-Za-z0-9α-ωΑ-Ω]/u.test(s[i]??"!")){i++;continue;}
+    break;
+  }
+  while(s[i]==="'")i++;
+  let tex="",last=pos;for(const [a,b] of groups){tex+=s.slice(last,a)+"{"+s.slice(a,b)+"}";last=b;}
+  return {end:i,math:pastMathML(tex+s.slice(last,i))};
+}
+function mathRuns(text){
+  if(typeof text!=="string"||!text)return;
+  const re=/\$\$?|\\[()[\]]|[A-Za-z0-9α-ωΑ-Ω]+(?=[_^](?:[({]|\\[A-Za-z]|[+−-]?[0-9]|[A-Za-z](?![A-Za-z])))|\\[A-Za-z]+|<math(?=[\s>])/ug;
+  let pos=0,m,found=false;const out=[];
+  const addPlain=s=>{if(s)out.push({text:s});};
+  while((m=re.exec(text))){
+    found=true;let i=m.index,at=i+m[0].length,math=null,end=at;
+    addPlain(text.slice(pos,i));
+    if(m[0]==="<math"){
+      const j=text.indexOf("</math>",at);
+      if(j>=0){end=j+7;const val=text.slice(i,end);if(safePinnedMath(val))math=val;}
+    }else if(Object.hasOwn(closeOf,m[0])){
+      const j=text.indexOf(closeOf[m[0]],at);
+      if(j>=0){end=j+closeOf[m[0]].length;math=pastMathML(text.slice(at,j),["$$","\\["].includes(m[0]));}
+      else{ // Preserve the surrounding sentence, do not hide it with an unmatched opener.
+        const stop=/[\n\r。、！？ぁ-んァ-ン一-龯]/u.exec(text.slice(at));
+        end=stop?at+stop.index:text.length;
+      }
+    }else if(m[0]!=="\\)"&&m[0]!=="\\]"){
+      ({end,math}=bareMath(text,i,m[0]));
+    }
+    out.push(math?{mathml:math}:{hold:true});re.lastIndex=pos=end;
+  }
+  if(!found)return;addPlain(text.slice(pos));return out;
+}
+function pinnedRuns(runs){
+  if(!Array.isArray(runs)||!runs.length||runs.length>512)return null;
+  return runs.flatMap(v=>{
+    if(v&&Object.keys(v).length===1&&typeof v.text==="string")return mathRuns(v.text)??[{text:v.text}];
+    if(v&&Object.keys(v).length===1&&safePinnedMath(v.mathml))return [{mathml:v.mathml}];
+    return [{hold:true}];
+  });
+}
+function field(dest,k,runsName,source){
+  const runs=pinnedRuns(source?.[runsName])??mathRuns(dest[k]);if(!runs)return;
+  dest[runsName]=runs;dest[k]=runs.map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("");
+}
+function vector(dest,k,name){
+  if(!Array.isArray(dest[k]))return;
+  const runs=dest[k].map(text=>mathRuns(text)??null);
+  if(runs.some(Boolean)){dest[name]=runs;dest[k]=dest[k].map((text,i)=>runs[i]?.map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("")??text);}
+}
+function trimProducerPrefix(text,r){
+  if(typeof text!=="string")return {stem:text};
+  // Reproduce only the exact assembler chain; arbitrary occurrences in an original stem survive.
+  const start=/^(?:公式筆記|DB原典（公式PDF未照合）)　/u.exec(text);
+  if(!start)return {stem:text};
+  let s=text.slice(start[0].length),old=false,section,lawUnverified=false;
+  if(r.year<2003&&s.startsWith("旧形式・演習配点（1欄5点）　")){s=s.slice("旧形式・演習配点（1欄5点）　".length);old=true;}
+  if(r.subject==="law"&&s.startsWith("現行法令未確認（改正注意）　")){s=s.slice("現行法令未確認（改正注意）　".length);lawUnverified=true;}
+  if(old&&/^[AB]問題　/u.test(s)){section=s[0];s=s.slice("B問題　".length);}
+  return {stem:s,section,lawUnverified};
+}
+export function pastSourceMetadata(stem,record){
+  const c=trimProducerPrefix(stem,record);
+  return {...(c.section?{section:c.section}:{}),...(c.lawUnverified?{pastLawUnverified:true}:{})};
+}
+export function presentPaper(questions,sourceRows,record){
+  for(const [i,q] of questions.entries()){
+    const raw=sourceRows?.[i];const clean=trimProducerPrefix(q.stem,record);q.stem=clean.stem;
+    if(clean.lawUnverified||raw?.pastLawUnverified===true)q.pastLawUnverified=true;
+    if(clean.section)q.section=clean.section;
+    else if(["A","B"].includes(raw?.section))q.section=raw.section;
+    const stem=q.stem;field(q,"stem","stemRuns",raw);
+    for(const [j,p] of q.parts.entries()){
+      const src=raw?.parts?.[j];const duplicate=q.parts.length===1&&typeof stem==="string"&&stem.length>0&&p.prompt===stem&&
+        !src?.promptRuns;
+      if(duplicate)p.prompt="";else field(p,"prompt","promptRuns",src);
+      vector(p,"columns","columnRuns");
+      p.choices.forEach((c,k)=>{field(c,"text","textRuns",src?.choices?.[k]);vector(c,"cells","cellRuns");});
+    }
+  }
+}

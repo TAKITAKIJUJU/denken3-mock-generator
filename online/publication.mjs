@@ -1,7 +1,8 @@
-import {ownerPapers,planPaper,readPaper} from "./owner-past.mjs";
+import {presentPast} from "./past-presentation.mjs";
+import {ownerPapers,planPaper,readPaper,presentPaper,pastSourceMetadata} from "./owner-past.mjs";
 // An additional allow-list, never a substitute for the catalog's authorization.
 // The immutable catalog digest pins the course positions as well as the members.
-export function publication(records = [], clock = () => new Date(), resumeOnly = []) {
+export function publication(records = [], clock = () => new Date(), resumeOnly = [], presentationPin = null) {
   const modes={past:"A",annual:"C",original:"D",topic:"E"};
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
   function offers(pin,catalog,auth) {
@@ -56,5 +57,9 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
       if(record.subject==="law") key.legal={basis:item.basis||"現行法令未確認（改正注意）",day:record.referenceDay||"未確認",...(record.unverified_law?{unverified:true}:{})};
     }
   }
-  return {offers,match,matchStarted,title,enrich,readPaper,planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
+  return {offers,match,matchStarted,title,enrich,readPaper,presentPaper,
+    presentPast:async(env,record,plan,rows)=>{
+      const out=await presentPast(env.BANK,presentationPin,record,plan,rows);
+      return out===rows?rows:out.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
+    },planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }

@@ -9,10 +9,10 @@ const root=fileURLToPath(new URL("./",import.meta.url));
 const host="denken3-final.test";
 const origin="https://"+host;
 export const runtimeModules=[
-  "personal-entry","owner-natural","owner-auth","passkey","track-a-owner","track-a-ui","worker","browser-owner","contracts","plans","assembly","analysis","past-history","completion-study",
+  "personal-entry","owner-natural","owner-auth","passkey","track-a-owner","track-a-ui","worker","browser-owner","contracts","plans","assembly","analysis","past-history","past-presentation","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
-export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture}){
+export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture,deferPastDiscardMigration=false,enableTestModuleRollback=false}){
   // Production-shaped URL only for synthetic Miniflare bindings. Never a real request.
   const localHost=ownerProductionFixture ? "cbt.tshr-admin.com" : host;
   const localOrigin="https://"+localHost;
@@ -47,7 +47,7 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
   const instance=new Miniflare(options);
   try{
     const db=await instance.getD1Database("DB"),bucket=await instance.getR2Bucket("BANK");
-    for(const f of (await readdir(join(root,"migrations"))).filter(x=>x.endsWith(".sql")).sort()){
+    for(const f of (await readdir(join(root,"migrations"))).filter(x=>x.endsWith(".sql")&&(!deferPastDiscardMigration||x!=="0010_past_discard_audit.sql")).sort()){
       const m=await readFile(join(root,"migrations",f),"utf8");
       await db.batch(m.split(/;(?!\s*END;)/).map(x=>x.trim()).filter(Boolean).map(s=>db.prepare(s)));
     }
@@ -84,6 +84,9 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
         options.bindings={...options.bindings,PERSONAL_V25_SUPPLY:value};
         return instance.setOptions(options);
       }}:{}),
+      ...(enableTestModuleRollback?{replaceTestModules:modules=>instance.setOptions({...options,modules:Object.entries(modules).map(([name,contents])=>({
+        type:"ESModule",path:resolve(root,name),contents
+      }))})}:{}),
       mountC:digest=>instance.setOptions({...options,bindings:{...options.bindings,PERSONAL_C_PIN:digest}}),
       close:()=>instance.dispose()};
   }catch(e){await instance.dispose();throw e;}

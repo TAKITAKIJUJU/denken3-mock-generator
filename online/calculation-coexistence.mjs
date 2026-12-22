@@ -71,6 +71,9 @@ export async function legacyResume(mf,owner,catalog,legacy,cookie,post){
   const db=await mf.getD1Database("DB"),now=Math.floor(Date.now()/1000),id=randomUUID();
   await db.prepare("INSERT INTO attempts(id,owner,nonce,intent,plan,label,started,deadline) VALUES(?,?,?,?,?,?,?,?)")
     .bind(id,hash(cookie.split("=")[1]),randomUUID(),"{}",JSON.stringify(plan),plan.label,now,now+5400).run();
+  // Unsubmitted does not mean discardable: this is a frozen route-1 mock, not a past paper.
+  const refused=await post("discard",{id,write_version:0,confirm:true});
+  assert.equal(refused.status,409);
   const response=await post("session",{id});
   assert.equal(response.status,200);
   assert.equal((await response.json()).view.questions.length,18);

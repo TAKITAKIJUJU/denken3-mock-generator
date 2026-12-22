@@ -961,6 +961,46 @@ function openPastScoreHistory(options = "all") {
   });
 }
 
+function emptyPastAttempt(item) {
+  return item.pastAttempt === true && !item.result && item.answeredCount === 0;
+}
+
+// This is deliberately an explicit action on a single stored, unsubmitted attempt.
+// The server rechecks the owner, submitted state and write version transactionally.
+function confirmDiscardPast(item) {
+  if (offline || item.pastAttempt !== true || item.result || item.canDiscard !== true ||
+      !Number.isSafeInteger(item.write_version) || !Number.isSafeInteger(item.answeredCount)) return;
+  createDialog("この中断記録を破棄しますか", "sheet", (inner, dialog) => {
+    element("p", item.label, inner);
+    element("p", "回答済み " + item.answeredCount + "欄。この受験の回答・見直しの印は元に戻せません。他の受験や提出済みの成績は変わりません。", inner);
+    button(inner, "破棄せず戻る", () => dialog.close(), true);
+    const discard = button(inner, "この1件を破棄する", async () => {
+      if (!dialog.open || discard.disabled) return;
+      discard.disabled = true;
+      let message;
+      try {
+        const result=await api("discard", {id:item.id,write_version:item.write_version,confirm:true});
+        if (result.discarded!==true) throw Error("discard not confirmed");
+        message="指定した中断記録を破棄しました。";
+      } catch (e) {
+        message=e.status===409 ? "別の端末で回答・提出が更新されました。変更せず、最新の一覧を表示します。" :
+          "破棄の完了を確認できません。一覧を更新します。";
+      }
+      dialog.close();
+      showMessage(message);
+      await home({keepMessage:true});
+    });
+  });
+}
+
+function emptyPastManagement(parent,rows) {
+  if (!rows.length) return;
+  const box=element("details",undefined,parent);
+  box.className="home-section empty-past-records";
+  element("summary","回答0件の中断記録（"+rows.length+"件）",box);
+  historyRows(box,rows,"未回答の記録");
+}
+
 function historyRows(parent, rows, title) {
   const section = element("section", undefined, parent);
   const heading = element("h2", title, section);
@@ -984,8 +1024,13 @@ function historyRows(parent, rows, title) {
       try {await api("material-life",{id:item.id,action:"finish",revision:item.retention.revision}); await home();}
       catch {showMessage("削除完了を確認できません。履歴は保持されています。");}
     });
-    if (item.available === false) element("span", item.result ? state ? "成績保持" : "旧版の得点記録" : "再開不可", line);
-    else button(line, item.result ? "結果を表示" : "再開", () => open(item.id, false), !item.result);
+    const managed=item.pastAttempt===true && !offline && !item.result && item.canDiscard===true &&
+      Number.isSafeInteger(item.write_version) && Number.isSafeInteger(item.answeredCount);
+    const controls=managed?element("div",undefined,line):line;
+    if(managed) controls.className="record-actions";
+    if (item.available === false) element("span", item.result ? state ? "成績保持" : "旧版の得点記録" : "再開不可", controls);
+    else if (!emptyPastAttempt(item)) button(controls, item.result ? "結果を表示" : "再開", () => open(item.id, false), !item.result);
+    if (managed) button(controls,"中断記録を破棄",()=>confirmDiscardPast(item));
   }
 }
 
@@ -1045,7 +1090,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
 }
 
 function resumeRows(history) {
-  const interrupted = history.filter(s => !s.result && s.available !== false);
+  const interrupted = history.filter(s => !s.result && s.available !== false && !emptyPastAttempt(s));
   if (interrupted.length) historyRows(app, interrupted, "受験を再開");
 }
 
@@ -1100,14 +1145,16 @@ function fixedCourses() {
 }
 
 function historyPanel(history, before) {
-  historyRows(app, history.filter(s => s.result || s.available === false), "受験履歴");
+  historyRows(app, history.filter(s => !emptyPastAttempt(s) && (s.result || s.available === false)), "受験履歴");
+  emptyPastManagement(app,history.filter(emptyPastAttempt));
   if (before) {
     const more = button(app, "以前の履歴を表示", async () => {
       more.disabled = true;
       try {
         const page = await api("history?before=" + encodeURIComponent(before));
         if (!more.isConnected) return;
-        historyRows(app, page.history, "以前の受験履歴");
+        historyRows(app, page.history.filter(s=>!emptyPastAttempt(s)), "以前の受験履歴");
+        emptyPastManagement(app,page.history.filter(emptyPastAttempt));
         before = page.before;
         if (before) app.append(more);
         else more.remove();
@@ -1874,6 +1921,54 @@ function safeMarkup(text, parent, name = "") {
   else parent.append(wrapper);
 }
 
+// Native MathML only. Never parse source prose as HTML or accept URL/handling attributes.
+// Preserving individual text runs also avoids font-dependent TeX display on older phones.
+function inlineFormula(markup) {
+  if (typeof markup!=="string" || markup.length>32768 || /<[!?]/u.test(markup)) return null;
+  const ns="http://www.w3.org/1998/Math/MathML";
+  const tags=new Set(["math","mi","mn","mo","mtext","mrow","mfrac","msqrt","mroot","msub","msup","msubsup",
+    "mover","munder","munderover","mspace","mtable","mtr","mtd","mstyle","mfenced"]);
+  const root=new DOMParser().parseFromString(markup,"application/xml").documentElement;
+  function clean(n,depth) {
+    if (depth>64) return false;
+    if (n.nodeType===Node.TEXT_NODE) return true;
+    if (n.nodeType!==Node.ELEMENT_NODE || n.namespaceURI!==ns || !tags.has(n.localName) ||
+        (depth===0)!==(n.localName==="math")) return false;
+    for (const {name,value} of n.attributes) {
+      if (depth===0 && name==="xmlns" && value===ns) continue;
+      if (depth===0 && name==="display" && ["block","inline"].includes(value)) continue;
+      if (["stretchy","fence","separator","accent","accentunder","displaystyle"].includes(name) && ["true","false"].includes(value)) continue;
+      if (name==="mathvariant"&&["normal","italic","bold","bold-italic","double-struck","sans-serif"].includes(value)) continue;
+      if (n.localName==="mo" && name==="form"&&["prefix","infix","postfix"].includes(value)) continue;
+      if (n.localName==="mspace" && name==="width"&&/^[0-9](?:\.[0-9]{1,4})?em$/.test(value)) continue;
+      if (n.localName==="mfenced" && ["open","close","separators"].includes(name) && /^[()[\]{},;| ]{0,8}$/u.test(value)) continue;
+      return false;
+    }
+    return [...n.childNodes].every(x=>clean(x,depth+1));
+  }
+  return root && clean(root,0) ? document.importNode(root,true) : null;
+}
+function appendDisplayRuns(parent,text,runs) {
+  if (runs===undefined || runs===null) {parent.append(document.createTextNode(text||""));return;}
+  const hold=()=>{element("span","数式表示保留（原典照合が必要です）",parent).className="math-hold";};
+  if (!Array.isArray(runs) || !runs.length || runs.length>512) {hold();return;}
+  for (const r of runs) {
+    if (r && Object.keys(r).length===1 && typeof r.text==="string") {parent.append(document.createTextNode(r.text));continue;}
+    const m=r && Object.keys(r).length===1 && inlineFormula(r.mathml);
+    if (!m) {hold();continue;}
+    const el=element("span",undefined,parent);el.className="source-math";el.append(m);
+  }
+}
+function sameDisplayedPrompt(q,p) {
+  // Do not collapse a genuinely different sub-question or two formula placeholders.
+  const clean=s=>String(s||"").normalize("NFC").trim().replace(/\s+/gu," ");
+  if (!clean(q.stem) || clean(q.stem)!==clean(p.prompt)) return false;
+  const a=q.stemRuns,b=p.promptRuns;
+  if (!a&&!b) return true;
+  if (a?.some(r=>r?.hold)||b?.some(r=>r?.hold)) return false;
+  return Array.isArray(a)&&Array.isArray(b)&&JSON.stringify(a)===JSON.stringify(b);
+}
+
 function addTable(p, parent) {
   if (!p.columns.length) return;
   const wrap = element("div");
@@ -1882,12 +1977,16 @@ function addTable(p, parent) {
   wrap.setAttribute("aria-label", "組合せ表");
   const table = element("table", undefined, wrap);
   const header = element("tr", undefined, element("thead", undefined, table));
-  for (const text of ["番号", ...p.columns]) element("th", text, header).scope = "col";
+  element("th","番号",header).scope="col";
+  p.columns.forEach((text,i)=>{
+    const th=element("th",undefined,header);th.scope="col";
+    appendDisplayRuns(th,text,p.columnRuns?.[i]);
+  });
   const body = element("tbody", undefined, table);
   for (const [index, entry] of p.choices.entries()) {
     const row = element("tr", undefined, body);
     element("th", String(index + 1), row).scope = "row";
-    for (const cell of entry.cells) element("td", cell, row);
+    entry.cells.forEach((cell,i)=>appendDisplayRuns(element("td",undefined,row),cell,entry.cellRuns?.[i]));
   }
   wrapMedia(wrap, parent, "組合せ表");
 }
@@ -1906,10 +2005,10 @@ function answerControls(p, target, enabled) {
     radio.checked = current.answers[p.slot] === radio.value;
     const body = element("span", undefined, label);
     body.className = "choice-body";
-    element("span", p.columns.length ? radio.value : radio.value + "　" + entry.text, body);
+    const choiceText=element("span",p.columns.length?radio.value:radio.value+"　",body);
+    if (!p.columns.length) appendDisplayRuns(choiceText,entry.text,entry.textRuns);
     safeMarkup(entry.math, body);
-    element("span", "✓", label).setAttribute("aria-hidden", "true");
-    label.lastElementChild.className = "choice-tick";
+    // The native checked radio and highlighted row already identify the selection.
     radio.addEventListener("change", () => {
       if (!canEdit()) {
         for (const input of choices.querySelectorAll("input")) input.checked = current.answers[p.slot] === input.value;
@@ -2086,7 +2185,7 @@ function renderReview(review, target, points) {
   const chosen = review.chosen;
   const correct = chosen === String(review.correct);
   element("summary", review.answerOnly ? "答え合わせ" : "解説", details);
-  const verdict = element("p", (correct ? "✓ 正解" : chosen ? "× 不正解" : "− 未回答") +
+  const verdict = element("p", (correct ? "正解" : chosen ? "不正解" : "未回答") +
     " · あなたの回答 " + (chosen || "なし") + " · 正答 " + review.correct +
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
@@ -2182,7 +2281,7 @@ function renderQuestion() {
   const caption = element("div", undefined, title);
   const heading = element("h2", questionName(q), caption);
   heading.id = "question-heading";
-  element("p", (q.optional ? "選択B" : q.parts.length === 2 || q.stem.includes("旧形式・演習配点（1欄5点）　B問題") ? "必須B" : "A問題") + " · " +
+  element("p", (q.optional ? "選択B" : q.section === "B" || (!q.section && q.parts.length === 2) ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
   if (!current.result) {
     const flag = button(title, "見直し", () => {
@@ -2192,15 +2291,15 @@ function renderQuestion() {
       else marks.add(q.number);
       current.flags = [...marks];
       flag.setAttribute("aria-pressed", marks.has(q.number));
-      flag.textContent = marks.has(q.number) ? "★ 見直し" : "☆ 見直し";
+      flag.textContent = marks.has(q.number) ? "見直し中" : "見直し";
       queueSave();
     });
     flag.className = "review-flag";
     flag.setAttribute("aria-label", "見直し");
     flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
-    flag.textContent = current.flags?.includes(q.number) ? "★ 見直し" : "☆ 見直し";
+    flag.textContent = current.flags?.includes(q.number) ? "見直し中" : "見直し";
   } else if (current.flags?.includes(q.number)) {
-    element("small", "★ 見直し", title).className = "flag";
+    element("small", "見直し中", title).className = "flag";
   }
   if (q.optional) {
     const box = element("div", undefined, article);
@@ -2216,7 +2315,9 @@ function renderQuestion() {
       if (index >= 0) button(box, "このB問題で再受験へ", () => startConfirmation(index, {question:q.number}));
     }
   }
-  element("p", q.stem, article);
+  if (q.pastLawUnverified === true)
+    element("p","出題当時の法令に基づく問題です。現行法令との一致は未確認です。",article).className="law-reference";
+  appendDisplayRuns(element("p",undefined,article),q.stem,q.stemRuns);
   safeMarkup(q.figure, article, "問題図");
   const partBlocks = [];
   if (q.parts.length > 1) {
@@ -2234,7 +2335,8 @@ function renderQuestion() {
       if (!current.result) element("small", "", partActions).dataset.partSlot = p.slot;
       button(partActions, "共通問題文へ", () => focusAt(heading));
     }
-    if (p.prompt) element("p", p.prompt, target);
+    if ((p.prompt || p.promptRuns?.length) && !sameDisplayedPrompt(q,p))
+      appendDisplayRuns(element("p",undefined,target),p.prompt,p.promptRuns);
     addTable(p, target);
     answerControls(p, target, !current.result && active(q));
     if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points);
