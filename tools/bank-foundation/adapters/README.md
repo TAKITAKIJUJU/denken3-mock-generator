@@ -31,5 +31,7 @@ python rebuild.py .test/wheels optional-cp312-linux.lock .test/new-venv isolated
 - [NetworkX isomorphism](https://networkx.org/documentation/stable/reference/algorithms/isomorphism.html)、[license](https://networkx.org/documentation/stable/license.html) はBSD-3-Clause。[RapidFuzz ratio](https://rapidfuzz.github.io/RapidFuzz/Usage/fuzz.html)、[license](https://github.com/rapidfuzz/RapidFuzz/blob/main/LICENSE) はMIT。個別の実ファイルも検証ログに記録。
 - [Lcapy overview](https://lcapy.readthedocs.io/en/latest/overview.html)、[licence](https://github.com/mph-/lcapy/blob/master/LICENCE)。LGPL系。採用時は固定する配布物・再配布形態と依存物の条件を確認。[OR-Tools CP-SAT](https://developers.google.com/optimization/cp/cp_solver)、[license](https://github.com/google/or-tools/blob/stable/LICENSE) はApache-2.0。これら2点について再配布許諾を一律判定していない。
 
-### Codexへの限定引継ぎ
+### 実装・検証の引き継ぎ
+
+通常の実装と検証はDotが担当する。[現行運用ルール](../../../AGENTS.md)
 日常の受験経路は変更不要。上記4件は既存の審査工程の**補助**として必要箇所だけを呼ぶ。未採用2件は、現行方式より効果が見込める回路・割当フィクスチャを先に用意する。候補版だけで自動承認せず、各依存をwheel単位で固定し、原典情報・別経路の立式・実教材・法令基準日・権限を従来手順で検証する。

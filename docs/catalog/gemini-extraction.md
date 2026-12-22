@@ -10,7 +10,7 @@ UTF-8のJSONオブジェクトを1つ作る。公開・送信が認められた�
 （`theory`・`power`・`law`）、`topic`、`source`、`problems` を持つ。
 理論の電子回路Bも含める。ページはPDFビューアの1始まりを使い、冊子に印刷された
 番号は原文側の追加情報とする。PDF SHA-256は実際に計算できる場合のみ記録し、
-`pdf_hash_verified` は省略する。Codex側で原本を読み取って照合する。
+`pdf_hash_verified` は省略する。Dotが原本を読み取って照合する。
 
 ## 各問題で提出する情報
 

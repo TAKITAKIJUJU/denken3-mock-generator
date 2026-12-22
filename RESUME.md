@@ -1,5 +1,7 @@
 # Astra 専門開発・隔離チェックポイント
 
+以下は過去の工程記録。現行v4の担当、対象ブランチ、非公開DriveへのSHA-256付きチェックポイントと再開手順は [AGENTS.md](AGENTS.md) に従う。
+
 基準 9557de839fc04d1cafe0617aec8b789ff9026c09。work が既存のため専用枝 astra/specialist-20261219。安全点は各節の直前 SHA と本ファイルを含むコミット（git log -1 --format=%H -- RESUME.md）。公開・正式承認・本番投入なし。main、ペース枝、正式DB、本人履歴、共有、DNS変更なし。非公開入力・成果・個別解答は Git 外。
 
 ## E1a 境界（直前は基準）

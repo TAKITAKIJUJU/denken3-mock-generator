@@ -17,7 +17,7 @@ bash setup-phase0.sh
 
 `demo` はレシピ2問、作問 JSON 2問、棄却確認1問を `jobs/phase0-r3/staging/` に
 用意します。`resume` は `state.json` とローカルの検証結果を読み、必要な問題から
-再開します。新しい作問は Codex または人が JSON を用意し、`python -m denken3 verify`
+再開します。新しい作問は Dot または人が JSON を用意し、`python -m denken3 verify`
 で診断を取得します。入力の修正には新しい問題 revision、固定試作の変更には別の模試ID
 を使います。新しい試行には `--job` と `--output` で別のディレクトリを選べます。
 
@@ -49,7 +49,9 @@ bash setup-phase0.sh
 理論・電力・法規の共通構造、検証、取込、再開手順は [原典カタログ](docs/catalog/README.md) を参照。
 Gemini Neon Task の分野別抽出には [抽出仕様](docs/catalog/gemini-extraction.md) を使用する。
 
-## 正式仕様と次のCodexセッション
+## 正式仕様と現行の引き継ぎ
+
+v4の担当・承認範囲・再開手順は [AGENTS.md](AGENTS.md)、最終開発範囲は [v4正式要件](docs/design/v4-requirements.md) を参照する。
 
 [正式原本 v3.0 研究監査補足版](電験三種_模試自動生成_Codex実装原本_v3.0_研究監査補足版.txt)と
 [v3.1 補足仕様](docs/design/2026-12-11-v3.1-supplement.md)を適用順に沿って参照する。
