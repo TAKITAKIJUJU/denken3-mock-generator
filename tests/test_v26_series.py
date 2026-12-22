@@ -102,3 +102,23 @@ def test_power_comparison_rotation():
         assert family in {g["family"] for g in form["majors"][:14]}
         project({"power":[form]})
         previous.append(family)
+
+
+def test_original_batch_raw_pins_and_flags():
+    from hashlib import sha256
+    from tools.v26_extend_theory import checked_batch, extend
+
+    batch = {s: [dict(schema="natural-mock/v2.6", subject=s, as_of=DATE, majors=[{}]*n)]
+             for s, n in (("law", 13), ("power", 17), ("theory", 18))}
+    raw = json.dumps(batch).encode()
+    config = dict(schema="denken3-v26-personal-release-v1", zipSha256=sha256(raw).hexdigest(),
+                  releases={s: {"forms": 1} for s in batch})
+    releases = json.dumps(config).encode()
+    pin = sha256(releases).hexdigest()
+    assert checked_batch(raw, releases, pin) == batch
+    for args in ((raw+b" ", releases, pin), (raw, releases+b" ", pin), (raw, releases, "0"*64)):
+        with pytest.raises(ValueError, match="HOLD"):
+            checked_batch(*args)
+    for flags in ([False]*17, [0]*18):
+        with pytest.raises(ValueError, match="flags"):
+            extend(batch, {"20260322": flags, "20260830": [True]*18}, 1)

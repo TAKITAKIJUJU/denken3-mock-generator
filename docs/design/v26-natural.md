@@ -29,7 +29,7 @@ comparison = evaluate_holdout(form, split)
   渡す場合は `calculations` に同じ形式の信頼済みプロセス内データを渡す。
   `metadata` を渡すと登録した family だけを使用。値は (topic, difficulty, minutes)。
   未指定時は既存 workload の作業段階、未登録の A は与条件数、B は標準8分で推定。
-  `previous` に先行回で使った family 名を渡すと再使用を禁止。1回ずつ編成する。
+  `previous` に先行回で使った family 名を渡すと再使用を禁止。複数回を同時に編成する場合は `generate_series` に count を渡す。
 - 同一 family は1回、同一 topic は2問まで、隣接と理論問16→18の連続を禁止。
   序盤3問は basic、中盤は過半数を standard / stretch、最低1問を stretch、A 末尾3問に
   basic を残す。採点経路ごとに stretch は最大4問、推定所要時間は試験時間の75%以上、
@@ -85,8 +85,10 @@ Card は `knowledge.Card.model_json_schema()` で取得できる。列の追加�
   support（excerpt 内の連続した根拠箇所）、reason（この肢固有の理由）を持たせる。
   正解条件を満たす肢1個以上、満たさない肢4個以上が必要。自由文での事実追加を許可しない。
   出力は元カードのハッシュを参照する。カード原本は生成物と分離し、取込時にも再照合する。
-- 法規 B の formulas は `diagrams.FORMULAS` の3キーごとに原理の Source を用意する。
-  excerpt に登録済みの式を含める。単位・適用範囲を照合した原理台帳を使う。
+- 法規 B の formulas は `diagrams.FORMULAS` の対象系列ごとに原理の Source を用意する。
+  従来の単回生成は `diagrams.ORIGINAL` の3キーを使用し、excerpt に登録式を含める。
+  追加6系列は `law_pairs.RULES` の version、locator、formula をそれぞれ同名の版・参照箇所・excerpt に完全一致させる。
+  [法規3回編成の適用範囲と検証記録](v26-law-series.md)を参照。
 
 各パスは別会話で直前の判定・推論を渡さない。同じローカルモデルを使うので、監査は
 別モデルや専門家による承認とは区別する。合格品だけを `runs/{A,B}/<実行ハッシュ>/`

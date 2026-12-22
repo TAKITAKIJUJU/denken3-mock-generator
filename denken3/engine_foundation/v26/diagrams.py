@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 
 import sympy as sp
 
+from . import law_pairs
 from .comparisons import SERIES, TABLES, readings, make_pair
 from .explanations import facility_explanations, reading_explanation
 from .knowledge import Source, digest
@@ -16,12 +17,13 @@ A = {"power": {"single": "distribution", "load": "thermal", "sending": "transmis
 for _subject, _series in SERIES.items():
     A[_subject].update({k: TABLES[k][0] for k in _series if k in TABLES})
 
-FORMULAS = {
+ORIGINAL = {
     "transformer": "Pavg=E/T;LF=Pavg/Pmax",
     "network": "P=sum(Pi);I=P/U",
     "loss": "Ploss=I^2*R;E=Ploss*t",
 }
 
+FORMULAS = {**ORIGINAL, **{k: r.formula for k, r in law_pairs.RULES.items()}}
 
 def svg(kind, seed):
     rng = Random(seed)
@@ -43,7 +45,15 @@ def svg(kind, seed):
         attr = f' data-quantity="{key}"' if key else ""
         els.append(f'<text x="{x}" y="{y}" text-anchor="middle"{attr}>{s}</text>')
 
-    if kind in TABLES:
+    if kind in law_pairs.RULES:
+        for i, (key, label, value) in enumerate(zip("xy", law_pairs.RULES[kind].inputs,
+                                                     law_pairs.inputs(kind, k), strict=True)):
+            name, unit = label.split()
+            y = 58 + 62*i
+            line(f"10,{y+24} 310,{y+24}")
+            text(90, y, name)
+            text(245, y, f"{value} {unit}", key)
+    elif kind in TABLES:
         for y in (16, 60, 104, 148):
             line(f"10,{y} 310,{y}")
         for x in (10, 86, 192, 310):
@@ -181,6 +191,10 @@ def facility(kind, seed, registry, as_of, *, variant=0):
     if (source.kind != "principle" or source.as_of != as_of
             or FORMULAS[kind] not in source.excerpt):
         raise ValueError("unverified facility formula")
+    rule = law_pairs.RULES.get(kind)
+    if as_of != law_pairs.DAY or rule and (source.version != rule.version or source.locator != rule.locator
+                                          or source.excerpt != rule.formula):
+        raise ValueError("unverified law version or scope")
     # Cover every key position in a five-draw cycle. Stagger (b) by family
     # and cycle so three distinct B families need not share a position pair.
     order = list(range(5))
@@ -190,7 +204,12 @@ def facility(kind, seed, registry, as_of, *, variant=0):
     seed += variant
     image = svg(kind, seed)
     x = _values(image)
-    if kind == "transformer":
+    if rule:
+        if tuple(x.values()) not in [law_pairs.inputs(kind, k) for k in range(2, 9)]:
+            raise ValueError("outside reviewed design range")
+        first, second = (f"{name} [{unit}]" for name, unit in (t.split() for t in rule.targets))
+        a, transform, b, expr_a, expr_b = law_pairs.solve(kind, x["x"], x["y"])
+    elif kind == "transformer":
         first, second = "変圧器の日平均有効電力 [kW]", "日負荷率 [%]"
         a = x["low"] + (x["high"]-x["low"])*x["h"]/24
         transform = lambda v: 100*v/x["high"]
@@ -205,15 +224,19 @@ def facility(kind, seed, registry, as_of, *, variant=0):
         a = x["i"]**2*x["r"]/1000
         transform = lambda v: v*x["hours"]
         b = x["r"]*x["i"]/1000*(x["i"]*x["hours"])
-    shared = {"transformer": "図はある変圧器の日負荷曲線を示す。",
+    shared = rule.scope if rule else {"transformer": "図はある変圧器の日負荷曲線を示す。",
               "network": "図は二つの負荷を接続した直流母線を示す。",
               "loss": "図の直流線路に、示された電流が一定に流れる。"}[kind]
     p = _part(f"{shared} 図より、{first}に最も近いものを選べ。", image, a, seed, first_pos)
     q = _part(f"{shared} (a) の結果を用いて、{second}に最も近いものを選べ。", image, b, seed+17, second_pos)
     check_chain(a, p["choices"][p["answer_index"]]["text"], transform, b,
                 [c["text"] for c in q["choices"]], q["answer_index"])
-    p, q = (dict(field, status="candidate", gates_passed=True)
-            for field in facility_explanations(kind, x, p, q))
+    if rule:
+        fields = [law_pairs.explain(rule, part, i, x["x"], a, b, expr_a, expr_b)
+                  for i, part in enumerate((p, q))]
+    else:
+        fields = facility_explanations(kind, x, p, q)
+    p, q = (dict(field, status="candidate", gates_passed=True) for field in fields)
     return dict(id=digest([kind, seed, first_pos, second_pos, source.model_dump()]), family=kind, topic=kind,
                 subject="law", domain="facility_management", section="B", minutes=8, shared_stem=shared,
                 source_type="calculation", difficulty="standard", evidence=source.model_dump(),

@@ -33,8 +33,11 @@ python -m tools.production_cbt --manifest "$CURRENT" --resume-manifest "$PREVIOU
 BATCH は承認済みの3科目各1回の v2.6 元 JSON。FIGURES は理論の 20260322 と 20260830 の日付文字列をキーとし、各18大問の原典で図の有無を照合した真偽値配列を持つ JSON。2025年度を調整、2026年度を評価に使う。未確認の欄を false で埋めない。SEED は整数。
 
 ```sh
-python -m tools.v26_extend_theory "$BATCH" "$FIGURES" "$SEED" "$CANDIDATES"
+python -m tools.v26_extend_theory "$BATCH" "$FIGURES" "$SEED" "$CANDIDATES" \
+  "$OLD_MOCK/OWNER_NATURAL_V26_RELEASES.json" "$PREVIOUS_SHA256"
 ```
+
+PREVIOUS_SHA256 は承認時に別途保管した旧設定ファイルの生バイトの SHA-256。CLI はこの値を照合してから、旧設定の zipSha256 と BATCH の生バイトの SHA-256 を比較する。zipSha256 の対象は変換前の JSON であり、ZIP 化や JSON 再整形で値が変わる。各科目の manifest、admission にも同じ値があり、旧承認票の sourceSha256 と一致すること。これらの値と各オブジェクト自体のハッシュを取り違えない。CLI の検査は初回の入力照合に限定し、承認期限と各大問の再照合は従来どおり retainFirst が担当する。
 
 候補の状態は audit_pending。holdout_2026 の差分を確認し、過去問類似度、全選択経路の配点・正答位置、図、原典、2WAYを別途監査する。ホールドアウト結果で再調整しない。HOLD の場合は公開を止め、候補不足や入力の不一致を点検する。電力は知識カードの拡充・監査後に別途増刷する。
 

@@ -7,15 +7,15 @@ from shutil import which
 import pytest
 
 from denken3.engine_foundation.explanation2way import validate_explanation2way
-from denken3.engine_foundation.v26 import diagrams
+from denken3.engine_foundation.v26 import diagrams, law_pairs
 from denken3.engine_foundation.v26.explanations import knowledge_explanation, reading_explanation
 from denken3.engine_foundation.v26.knowledge import Card, compose, validate
 from tools.v25_theory_cbt_svg import project
 
 DATE = "2026-04-01"
 FORMULA_FIXTURES = {
-    k: dict(kind="principle", publication="試験用の数値例", locator="fixture",
-            version="1", as_of=DATE, excerpt=v, scope="合成例", reviewer="fixture", status="verified")
+    k: dict(kind="principle", publication="試験用の数値例", locator=law_pairs.RULES[k].locator if k in law_pairs.RULES else "fixture",
+            version=law_pairs.RULES[k].version if k in law_pairs.RULES else "1", as_of=DATE, excerpt=v, scope="合成例", reviewer="fixture", status="verified")
     for k, v in diagrams.FORMULAS.items()
 }
 

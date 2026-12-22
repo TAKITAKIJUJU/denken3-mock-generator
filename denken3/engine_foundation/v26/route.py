@@ -14,7 +14,8 @@ from ..sector_assembly import _sparse
 from ..explanation2way import validate_explanation2way
 from .assembly import assemble, assemble_many
 from .comparisons import SERIES
-from .diagrams import A, FORMULAS, facility, reading
+from .diagrams import A, ORIGINAL, FORMULAS, facility, reading
+from .law_pairs import DAY
 from .knowledge import Card, validate
 from .numeric import nearest
 
@@ -118,7 +119,11 @@ def generate_series(subject, *, count, seed, as_of, registry, drafts=(), formula
         raise ValueError("variant count")
     previous = set(previous)
     remaining = tuple(k for k in SERIES.get(subject, ()) if k not in previous)
-    if type(count) is not int or not 1 <= count <= (1 if subject == "law" else len(remaining)):
+    if subject == "law":
+        available = [k for k in FORMULAS if k not in previous]
+        if as_of != DAY or type(count) is not int or not 1 <= count <= len(available)//3:
+            raise ValueError("HOLD: invalid law date or insufficient distinct pairs")
+    elif type(count) is not int or not 1 <= count <= len(remaining):
         raise ValueError("HOLD: insufficient distinct comparisons")
     pool = []
     for row in drafts:
@@ -143,9 +148,12 @@ def generate_series(subject, *, count, seed, as_of, registry, drafts=(), formula
     if any(g["subject"] != subject for g in pool):
         raise ValueError("cross-subject draft")
     if subject == "law":
-        if formulas is None or not FORMULAS.keys() <= formulas.keys():
-            raise ValueError("missing reviewed facility sources")
-        for kind in FORMULAS:
+        if count == 1 and not previous:
+            available = list(ORIGINAL)
+        kinds = [k for k in available if formulas and k in formulas]
+        if len(kinds) < 3*count:
+            raise ValueError("HOLD: missing reviewed facility sources")
+        for kind in kinds:
             pool.extend(facility(kind, seed, formulas, as_of, variant=i) for i in range(variants))
     else:
         if calculations is None:
