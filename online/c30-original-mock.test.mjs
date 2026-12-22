@@ -112,7 +112,7 @@ test("production-shaped new B forwarding requires operator opt-in and stable own
       originalMock:cfg.malformed ? "not-an-admission-envelope" : originalMock});
     try{
       const cookie=cfg.unauthenticated?"":cfg.wrongHistory?
-        "__Host-cbt_private="+app.key+"; __Host-cbt_session="+"a".repeat(64):undefined;
+        "__Host-cbt_private="+app.sessionToken+"; __Host-cbt_session="+"a".repeat(64):undefined;
       const opts={extra:{"X-CBT-Mode-Version":"2"},cookie};
       const courses=await app.request("/api/courses",undefined,opts);
       if(cfg.unauthenticated){assert.equal(courses.status,404);continue;}

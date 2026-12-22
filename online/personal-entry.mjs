@@ -4,28 +4,21 @@ import * as ownerNatural from "./owner-natural.mjs";
 import {handler} from "./worker.mjs";
 import {browserCode,codeFormat} from "./browser-owner.mjs";
 import {handlePasskeyRequest} from "./passkey.mjs";
+import {hasPrivateSession,ownerPinConfigured,ownerSessionCookie,pinLockSeconds,verifyOwnerPin} from "./owner-auth.mjs";
+export {hasPrivateSession} from "./owner-auth.mjs";
 import * as study from "./completion-study.mjs";
 import * as life from "./material-life.mjs";
 import * as instant from "./personal-generation.mjs";
 import {components} from "./contracts.mjs";
 
 const hash=/^[a-f0-9]{64}$/;
-const cookieName="__Host-cbt_private";
 const headers={"X-Robots-Tag":"noindex, nofollow, noarchive","Cache-Control":"private, no-store",
   "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY",
   "Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const denied=()=>new Response("Unavailable",{status:404,headers});
-const login=(bad=false)=>new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>電験三種 CBT · 本人確認</title><style>:root{color-scheme:only light}html,body{background:#fff;color:#16264a;margin:0;padding:0;font:1rem/1.5 system-ui,-apple-system,sans-serif}main{box-sizing:border-box;max-width:24rem;margin:0 auto;padding:24px 16px 32px}h1{font-size:1.35rem;margin:0 0 4px;color:#102d49}.sub{margin:0 0 18px;font-size:.9rem;color:#465e73}.card{border:1px solid #c9d9e9;border-radius:12px;padding:16px;background:#fff;margin-bottom:14px}.alert{background:#fff0ec;color:#8c2414;border:1px solid #c95440;border-radius:10px;padding:10px;margin:0 0 14px;font-size:.9rem;font-weight:650}.status{background:#f4f8fc;color:#102d49;border:1px solid #c3d2e2;border-radius:10px;padding:10px;margin:10px 0 0;font-size:.88rem}.status[data-state=error]{background:#fff0ec;color:#8c2414;border-color:#c95440}label,input,button{display:block}label{font-size:.88rem;font-weight:700;color:#243b53;margin-bottom:6px}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit;border-radius:10px;touch-action:manipulation}input{padding:8px 10px;border:1px solid #8aa0b5;background:#fff;color:#16264a;margin:0 0 12px}button{padding:10px 14px;border:1px solid #155598;background:#fff;color:#103a60;font-weight:750;cursor:pointer}button.primary{background:#155598;color:#fff;border-color:#155598}button:active:not(:disabled){transform:translateY(1px) scale(.985)}button:disabled{opacity:.6}.hint{margin:8px 0 0;font-size:.78rem;color:#465e73}</style><main><h1>電験三種 CBT</h1><p class="sub">個人専用学習サイト</p>${bad?"<p class=alert role=alert>アクセスキーを確認してください。</p>":""}<section class="card"><button id="passkey-login-btn" class="primary" type="button" hidden>パスキーでログイン</button><p id="passkey-status" class="status" role="status" hidden></p><p class="hint">登録済みの端末では、生体認証や画面ロックでログインできます。</p></section><section class="card"><form method="post" action="/private-login"><label for="private">アクセスキー（初回登録・復旧用）</label><input id="private" name="key" type="password" autocomplete="current-password" required maxlength="64"><button type="submit">アクセスキーでログイン</button></form></section></main><script src="/passkey/login.js" defer></script></html>`,
-  {status:bad?401:200,headers:{...headers,"Referrer-Policy":"same-origin","Content-Type":"text/html; charset=utf-8"}});
-
-async function equal(a,b) {
-  if(!hash.test(a||"")||!hash.test(b||""))return false;
-  const enc=s=>new TextEncoder().encode(s);
-  const key=(s,op)=>crypto.subtle.importKey("raw",enc(s),{name:"HMAC",hash:"SHA-256"},false,[op]);
-  const msg=enc("denken3-private-web-v1");
-  const sig=await crypto.subtle.sign("HMAC",await key(a,"sign"),msg);
-  return crypto.subtle.verify("HMAC",await key(b,"verify"),sig,msg);
-}
+const login=(pinEnabled,status=200)=>new Response(`<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>電験三種 CBT · 本人確認</title><style>:root{color-scheme:only light}html,body{background:#fff;color:#16264a;margin:0;padding:0;font:1rem/1.5 system-ui,-apple-system,sans-serif}main{box-sizing:border-box;max-width:24rem;margin:0 auto;padding:24px 16px 32px}h1{font-size:1.35rem;margin:0 0 4px;color:#102d49}.sub{margin:0 0 18px;font-size:.9rem;color:#465e73}.card{border:1px solid #c9d9e9;border-radius:12px;padding:16px;background:#fff;margin-bottom:14px}.alert{background:#fff0ec;color:#8c2414;border:1px solid #c95440;border-radius:10px;padding:10px;margin:0 0 14px;font-size:.9rem;font-weight:650}.status{background:#f4f8fc;color:#102d49;border:1px solid #c3d2e2;border-radius:10px;padding:10px;margin:10px 0 0;font-size:.88rem}.status[data-state=error]{background:#fff0ec;color:#8c2414;border-color:#c95440}label,input,button{display:block}label{font-size:.88rem;font-weight:700;color:#243b53;margin-bottom:6px}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit;border-radius:10px;touch-action:manipulation}input{padding:8px 10px;border:1px solid #8aa0b5;background:#fff;color:#16264a;margin:0 0 12px}button{padding:10px 14px;border:1px solid #155598;background:#fff;color:#103a60;font-weight:750;cursor:pointer}button.primary{background:#155598;color:#fff;border-color:#155598}button:active:not(:disabled){transform:translateY(1px) scale(.985)}button:disabled{opacity:.6}.hint{margin:8px 0 0;font-size:.78rem;color:#465e73}</style><main><h1>電験三種 CBT</h1><p class="sub">個人専用学習サイト</p>${status===429?"<p class=alert role=alert>PINでのログインは一時停止中です。15分後に再試行できます。</p>":status===401?"<p class=alert role=alert>PINを確認してください。</p>":""}<section class="card"><button id="passkey-login-btn" class="primary" type="button" hidden>パスキーでログイン</button><p id="passkey-status" class="status" role="status" hidden></p><p class="hint">登録済みの端末では、生体認証や画面ロックでログインできます。</p></section>${pinEnabled?'<section class="card"><form method="post" action="/private-login"><label for="private">8桁のオーナーPIN</label><input id="private" name="pin" type="password" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" autocomplete="current-password" required><button type="submit">PINでログイン</button></form></section>':""}</main><script src="/passkey/login.js" defer></script></html>`,
+  {status,headers:{...headers,"Referrer-Policy":"same-origin","Content-Type":"text/html; charset=utf-8",
+    ...(status===429?{"Retry-After":String(pinLockSeconds)}:{})}});
 
 export async function authorizePersonal(catalog) {
   const fail={mode:"owner-personal",ok:false};
@@ -45,11 +38,6 @@ export async function authorizePersonal(catalog) {
   return {mode:"owner-personal",ok:true,ownerMembers,enforceDisplay:true};
 }
 
-export async function hasPrivateSession(req,env){
-  const matches=(req.headers.get("Cookie")||"").split(";").map(c=>c.trim()).filter(c=>c.startsWith(cookieName+"="));
-  return matches.length===1&&await equal(env.PERSONAL_KEY,matches[0].slice(cookieName.length+1));
-}
-
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
   const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
@@ -67,10 +55,11 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
         (!/^\d{13}$/.test(env.PERSONAL_UNTIL||"")||Number(env.PERSONAL_UNTIL)<=Date.now()||
           Number(env.PERSONAL_UNTIL)>Date.now()+3600000))return denied();
       const signedIn=await hasPrivateSession(req,env);
+      const pinEnabled=ownerPinConfigured(env);
       if(u.pathname==="/robots.txt")return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain"}});
-      if(u.pathname.startsWith("/passkey/"))return handlePasskeyRequest(req,env,{signedIn,headers,privateCookieName:cookieName});
+      if(u.pathname.startsWith("/passkey/"))return handlePasskeyRequest(req,env,{signedIn,headers});
       if(u.pathname==="/private-login"&&req.method==="POST"){
-        if(req.headers.get("origin")!==u.origin||req.headers.get("sec-fetch-site")==="cross-site"||
+        if(!pinEnabled||req.headers.get("origin")!==u.origin||req.headers.get("sec-fetch-site")==="cross-site"||
            req.headers.get("content-type")!=="application/x-www-form-urlencoded"||!req.body||
            !(await env.START_LIMIT.limit({key:"private-login"})).success)return denied();
         const input=req.body.getReader(),buf=new Uint8Array(96);let used=0;
@@ -80,14 +69,16 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           buf.set(value,used);used+=value.length;
         }
         const params=new URLSearchParams(new TextDecoder("utf-8",{fatal:true}).decode(buf.subarray(0,used)));
-        if([...params].length!==1 || !await equal(env.PERSONAL_KEY,params.get("key")))return login(true);
+        const pin=[...params].length===1?params.get("pin"):null;
+        const result=await verifyOwnerPin(env,pin);
+        if(result!=="ok")return login(true,result==="locked"?429:401);
         return new Response(null,{status:303,headers:{...headers,Location:"/",
-          "Set-Cookie":cookieName+"="+env.PERSONAL_KEY+"; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict"}});
+          "Set-Cookie":await ownerSessionCookie(env)}});
       }
       if(!signedIn){
         if(u.pathname==="/api/past-history")
           return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
-        return req.method==="GET"&&!u.pathname.startsWith("/api/")?login():denied();
+        return req.method==="GET"&&!u.pathname.startsWith("/api/")?login(pinEnabled):denied();
       }
       // Preserve the existing browser recovery identity on the production domain.
       // A newly authenticated browser defaults to the stable owner identity.

@@ -1,3 +1,4 @@
+import {migrateLocalPinLimit,pinFixture,sessionToken} from "./owner-auth-fixture.mjs";
 // Chromium 360x780 E2E verification for WebAuthn passkey registration & login
 // using CDP Virtual Authenticator and real Miniflare Worker (separate DB + PASSKEY_DB).
 import assert from "node:assert/strict";
@@ -78,6 +79,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
 
   const key = secret();
   const historyKey = secret();
+  const pinAuth = pinFixture();
 
   const mf = new Miniflare({
     cf: false,
@@ -93,6 +95,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
       PERSONAL_KEY: key,
       PERSONAL_HISTORY_KEY: historyKey,
       PERSONAL_OWNER: "yes",
+      ...pinAuth.bindings,
     },
     d1Databases: {DB: "pk-ui-history", PASSKEY_DB: "pk-ui-passkeys"},
     r2Buckets: {BANK: "pk-ui-bank"},
@@ -110,7 +113,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
     for (const file of (await readdir(new URL("./migrations/", u))).filter(x => x.endsWith(".sql")).sort()) {
       await db.batch((await read("migrations/" + file)).split(/;(?!\s*END;)/).map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
     }
-    const passkeyDb = await mf.getD1Database("PASSKEY_DB");
+    const passkeyDb = await migrateLocalPinLimit(mf);
     const pkSql = await read("passkey-migrations/0001_passkeys.sql");
     await passkeyDb.batch(pkSql.split(/;(?!\s*END;)/).map(s => s.trim()).filter(Boolean).map(s => passkeyDb.prepare(s)));
 
@@ -118,7 +121,7 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
     for (const [k, b] of bytes) await bucket.put("cbt/v1/" + k, b);
 
     // Seed one attempt for the shared owner history.
-    const ownerCookie = "__Host-cbt_private=" + key;
+    const ownerCookie = "__Host-cbt_private=" + await sessionToken(key);
     const api = async (path, doc = null) => {
       const res = await mf.dispatchFetch(origin + "/api/" + path, {
         method: doc ? "POST" : "GET",
@@ -215,9 +218,14 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
     assert(loginMetrics.minBtnHeight >= 44, `login minBtnHeight=${loginMetrics.minBtnHeight}`);
     assert(!/[★☆🏆🎯🔥]/.test(loginMetrics.bodyText));
 
-    // 2. Log in via access key first (initial enrollment flow).
-    await page.fill("#private", key);
-    await page.getByRole("button", {name: "アクセスキーでログイン"}).click();
+    // 2. Log in via PIN before enrolling this authenticator.
+    const submitPin = async pin => {
+      await page.fill("#private", pin);
+      const navigation = page.waitForNavigation({waitUntil:"domcontentloaded"});
+      await page.getByRole("button", {name: "PINでログイン", exact:true}).click();
+      return (await navigation).status();
+    };
+    assert.equal(await submitPin(pinAuth.pin), 200);
     await page.getByRole("button", {name: "パスキー管理"}).waitFor({state: "visible"});
 
     // 3. Open パスキー管理 dialog and register a passkey using WebAuthn virtual authenticator.
@@ -249,9 +257,14 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
     const dbLeak = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'passkey_%'").all();
     assert.equal(dbLeak.results.length, 0);
 
-    // 4. Clear cookies and log in with passkey ONLY!
+    // 4. Confirm the lock also rejects the right PIN, while passkey sign-in
+    // remains available from the same locked login page.
     jar.clear();
     await page.goto(origin + "/private-login");
+    for (let attempt=0; attempt<5; attempt++) assert.equal(await submitPin(pinAuth.wrongPin), 401);
+    assert.equal(await submitPin(pinAuth.pin), 429);
+    assert(!jar.has("__Host-cbt_private"));
+    await page.getByRole("alert").filter({hasText:"一時停止中"}).waitFor();
     await page.locator("#passkey-login-btn").waitFor({state: "visible"});
     await page.getByRole("button", {name: "パスキーでログイン"}).click();
     await page.locator(".past-row-prog-val").first().waitFor({state: "visible"});
@@ -267,6 +280,8 @@ export default unifiedHandler(guestHandler(${JSON.stringify(pageHtml)}, ${JSON.s
       viewport: "360x780",
       loginMetrics: {scrollWidth: loginMetrics.scrollWidth, bodyBg: loginMetrics.bodyBg, minBtnHeight: loginMetrics.minBtnHeight},
       dlgMetrics,
+      pinLogin: true,
+      pinFailuresBeforeLock: 5,
       passkeyDbCredentials: pkCount.n,
       historySharedProgression: progText,
     }));

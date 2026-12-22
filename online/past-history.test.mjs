@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Unit + Miniflare integration tests for "過去問そのまま" score history (/api/past-history).
 // Synthetic papers and disposable Miniflare only. No network or real credentials.
 import {test} from "node:test";
@@ -171,7 +172,7 @@ export default integratedHandler({
 
   const key = secret();
   const historyKey = secret();
-  const ownerCookie = "__Host-cbt_private=" + key;
+  const ownerCookie = "__Host-cbt_private=" + await sessionToken(key);
   const otherSessionCookie = ownerCookie + "; __Host-cbt_session=" + secret();
 
   const mf = new Miniflare({

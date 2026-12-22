@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Offline-only test. Exercise the actual owner endpoints and two separately
 // reviewed immutable packet sets in Miniflare; no live storage, code or network.
 // node online/empirical-rollover-check.mjs PRIVATE_BANK OLD_PACKET NEW_PACKET
@@ -56,7 +57,8 @@ function settings(active){
     outboundService:()=>{throw Error("no egress");}};
 }
 const service=new Miniflare(settings(old.tag));
-const api=async(route,doc,status=200,cookie="__Host-cbt_private="+key)=>{
+const token=await sessionToken(key);
+const api=async(route,doc,status=200,cookie="__Host-cbt_private="+token)=>{
   const res=await service.dispatchFetch(base+"/api/"+route,{method:doc?"POST":"GET",
     headers:{Cookie:cookie,...(doc?{Origin:base,"Content-Type":"application/json"}:{})},
     body:doc?JSON.stringify(doc):undefined});
@@ -102,7 +104,7 @@ try{
   assert.equal(newDoc.generated.signature,await fingerprint({mode:"D",subject,variant:"empirical",release:{...current.tag,catalog}}));
   await api("instant",{...prompt(),manifest:old.tag.manifest},409);
   await api("session",{id:start.id},404,"");
-  await api("session",{id:start.id},404,"__Host-cbt_private="+key+"; __Host-cbt_session="+"a".repeat(64));
+  await api("session",{id:start.id},404,"__Host-cbt_private="+token+"; __Host-cbt_session="+"a".repeat(64));
   const second=await api("start",{planId:unstarted.planId,request:randomUUID()});
   assert(second.view.questions.length>0);
   Object.assign(results,{nonceReplay:true,readyAndStarted:true,resumeAnswers:true,review:true,scoreMaximum:100,

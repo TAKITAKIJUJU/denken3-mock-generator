@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Isolated Miniflare test for the actual owner-personal R2 object set.
 // Baseline adapted from actual-modes.mjs, guest-check.mjs. No live bindings.
 import {readFile,readdir,writeFile} from 'node:fs/promises';
@@ -32,9 +33,10 @@ const instance=new Miniflare({
  ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:'972179011'},START_LIMIT:{simple:{limit:200,period:60},namespace_id:'972179012'}},
  d1Databases:{DB:'one-owner'},r2Buckets:{BANK:'workbooks'},outboundService:()=>{throw Error('egress forbidden');}
 });
-const request=async(path,doc,{cookie='__Host-cbt_private='+key,site=origin}={})=>
+const token=await sessionToken(key);
+const request=async(path,doc,{cookie='__Host-cbt_private='+token,site=origin}={})=>
  instance.dispatchFetch(origin+path,{method:doc==null?'GET':'POST',headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,'Content-Type':'application/json'})},body:doc==null?undefined:JSON.stringify(doc)});
-const r={request,instance,history,key};
+const r={request,instance,history,token};
 const {records,calls}=out;
 const uid=randomUUID;
 const post=(route,doc,status=200,options)=>api(route,doc,status,options);
@@ -71,7 +73,7 @@ async function take(subject,mode,plan,{remove=false,partial=false}={}){
   assert.equal(restored.selected,optional);
   assert(!restored.review);
   assert.deepEqual(restored.view,a.view);
-  const other="__Host-cbt_private="+r.key+"; __Host-cbt_session="+"a".repeat(64);
+  const other="__Host-cbt_private="+r.token+"; __Host-cbt_session="+"a".repeat(64);
   await post("session",{id:a.id},404,{cookie:other});
   const grade=await post("submit",{...doc,write_version:restored.write_version});
   const planDoc=JSON.parse((await r.db.prepare("SELECT frozen FROM plans WHERE id=?").bind(plan.planId).first()).frozen);
@@ -182,7 +184,7 @@ try{
   const a=await r.db.prepare("SELECT id FROM attempts WHERE owner=? ORDER BY rowid LIMIT 1").bind(owner).first();
   const recovery=await post("recovery-code",{});
   assert.equal(recovery.code,r.history);
-  const other="__Host-cbt_private="+r.key+"; __Host-cbt_session="+"a".repeat(64);
+  const other="__Host-cbt_private="+r.token+"; __Host-cbt_session="+"a".repeat(64);
   await post("session",{id:a.id},404,{cookie:other});
   await post("recover",{code:recovery.code},200,{cookie:other});
   assert.deepEqual((await r.db.prepare("PRAGMA quick_check").all()).results,[{quick_check:"ok"}]);

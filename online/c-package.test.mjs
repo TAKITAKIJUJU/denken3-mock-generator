@@ -64,7 +64,7 @@ test("C10–14 owner isolated annual selection, score, withdrawal, resume, nonce
   for(const doc of [select({...editions[0],key:"x"}),select({...editions[0],subject:"law"})])
     assert.equal((await api("instant",doc)).reasonCode,"sitting_unavailable");
   await api("instant",select(editions[0]),404,{cookie:""});
-  const other={cookie:"__Host-cbt_private="+app.key+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
+  const other={cookie:"__Host-cbt_private="+app.sessionToken+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
   const start=async i=>{
     const e=editions[i],doc=select(e),p=await api("instant",doc);
     assert.equal(p.stage,"ready");assert.equal(p.label,e.label);clean(p);

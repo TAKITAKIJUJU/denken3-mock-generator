@@ -1,3 +1,4 @@
+import {migrateLocalPinLimit,pinFixture} from "./owner-auth-fixture.mjs";
 // Read-only final production bundle + verified private artifacts; disposable in-memory D1/R2.
 // No screenshots, HTML dumps, real credentials, external HTTP, or private failure messages.
 import assert from "node:assert/strict";
@@ -37,15 +38,17 @@ async function main(){
     versions:Object.fromEntries(["body","figures","explanation","scoring"].map(k=>[k,"1".repeat(64)])),
     binding:{meta:{origin:{kind:"source",status:"official-written"}}}};
   const guestBytes=Buffer.from(JSON.stringify(gp)),guestPin=sha(guestBytes);
+  const pinAuth=pinFixture();
   let egress=0,browser;
   const mf=new Miniflare({cf:false,compatibilityDate:"2026-07-30",modulesRoot:here,
     modules:Object.entries(modules).map(([name,contents])=>({type:"ESModule",path:resolve(here,name),contents})),
-    bindings:{HOST:host,CATALOG:catalog,PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,PERSONAL_OWNER:"yes",
+    bindings:{HOST:host,CATALOG:catalog,PERSONAL_KEY:key,...pinAuth.bindings,PERSONAL_HISTORY_KEY:history,PERSONAL_OWNER:"yes",
       GUEST_READY:"yes",GUEST_CATALOG:guestPin,OWNER_NATURAL_MOCK_RELEASES:JSON.stringify(pack)},
     d1Databases:{DB:"mock-test-db",GUEST_DB:"mock-test-guest",PASSKEY_DB:"mock-test-passkeys"},r2Buckets:{BANK:"mock-test-bank",GUEST_BANK:"mock-test-guest-bank"},
     ratelimits:Object.fromEntries(["API_LIMIT","START_LIMIT","GUEST_TOTAL_LIMIT","GUEST_API_LIMIT","GUEST_START_LIMIT"].map((k,i)=>[k,{simple:{limit:2000,period:60},namespace_id:String(97310800+i)}])),
     outboundService:()=>{egress++; throw Error("rejected egress");}});
   try {
+    await migrateLocalPinLimit(mf);
     stage="local_seed";
     const bucket=await mf.getR2Bucket("BANK");
     for(const name of ["DB","GUEST_DB"]){
@@ -88,9 +91,9 @@ async function main(){
     stage="legacy-recovery-after-login";
     const signIn=await mf.dispatchFetch(origin+"/private-login",{method:"POST",redirect:"manual",
       headers:{Origin:origin,Cookie:recoveryCookie,"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({key}).toString()});
+      body:new URLSearchParams({pin:pinAuth.pin}).toString()});
     const privateCookie=signIn.headers.get("set-cookie")?.split(";")[0];
-    check(signIn.status===303&&privateCookie?.startsWith("__Host-cbt_private="),"access_key_login");
+    check(signIn.status===303&&privateCookie?.startsWith("__Host-cbt_private="),"pin_login");
     const ownerHeaders={Cookie:privateCookie+"; "+recoveryCookie};
     const after=await mf.dispatchFetch(origin+"/api/courses",{headers:ownerHeaders});
     const afterBody=await after.json(), offers=afterBody.ownerNaturalForms??[];

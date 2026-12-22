@@ -52,7 +52,7 @@ test("B01–08: independent fixed C sets, first start, revision, recovery, and n
   assert.equal((await races[1-idx].json()).reasonCode,"c_set_started");
   assert.equal((await api("start",starts[idx])).id,opened.id);
   assert(!(await api("courses")).ready.some(p=>p.planId===[previewA,previewB][1-idx].planId));
-  const secondBrowser={cookie:"__Host-cbt_private="+app.key+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
+  const secondBrowser={cookie:"__Host-cbt_private="+app.sessionToken+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
   const ownPlan=await api("instant",choose(),200,secondBrowser);
   assert.equal(ownPlan.label,alphaEdition.label);
   await api("session",{id:opened.id},404,secondBrowser);
@@ -97,7 +97,7 @@ test("B01–08: independent fixed C sets, first start, revision, recovery, and n
   const restored=await app.request("/api/recover",{code:recovery.code},secondBrowser);
   assert.equal(restored.status,200);
   const session=restored.headers.get("set-cookie").split(";")[0];
-  const cookie="__Host-cbt_private="+app.key+"; "+session;
+  const cookie="__Host-cbt_private="+app.sessionToken+"; "+session;
   assert.equal((await api("session",{id:b.id},200,{cookie})).id,b.id);
   assert.equal((await api("history",undefined,200,{cookie})).history.length,2);
 });

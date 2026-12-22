@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Local only. Supply GUEST_BANK PRIVATE_BANK OLD_PACKETS; no live read/write.
 // The OLD entry below is just a pre-cutover fixture. Neither it nor its trigger
 // are part of guest-bundle.mjs. No new authored D/E/F content is produced.
@@ -14,7 +15,7 @@ import {releaseFor} from "./empirical-runtime.mjs";
 const [guest,priv,old]=process.argv.slice(2).map(x=>resolve(x));
 const root=fileURLToPath(new URL("./",import.meta.url));
 const host="cbt.tshr-admin.com",origin="https://"+host;
-const login=randomBytes(32).toString("hex"),owner="__Host-cbt_private="+login;
+const login=randomBytes(32).toString("hex"),owner="__Host-cbt_private="+await sessionToken(login);
 const history=randomBytes(32).toString("hex");
 const sha=b=>createHash("sha256").update(b).digest("hex");
 const pin=async path=>(await readFile(join(path,"catalog.sha256"),"utf8")).trim();

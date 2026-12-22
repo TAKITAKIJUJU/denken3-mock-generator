@@ -78,7 +78,7 @@ try{
       const count=supply>=5?(label==="電磁気"?4:5):supply>=3?3:supply>0?1:0;
       const host="https://owner-study-lab.test",errors=[];
       ctx=await browser.newContext({viewport:{width:360,height:780},isMobile:true,hasTouch:true,colorScheme:"light",serviceWorkers:"block",reducedMotion:"reduce"});
-      await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:host,secure:true,sameSite:"Strict"}]);
+      await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:host,secure:true,sameSite:"Strict"}]);
       const p=await ctx.newPage();p.setDefaultTimeout(9000);p.on("pageerror",err=>errors.push(err.name));
       const observed={};await p.route("**/*",async rt=>{
         try{

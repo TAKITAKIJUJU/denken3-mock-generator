@@ -21,7 +21,7 @@ try{
   report.chromium=browser.version();
   const ctx=await browser.newContext({viewport:{width:360,height:780},colorScheme:"light",
     isMobile:true,hasTouch:true,serviceWorkers:"block"});
-  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:app.origin,secure:true,sameSite:"Strict"}]);
+  await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:app.origin,secure:true,sameSite:"Strict"}]);
   const page=await ctx.newPage();
   page.on("pageerror",e=>report.pageErrors.push(e.message));
   await page.route("**/*",async route=>{

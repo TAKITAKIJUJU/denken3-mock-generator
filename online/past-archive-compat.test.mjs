@@ -77,7 +77,7 @@ test("isolated Worker opens all retained versions and offers only current real p
   for(const n of new Set([...runtimeModules,"guest-entry","unified-entry","publication","owner-past"])){
     modules[n+".mjs"]=await readFile(new URL(n+".mjs",import.meta.url),"utf8");
   }
-  const {request,instance,db,history,key}=await privateRuntime({
+  const {request,instance,db,history,sessionToken}=await privateRuntime({
     pin:catalog,objects:[[catalog,bank],...bytes],productionModules:modules,
   });
   try{
@@ -144,9 +144,9 @@ test("isolated Worker opens all retained versions and offers only current real p
       assert(Object.values(checked.review).every(p=>p.answerOnly));
     }
     await result("/api/session",{id},404,{cookie:""});
-    await result("/api/session",{id},404,{cookie:`__Host-cbt_private=${key}; __Host-cbt_session=${"d".repeat(64)}`});
+    await result("/api/session",{id},404,{cookie:`__Host-cbt_private=${sessionToken}; __Host-cbt_session=${"d".repeat(64)}`});
     // A second isolated learner avoids the existing per-owner daily quotas.
-    const freshSession={cookie:`__Host-cbt_private=${key}; __Host-cbt_session=${"e".repeat(64)}`};
+    const freshSession={cookie:`__Host-cbt_private=${sessionToken}; __Host-cbt_session=${"e".repeat(64)}`};
     const planned=await result("/api/plans",{index:fresh.index,request:randomUUID()},200,freshSession);
     const started=await result("/api/start",{planId:planned.planId,request:randomUUID()},200,freshSession);
     assert.deepEqual(started.view.questions.map(q=>q.number),fresh.numbers);

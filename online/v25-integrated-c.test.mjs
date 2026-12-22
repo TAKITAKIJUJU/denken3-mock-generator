@@ -41,7 +41,7 @@ async function uiPicture(app,subject){
   const pictures=[],errors=[];let external=0,opened=null;
   try {
     const ctx=await browser.newContext({viewport:{width:360,height:780},hasTouch:true,isMobile:true,colorScheme:"light",serviceWorkers:"block"});
-    await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:host,secure:true,sameSite:"Strict"}]);
+    await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:host,secure:true,sameSite:"Strict"}]);
     const p=await ctx.newPage();p.on("pageerror",e=>errors.push(e.message));
     await p.route("**/*",async r=>{
       const req=r.request(),u=new URL(req.url());

@@ -4,11 +4,12 @@ import {readFile,readdir} from "node:fs/promises";
 import {randomBytes} from "node:crypto";
 import {join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {migrateLocalPinLimit,pinFixture,sessionToken} from "./owner-auth-fixture.mjs";
 const root=fileURLToPath(new URL("./",import.meta.url));
 const host="denken3-final.test";
 const origin="https://"+host;
 export const runtimeModules=[
-  "personal-entry","owner-natural","passkey","worker","browser-owner","contracts","plans","assembly","analysis","past-history","completion-study",
+  "personal-entry","owner-natural","owner-auth","passkey","worker","browser-owner","contracts","plans","assembly","analysis","past-history","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
 export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture}){
@@ -16,6 +17,8 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
   const localHost=ownerProductionFixture ? "cbt.tshr-admin.com" : host;
   const localOrigin="https://"+localHost;
   const key=randomBytes(32).toString("hex"), history=randomBytes(32).toString("hex");
+  const token=await sessionToken(key);
+  const {pin:loginPin,bindings:pinBindings}=pinFixture();
   const localOverlay=ownerProductionFixture?.localOverlay??ownerProductionFixture?.studyPin;
   if(localOverlay&&!/^[a-f0-9]{64}$/.test(localOverlay))throw RangeError("local overlay digest required");
   const options={
@@ -31,14 +34,14 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
       export default ${formalModes?'unifiedHandler(':''}personalHandler(${JSON.stringify(page)},${JSON.stringify(policy)}${formalModes?', {formalModes:true}), hasPrivateSession, {formalModes:true}':''});`},
       ...(formalModes?[{type:"ESModule",path:resolve(root,"unified-entry.mjs")}]:[]),
       ...runtimeModules.map(n=>({type:"ESModule",path:resolve(root,n+".mjs")}))],
-    bindings:{HOST:localHost,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...(originalMock?{ORIGINAL_MOCK_RELEASES:originalMock}:{}),...((study||originalMock)&&!ownerProductionFixture?{LOCAL_STUDY:"yes"}:{}),...(cPin?{PERSONAL_C_PIN:cPin}:{}),
+    bindings:{HOST:localHost,PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,CATALOG:pin,...pinBindings,...(originalMock?{ORIGINAL_MOCK_RELEASES:originalMock}:{}),...((study||originalMock)&&!ownerProductionFixture?{LOCAL_STUDY:"yes"}:{}),...(cPin?{PERSONAL_C_PIN:cPin}:{}),
       ...(ownerProductionFixture?.enabled?{PERSONAL_ORIGINAL_MOCK_MODE:"owner-v1"}:{}),
       ...(ownerProductionFixture?.integratedSupply!==undefined?{PERSONAL_V25_SUPPLY:ownerProductionFixture.integratedSupply} : {}),
       ...(localOverlay?{PERSONAL_STUDY_MODE:"owner-v1",PERSONAL_STUDY_PIN:localOverlay}:{}),
       ...(ownerProductionFixture?.localFlag?{LOCAL_STUDY:"yes"}:{})},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
       START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
-    d1Databases:{DB:"one-owner"},r2Buckets:{BANK:"workbooks"},
+    d1Databases:{DB:"one-owner",PASSKEY_DB:"one-owner-auth"},r2Buckets:{BANK:"workbooks"},
     ...(persist?{d1Persist:join(persist,"d1"),r2Persist:join(persist,"r2")}:{})
   };
   const instance=new Miniflare(options);
@@ -48,6 +51,7 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
       const m=await readFile(join(root,"migrations",f),"utf8");
       await db.batch(m.split(/;(?!\s*END;)/).map(x=>x.trim()).filter(Boolean).map(s=>db.prepare(s)));
     }
+    await migrateLocalPinLimit(instance);
     for(const [k,b] of objects)await bucket.put("cbt/v1/"+k,b);
     // Isolated test registration only. An old environment snapshot cannot
     // replace the current head or undo an item withdrawal on a live D1.
@@ -57,11 +61,11 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
         generation INTEGER NOT NULL,withdrawals TEXT NOT NULL)`).run();
       await db.prepare("INSERT OR IGNORE INTO private_study_head VALUES(1,?,?,1,'[]')").bind(pin,localOverlay??cPin).run();
     }
-    const request=async(path,doc,{cookie="__Host-cbt_private="+key,site=localOrigin,extra={}}={})=>
+    const request=async(path,doc,{cookie="__Host-cbt_private="+token,site=localOrigin,extra={}}={})=>
       instance.dispatchFetch(localOrigin+path,{method:doc==null?"GET":"POST",
         headers:{...(cookie?{Cookie:cookie}:{}),...(doc==null?{}:{Origin:site,"Content-Type":"application/json"}),...extra},
         body:doc==null?undefined:JSON.stringify(doc)});
-    return {instance,db,bucket,host:localHost,origin:localOrigin,key,history,request,
+    return {instance,db,bucket,host:localHost,origin:localOrigin,sessionToken:token,loginPin,history,request,
       ...(study?{
         // Operator only; never routed from a request or bundled with the app.
         withdrawStudy:async digest=>{

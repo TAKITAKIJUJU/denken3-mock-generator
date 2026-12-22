@@ -1,3 +1,4 @@
+import {migrateLocalPinLimit,pinFixture} from "./owner-auth-fixture.mjs";
 // Offline production bundle and fully synthetic catalogs, exam rows, and identities.
 // Run: CLOUDFLARE_CF_FETCH_ENABLED=false PYTHON=python CHROMIUM=... node online/owner-natural-v26-browser.mjs
 // Uses the exact tools.production_cbt entry with a synthetic archive index.
@@ -77,10 +78,11 @@ async function main(){
   const guestBytes=canonicalBytes(guestBank),guestPin=sha(guestBytes);
   const key=randomBytes(32).toString("hex"),stable=randomBytes(32).toString("hex");
   const recoveryCookie="__Host-cbt_session="+randomBytes(32).toString("hex");
+  const pinAuth=pinFixture();
   let egress=0,browser;
   const options={cf:false,compatibilityDate:"2026-07-30",modulesRoot:here,
     modules:Object.entries(modules).map(([name,contents])=>({type:"ESModule",path:resolve(here,name),contents})),
-    bindings:{HOST:host,CATALOG:catalog,PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:stable,PERSONAL_OWNER:"yes",
+    bindings:{HOST:host,CATALOG:catalog,PERSONAL_KEY:key,...pinAuth.bindings,PERSONAL_HISTORY_KEY:stable,PERSONAL_OWNER:"yes",
       GUEST_READY:"yes",GUEST_CATALOG:guestPin,OWNER_NATURAL_MOCK_RELEASES:JSON.stringify(legacy.envelope),
       OWNER_NATURAL_V26_RELEASES:JSON.stringify(v26.envelope)},
     d1Databases:{DB:"v26-browser-owner",GUEST_DB:"v26-browser-guest",PASSKEY_DB:"v26-browser-passkeys"},
@@ -90,10 +92,11 @@ async function main(){
     outboundService:()=>{egress++;throw Error("denied egress");}};
   if(combined){
     Object.assign(options.bindings,{PERSONAL_STUDY_MODE:"owner-v1",PERSONAL_STUDY_PIN:sha("inactive overlay")});
-    check(["bindings","d1Databases","r2Buckets","ratelimits"].reduce((n,k)=>n+Object.keys(options[k]).length,0)===21,"binding_count");
+    check(["bindings","d1Databases","r2Buckets","ratelimits"].reduce((n,k)=>n+Object.keys(options[k]).length,0)===23,"binding_count");
   }
   const mf=new Miniflare(options);
   try {
+    await migrateLocalPinLimit(mf);
     stage="seed_local";
     for(const name of ["DB","GUEST_DB"]){
       const db=await mf.getD1Database(name);
@@ -129,7 +132,7 @@ async function main(){
     }
     const login=await direct("/private-login",{method:"POST",redirect:"manual",
       headers:{Origin:origin,Cookie:recoveryCookie,"Content-Type":"application/x-www-form-urlencoded"},
-      body:new URLSearchParams({key}).toString()});
+      body:new URLSearchParams({pin:pinAuth.pin}).toString()});
     const session=login.headers.get("set-cookie")?.split(";")[0];
     check(login.status===303&&session?.startsWith("__Host-cbt_private="),"owner_login");
     const ownerCookie=session+"; "+recoveryCookie;

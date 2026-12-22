@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Chromium 360x780 (AQUOS R6 portrait, white light mode) UI verification for
 // "過去問そのまま" per-sitting score history & progression UI.
 // Offline loopback + real Miniflare Worker.
@@ -88,7 +89,7 @@ async function main() {
   const moduleData = new Map(await Promise.all(modNames.map(async n => [n, await read(n + ".mjs")])));
   const key = secret();
   const historyKey = secret();
-  const ownerCookie = "__Host-cbt_private=" + key;
+  const ownerCookie = "__Host-cbt_private=" + await sessionToken(key);
 
   const mkEntry = (page, csp, formal) => `import {guestHandler} from "./guest-entry.mjs";
 import {hasPrivateSession} from "./personal-entry.mjs";

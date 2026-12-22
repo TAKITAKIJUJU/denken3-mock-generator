@@ -1,3 +1,4 @@
+import {migrateLocalPinLimit,pinFixture} from "./owner-auth-fixture.mjs";
 // No production access. Miniflare dispatch only; block network egress.
 // Synthetic base/history + independently pinned, private, real C and E/F artifacts.
 // Application-level checks print only phase, counts and timings.
@@ -95,14 +96,16 @@ async function rehearse(){
   conflicting.courses.find(c=>c.mode==="C").rules.sitting=result.index.editions[0].sitting;
   await assert.rejects(prepareOverlay({...input,legacy:conflicting,catalog:await fingerprint(conflicting)}),/collision/);
   info.pack={...result.counts,legacyMembers:Object.keys(priv.base.members).length,guestMembers:Object.keys(guest.base.members).length};
-  const key=rnd(),history=rnd(),cookie="__Host-cbt_private="+key;
+  const key=rnd(),history=rnd();
+  const pinAuth=pinFixture();
+  let cookie;
   const options={compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:[{type:"ESModule",path:join(root,"local-rehearsal.mjs"),
       contents:'import {guestHandler} from "./guest-entry.mjs"; export default guestHandler(\'<html lang="ja">\',"");'},
       ...[...runtimeModules,"guest-entry"].map(n=>({type:"ESModule",path:join(root,n+".mjs")}))],
     bindings:{HOST:testHost,CATALOG:priv.pin,GUEST_READY:"yes",GUEST_CATALOG:guest.pin,
-      PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history},
-    d1Databases:{DB:"local-owner",GUEST_DB:"local-guest",FRESH_DB:"local-recovery"},
+      PERSONAL_OWNER:"yes",PERSONAL_KEY:key,PERSONAL_HISTORY_KEY:history,...pinAuth.bindings},
+    d1Databases:{DB:"local-owner",PASSKEY_DB:"local-auth",GUEST_DB:"local-guest",FRESH_DB:"local-recovery"},
     r2Buckets:{BANK:"local-owner",GUEST_BANK:"local-guest",FRESH_BANK:"local-recovery"},
     ratelimits:Object.fromEntries(["API_LIMIT","START_LIMIT","GUEST_API_LIMIT","GUEST_START_LIMIT","GUEST_TOTAL_LIMIT"]
       .map((n,i)=>[n,{simple:{limit:350,period:60},namespace_id:String(974199011+i)}])),
@@ -151,10 +154,12 @@ async function rehearse(){
       if(database==="GUEST_DB")await load(d,"guest-scope.sql");
       await put(await m.getR2Bucket(binding),pack.blobs);
     }
+    await migrateLocalPinLimit(m);
     const login=await m.dispatchFetch(origin+"/private-login",{method:"POST",headers:{
-      Origin:origin,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({key}).toString(),
+      Origin:origin,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({pin:pinAuth.pin}).toString(),
       redirect:"manual"});
-    assert(login.status===303&&login.headers.get("set-cookie").startsWith(cookie+";"));
+    cookie=login.headers.get("set-cookie")?.split(";")[0];
+    assert(login.status===303&&cookie?.startsWith("__Host-cbt_private="));
     const old=await api("courses"),publicOld=await api("courses",null,200,"");
     assert(publicOld.guest&&!hasNew(publicOld)&&publicOld.variableMocks.length===3&&publicOld.topicDrills.length===4);
     assert(!hasNew(old)&&old.courses.length===3&&old.courses.every(c=>c.mode==="C"));

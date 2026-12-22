@@ -1138,7 +1138,7 @@ function passkeyBytesToB64u(buf) {
 
 function openPasskeyDialog() {
   createDialog("パスキー管理", "sheet passkey-dialog", (inner) => {
-    element("p", "この端末の生体認証や画面ロックを登録すると、次回からパスキーだけでログインできます。アクセスキーは初回登録・復旧用として引き続き使えます。", inner).className = "secondary";
+    element("p", "この端末の生体認証や画面ロックを登録すると、次回からパスキーでログインできます。", inner).className = "secondary";
     const status = element("p", "登録状況を確認しています…", inner);
     status.className = "passkey-status";
     status.setAttribute("role", "status");

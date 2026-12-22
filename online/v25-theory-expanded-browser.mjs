@@ -40,7 +40,7 @@ try{
   browser=await chromium.launch({executablePath:env.CHROMIUM,headless:true,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
   log.chromium=browser.version();
   const ctx=await browser.newContext({viewport:{width:360,height:780},hasTouch:true,isMobile:true,colorScheme:"light",serviceWorkers:"block",reducedMotion:"reduce"});
-  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:host,secure:true,sameSite:"Strict"}]);
+  await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:host,secure:true,sameSite:"Strict"}]);
   const p=await ctx.newPage();p.setDefaultTimeout(12000);
   p.on("pageerror",err=>log.errors.push(phase+":"+err.name));
   const events={};
@@ -74,7 +74,7 @@ try{
       // Wait for the last route's Worker requests before disposing this fixture.
       await p.waitForLoadState("networkidle");await app.close();app=null;
       app=await setupIntegratedC(opts);log.localCohorts++;
-      await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:host,secure:true,sameSite:"Strict"}]);
+      await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:host,secure:true,sameSite:"Strict"}]);
     }
     const result={field,starts:0,choices:0,submissions:0,correct:0,wrong:0,score:0,maximum:0,reviewSteps:0,svgChecked:0};log.fields.push(result);
     const count=expectedCounts[expectedFields[index]];

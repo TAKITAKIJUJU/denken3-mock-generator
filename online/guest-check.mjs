@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 import assert from "node:assert/strict";
 import {createHash,randomBytes,randomUUID} from "node:crypto";
 import {readFile,readdir} from "node:fs/promises";
@@ -56,10 +57,11 @@ try{
  }
  assert.equal((await authorizeGuest(JSON.parse(await readFile(join(privateRoot,"objects",pp),"utf8")))).ok,false);
  assert.match((await req("/")).data,/data-cbt-channel="guest"/);
- assert.match((await req("/private-login")).data,/アクセスキー/);
+ assert.match((await req("/private-login")).data,/パスキーでログイン/);
  const x=await req("/api/courses");assert.match(x.cookie,/^__Host-cbt_guest=[a-f0-9]{64}$/);const owner=x.cookie;
  const y=await req("/api/courses");assert.notEqual(y.cookie,owner);
- const original="__Host-cbt_private="+login+"; "+owner;
+ const token=await sessionToken(login);
+ const original="__Host-cbt_private="+token+"; "+owner;
  const privateData=(await req("/api/courses",original)).data;
  assert.equal(privateData.courses.length,6);
  assert.deepEqual(privateData.courses.map(c=>[c.mode,c.courseIndex]),[["D",0],["D",1],["D",2],["C",10],["C",11],["C",12]]);
@@ -67,7 +69,7 @@ try{
  assert.deepEqual(x.data.courses,[]);
  assert.equal(x.data.variableMocks.length,3);assert.equal(x.data.topicDrills.length,4);
  assert(x.data.instant.every(v=>v.F&&!v.C&&!v.D));
- const privateCookie="__Host-cbt_private="+login;
+ const privateCookie="__Host-cbt_private="+token;
  for(const other of [owner+"; "+privateCookie+"; "+privateCookie,owner+"; __Host-cbt_private="+"0".repeat(64),
    owner+"; __Host-cbt_session="+identity]){
    assert.equal((await req("/api/courses",other)).data.guest,true);

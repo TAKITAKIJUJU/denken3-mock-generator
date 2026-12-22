@@ -52,7 +52,7 @@ try{
   browser=await chromium.launch({headless:true,executablePath:env.CHROMIUM,args:["--disable-dev-shm-usage","--no-sandbox","--disable-gpu","--host-resolver-rules=MAP * ~NOTFOUND"]});
   log.chromium=browser.version();
   const ctx=await browser.newContext({viewport:{width:360,height:780},hasTouch:true,isMobile:true,colorScheme:"light",serviceWorkers:"block"});
-  await ctx.addCookies([{name:"__Host-cbt_private",value:app.key,url:origin,secure:true,sameSite:"Strict"}]);
+  await ctx.addCookies([{name:"__Host-cbt_private",value:app.sessionToken,url:origin,secure:true,sameSite:"Strict"}]);
   page=await ctx.newPage();page.setDefaultTimeout(10000);
   const seen={};let send;
   page.on("pageerror",e=>log.errors.push(e.message));

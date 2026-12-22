@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Isolation only. Assets remain owner-only files outside Git. Miniflare does
 // not invoke the account, deploy a Worker, or read real learner histories.
 import test from "node:test";
@@ -98,7 +99,8 @@ test("offline Worker cutover: 105 active, 27 retained, compatible reverse switch
       assert(digest(blob)===sha,"owner object digest mismatch");
       await bucket.put("cbt/v1/"+sha,blob);
     }
-    async function fetchLocal(path,body,{mode=formal,token=key,code, status=200}={}){
+    const defaultToken=await sessionToken(key);
+    async function fetchLocal(path,body,{mode=formal,token=defaultToken,code, status=200}={}){
       const method=body===undefined?"GET":"POST";
       const cookies=token? "__Host-cbt_private="+token+(code?"; __Host-cbt_session="+code:""):"";
       const response=await instance.dispatchFetch(origin+path,{method,headers:{...mode,

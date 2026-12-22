@@ -133,7 +133,7 @@ async function probe(browser,setup,width,subject,log){
   try{
     stage("login");await api("courses",undefined,404,{cookie:""});
     await go("/");await p.locator("#private").waitFor();
-    await capture("login");await p.locator("#private").fill(app.key);await tap("学習を始める");
+    await capture("login");await p.locator("#private").fill(app.loginPin);await tap("PINでログイン");
     await p.waitForURL("**/private-login");await go("/");
     await p.getByText("次の学習",{exact:true}).waitFor();
     check((await ctx.cookies()).some(c=>c.name==="__Host-cbt_private"&&c.secure&&c.httpOnly&&c.sameSite==="Strict"),"owner_cookie");
@@ -163,7 +163,7 @@ async function probe(browser,setup,width,subject,log){
         JSON.stringify([...Array(10).fill([6]),[6,7],[6,7],[7,7]]),"law_frame");
       log.law.mandatory=questions.length;
     }
-    const second={cookie:"__Host-cbt_private="+app.key+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
+    const second={cookie:"__Host-cbt_private="+app.sessionToken+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
     check((await (await api("start",last.start.input)).json()).id===id,"start_nonce");
     await api("session",{id},404,second);await api("session",{id},404,{cookie:""});
     check(!(await (await api("history",undefined,200,second)).json()).history.length,"other_history");
@@ -268,7 +268,7 @@ async function probe(browser,setup,width,subject,log){
     stage("recovery");
     const {code}=await (await api("recovery-code",{})).json();
     const recovered=await api("recover",{code},200,second);
-    const cookie="__Host-cbt_private="+app.key+"; "+recovered.headers.get("set-cookie").split(";")[0];
+    const cookie="__Host-cbt_private="+app.sessionToken+"; "+recovered.headers.get("set-cookie").split(";")[0];
     const history=await (await api("history",undefined,200,{cookie})).json();
     const saved=await (await api("session",{id},200,{cookie})).json();
     check(history.history.length===1&&saved.id===id&&saved.result.score===score,"recovery");

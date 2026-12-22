@@ -40,7 +40,7 @@ async function check(){
     stats.casVerified=reg.objects.size;
     phase="isolation and plan authorization";
     const subject="theory";
-    const other={cookie:"__Host-cbt_private="+app.key+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
+    const other={cookie:"__Host-cbt_private="+app.sessionToken+"; __Host-cbt_session="+randomBytes(32).toString("hex")};
     const list=await api("courses");
     assert(list.instant.every(i=>!i.D&&!i.F&&!i.empirical));
     const topics=list.instant.flatMap(i=>(i.bankTopics??[]).map(topic=>({subject:i.subject,topic})));

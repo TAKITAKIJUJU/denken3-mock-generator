@@ -1,6 +1,7 @@
 // Dependency-free WebAuthn (Passkey) registration and authentication module
 // for Cloudflare Workers using Web Crypto API and a dedicated PASSKEY_DB D1 binding.
 import {ownerHash} from "./browser-owner.mjs";
+import {ownerSessionCookie} from "./owner-auth.mjs";
 
 const challengeTtlSeconds = 300;
 const maxBodyBytes = 16384;
@@ -95,7 +96,7 @@ export const passkeyLoginScript = `(() => {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || !out.ok) {
-        setStatus(out.error || "パスキー認証に失敗しました。アクセスキーでログインしてください。", true);
+        setStatus(out.error || "パスキー認証に失敗しました。登録済みの端末を確認してください。", true);
         btn.disabled = false;
         return;
       }
@@ -103,7 +104,7 @@ export const passkeyLoginScript = `(() => {
     } catch (err) {
       const msg = err && err.name === "NotAllowedError"
         ? "パスキー認証がキャンセルされたか、この端末に登録がありません。"
-        : "パスキーログインに失敗しました。アクセスキーでログインしてください。";
+        : "パスキーログインに失敗しました。登録済みの端末を確認してください。";
       setStatus(msg, true);
       btn.disabled = false;
     }
@@ -458,7 +459,7 @@ async function consumeChallenge(db, {challengeId, challenge, kind, owner, rpId, 
   return Number(res?.meta?.changes ?? 0) === 1;
 }
 
-export async function handlePasskeyRequest(req, env, {signedIn, headers, privateCookieName}) {
+export async function handlePasskeyRequest(req, env, {signedIn, headers}) {
   const u = new URL(req.url);
   const path = u.pathname;
   const rpId = u.hostname;
@@ -697,7 +698,7 @@ export async function handlePasskeyRequest(req, env, {signedIn, headers, private
         ...headers,
         "Content-Type": "application/json; charset=utf-8",
       });
-      outHeaders.append("Set-Cookie", `${privateCookieName}=${env.PERSONAL_KEY}; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict`);
+      outHeaders.append("Set-Cookie", await ownerSessionCookie(env));
       outHeaders.append("Set-Cookie", `__Host-cbt_session=${env.PERSONAL_HISTORY_KEY}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Strict`);
       return new Response(JSON.stringify({ok: true, redirect: "/"}), {status: 200, headers: outHeaders});
     } catch {

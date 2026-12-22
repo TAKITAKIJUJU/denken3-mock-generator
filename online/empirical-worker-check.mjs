@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Local integration only. Test pins exist only inside Miniflare memory.
 // GUEST_BANK PRIVATE_BANK SHELL [LAW_DIRECTORY] [--serve]
 // Without LAW_DIRECTORY every row, label, admission and pin is synthetic.
@@ -21,7 +22,7 @@ const pin=async p=>(await readFile(join(p,"catalog.sha256"),"utf8")).trim();
 const [gp,pp,page,csp]=await Promise.all([pin(guestRoot),pin(privateRoot),readFile(join(shell,"index.html"),"utf8"),readFile(join(shell,"csp.txt"),"utf8")]);
 const root=fileURLToPath(new URL("./",import.meta.url)),origin="https://cbt.tshr-admin.com";
 const login=randomBytes(32).toString("hex"),identity=randomBytes(32).toString("hex");
-const owner="__Host-cbt_private="+login;
+const token=await sessionToken(login),owner="__Host-cbt_private="+token;
 const mode=process.argv.at(-1);
 const packet=process.argv[5]&&process.argv[5]!=="--serve"?resolve(process.argv[5]):null;
 const subjects=packet?["law"]:["law","theory","power"];
@@ -411,7 +412,7 @@ if(mode!=="--serve"){
    const r=await m.dispatchFetch(origin+req.url,{method:req.method,headers:h,body:req.method==="POST"?Buffer.concat(chunks):undefined});
    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(Buffer.from(await r.arrayBuffer()));
   }catch{res.writeHead(500);res.end();}
- }).listen(0,"127.0.0.1",()=>console.log(JSON.stringify({port:http.address().port,login,modeLabel})));
+ }).listen(0,"127.0.0.1",()=>console.log(JSON.stringify({port:http.address().port,login:token,modeLabel})));
  process.stdin.resume();
  process.stdin.on("end",async()=>{http.close();await m.dispose();});
 }

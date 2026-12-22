@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Unit + Miniflare integration tests for WebAuthn passkey registration/login
 // using a dedicated PASSKEY_DB D1 binding separated from DB (learning history).
 import {test} from "node:test";
@@ -203,7 +204,7 @@ export default integratedHandler({
 
   const key = secret();
   const historyKey = secret();
-  const ownerCookie = "__Host-cbt_private=" + key;
+  const ownerCookie = "__Host-cbt_private=" + await sessionToken(key);
 
   const baseBindings = {
     HOST: host,

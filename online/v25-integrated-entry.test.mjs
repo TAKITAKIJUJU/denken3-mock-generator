@@ -1,3 +1,4 @@
+import {sessionToken} from "./owner-auth-fixture.mjs";
 // Synthetic authority and disposable Miniflare only. No network or real credentials.
 import {test} from "node:test";
 import assert from "node:assert/strict";
@@ -93,7 +94,7 @@ test("integrated Worker gates only new B/C, keeps both archive generations and g
   const entry=(active,previous)=>`import {integratedHandler} from "./integrated-entry.mjs";import {publication} from "./publication.mjs";
   export default integratedHandler({page:'<html lang="ja">GUEST</html>',ownerPage:'<html lang="ja">OWNER</html>',csp:"",ownerCsp:"",
     release:publication(${JSON.stringify([active])},undefined,${JSON.stringify(previous)})});`;
-  const key=secret(),history=secret(), owner="__Host-cbt_private="+key,foreign=owner+"; __Host-cbt_session="+secret();
+  const key=secret(),history=secret(), owner="__Host-cbt_private="+await sessionToken(key),foreign=owner+"; __Host-cbt_session="+secret();
   const moduleData=new Map(await Promise.all(mod.slice(1).map(async n=>[n,await read(n+".mjs")])));
   const opts=(active,previous,enable,extra={})=>({compatibilityDate:"2026-07-30",modulesRoot:root,
     modules:mod.map(n=>({type:"ESModule",path:resolve(root,n+".mjs"),contents:n==="entry"?entry(active,previous):moduleData.get(n)})),
