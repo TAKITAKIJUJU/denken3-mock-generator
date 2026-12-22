@@ -196,20 +196,20 @@ export function shardReader() {
   return async (root,loadBytes,statement,bucket,receipt,pem)=>{
     if (!sha(receipt) || typeof pem!=="string" || typeof bucket?.head!=="function")
       return readShards(root,loadBytes,statement);
-    // Bind the pin before asynchronous verification, then hold the exact
-    // matching slot across all HEAD/GET calls even if a new generation lands.
+    // Capture only a completed snapshot before verification yields. A new
+    // generation can replace the slot while this request verifies its root.
     const pin=statement?.catalog;
+    const hit=slot?.receipt===receipt && slot.pin===pin && slot.pem===pem ? slot.catalog : undefined;
     await verifyRoot(root,statement);
     check(statement.catalog===pin);
-    if (slot?.receipt===receipt && slot.pin===pin && slot.pem===pem && slot.catalog) {
-      const hit=slot;
+    if (hit) {
       const parts=[root.index,...root.shards];
       for (let i=0;i<parts.length;i+=4) {
         const checks=await Promise.allSettled(parts.slice(i,i+4).map(p=>verifyPart(p,bucket,loadBytes)));
         check(checks.every(x=>x.status==="fulfilled"));
       }
       check(header(root));
-      return hit.catalog;
+      return hit;
     }
     // Keep only one edition. A slower completion of an obsolete cold miss
     // may finish for its caller, but cannot replace a newer cache slot.

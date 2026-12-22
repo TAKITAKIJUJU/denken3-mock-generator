@@ -6,7 +6,7 @@ import {runtime} from "./test-runtime.mjs";
 import {importSignedEdition} from "./completion-import.mjs";
 import {fingerprint} from "./contracts.mjs";
 
-test("single immutable shard snapshot: live SHA-256 on every part; cold reads for new pins, receipts and keys",async()=>{
+test("single immutable shard snapshot: live SHA-256 on every part; cold reads for new pins, receipts and keys",async t=>{
   const input=await signedTestBank();
   const pack=await multiFixture(input.bank,{...input,split:splitCatalog});
   const s=pack.receipt.statement,receipt=pack.checkpoint.digest;
@@ -58,9 +58,17 @@ test("single immutable shard snapshot: live SHA-256 on every part; cold reads fo
   assert.equal(await read("a".repeat(64),"rotated"),next);
   const changed={...root,generation:2};
   const statement={...s,generation:2,catalog:await fingerprint(changed)};
-  const [old,fresh]=await Promise.all([read("a".repeat(64),"rotated"),
-    read("b".repeat(64),"rotated",statement,changed)]);
-  assert.equal(old,next);
+  // Finish the new generation while the old hit still verifies its root.
+  const releaseRoot=Promise.withResolvers();
+  const digest=crypto.subtle.digest.bind(crypto.subtle);
+  t.mock.method(crypto.subtle,"digest",async (...args)=>{
+    await releaseRoot.promise;
+    return digest(...args);
+  },{times:1});
+  const oldRead=read("a".repeat(64),"rotated");
+  const freshRead=read("b".repeat(64),"rotated",statement,changed).finally(releaseRoot.resolve);
+  const [old,fresh]=await Promise.all([oldRead,freshRead]);
+  assert.ok(old===next,"the in-flight hit must return its original snapshot");
   assert.notEqual(fresh,next);
   assert.deepEqual(fresh,cold);
   assert.deepEqual(await reader(root,load,s,{},receipt,pack.trustPem),cold);
