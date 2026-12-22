@@ -149,7 +149,7 @@ def prepare_compatibility(records, previous):
     return active, [r for r in previous if digest(r) not in new_archives]
 
 
-def build(records=(), previous=(), *, integrated=False, practice=None):
+def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
@@ -167,6 +167,13 @@ def build(records=(), previous=(), *, integrated=False, practice=None):
                 or any(1200000 < r["index"] <= 1200048 for r in records)):
             raise ValueError("owner practice requires the preserved production archive")
         release = "{..." + release + ",practice:" + json.dumps(practice) + "}"
+    if track_a_pin is not None:
+        # Only the explicit production owner shelf may receive this private
+        # content-addressed admission pin. Never bundle explanation content.
+        if (integrated or practice is None or type(track_a_pin) is not str
+                or not re.fullmatch("[a-f0-9]{64}", track_a_pin)):
+            raise ValueError("invalid Track A owner release pin or production frame")
+        release = "{..." + release + ",trackA:" + json.dumps(track_a_pin) + "}"
     if integrated:
         if not any(record.get("archive") for record in records) or not previous:
             raise ValueError("integrated owner build requires current and previous owner archive inputs")
@@ -206,6 +213,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path)
     parser.add_argument("--practice-pack", type=Path)
     parser.add_argument("--practice-sha256")
+    parser.add_argument("--track-a-pin", help="SHA-256 of independently validated owner-only Track A admission; not data")
     args = parser.parse_args()
     if args.integrated_owner and not (args.manifest and args.resume_manifest):
         parser.error("--integrated-owner requires --manifest and --resume-manifest")
@@ -221,7 +229,7 @@ if __name__ == "__main__":
         practice = json.loads(raw)
     bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
                    json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
-                   integrated=args.integrated_owner, practice=practice)
+                   integrated=args.integrated_owner, practice=practice, track_a_pin=args.track_a_pin)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

@@ -1,5 +1,6 @@
 // Explicit private entry. Not imported by the public deployment script.
 // An environment pin grants one owner's educational use, not redistribution.
+import {isTrackAPath,serveTrackA,trackAHomePage,trackAUnauthorized} from "./track-a-owner.mjs";
 import * as ownerNatural from "./owner-natural.mjs";
 import {handler} from "./worker.mjs";
 import {browserCode,codeFormat} from "./browser-owner.mjs";
@@ -40,7 +41,7 @@ export async function authorizePersonal(catalog) {
 
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
-  const app=handler(page,csp,{study,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
+  const app=handler(trackAHomePage(page,release?.trackA),csp,{study,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -76,10 +77,12 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
           "Set-Cookie":await ownerSessionCookie(env)}});
       }
       if(!signedIn){
+        if(isTrackAPath(u.pathname))return trackAUnauthorized();
         if(u.pathname==="/api/past-history")
           return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,headers:{...headers,"Content-Type":"application/json; charset=utf-8"}});
         return req.method==="GET"&&!u.pathname.startsWith("/api/")?login(pinEnabled):denied();
       }
+      if(isTrackAPath(u.pathname))return serveTrackA(req,env,release?.trackA);
       // Preserve the existing browser recovery identity on the production domain.
       // A newly authenticated browser defaults to the stable owner identity.
       let forwarded=req;

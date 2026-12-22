@@ -31,6 +31,14 @@ def test_practice_accepts_preserved_mixed_past_frame():
                 hold=False, status="approved", slots={"1.1": {"correct": 1, "fallback": "official"}}))
     assert len(records) == 105
     assert "practice:" in build(records, practice=practice)["entry.mjs"]
+    assert "trackA:" not in build(records, practice=practice)["entry.mjs"]
+    pinned = build(records, practice=practice, track_a_pin="b"*64)
+    assert '"'+("b"*64)+'"' in pinned["entry.mjs"] and "trackA:" in pinned["entry.mjs"]
+    for bad in ("not-a-hash", "B"*64, {"pin": "b"*64}):
+        with pytest.raises(ValueError, match="Track A"):
+            build(records, practice=practice, track_a_pin=bad)
+    with pytest.raises(ValueError, match="Track A"):
+        build(records, track_a_pin="b"*64)
     records[-1]["keys"].pop()
     with pytest.raises(ValueError, match="production archive"):
         build(records, practice=practice)

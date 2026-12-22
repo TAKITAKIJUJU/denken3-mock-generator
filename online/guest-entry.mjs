@@ -1,5 +1,6 @@
 // Separate public reference mode: anonymous browser session, separate DB and
 // bucket. Never pass the private identity or catalog to the guest handler.
+import {isTrackAPath,trackAUnauthorized} from "./track-a-owner.mjs";
 import {handler} from "./worker.mjs";
 import {personalHandler,hasPrivateSession} from "./personal-entry.mjs";
 import * as study from "./completion-study.mjs";
@@ -48,6 +49,7 @@ export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,rel
   return {async fetch(req,env){
     const u=new URL(req.url);
     if(u.pathname==="/private-login"||u.pathname.startsWith("/passkey/")||await hasPrivateSession(req,env))return owner.fetch(req,env);
+    if(u.origin==="https://"+env.HOST&&isTrackAPath(u.pathname))return trackAUnauthorized();
     if(u.origin==="https://"+env.HOST&&u.pathname==="/api/past-history")
       return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
