@@ -1,0 +1,1379 @@
+{
+  "schema": "missing-51-classification/1.0",
+  "generated_from": {
+    "active_records": "data/inventory/active-records.json",
+    "holds_recent": "data/inventory/holds-reviewed.json",
+    "holds_31extra": "data/inventory/holds31extra-reviewed.json",
+    "past_exams_jsonl": "data/past_exams/{theory,power,law}.jsonl.gz",
+    "missing_or_flagged": "data/past_exams/missing_or_flagged.json"
+  },
+  "summary": {
+    "reported_total": 51,
+    "actual_missing_in_active": 51,
+    "diff_reported_minus_actual": [],
+    "diff_actual_minus_reported": [],
+    "by_subject": {
+      "law": 14,
+      "power": 21,
+      "theory": 16
+    },
+    "by_category_key": {
+      "A": 8,
+      "D": 14,
+      "B": 26,
+      "B+C": 1,
+      "A+C": 2
+    },
+    "exact_match_with_gemini_report": true,
+    "old_system_note": "1996-2002年度は旧制度（理論13問、電力12問）として再照合。法規1996-2007年度はB問題抜粋として今回の全問補完対象外。"
+  },
+  "category_definitions": {
+    "A": "解説不一致・曖昧・複数・保留（METI/hold/mismatch/multi/ambiguous）による除外",
+    "B": "座標重複・年度/期対応の問題（duplicate/period不整合）",
+    "C": "別年度の既存問題に同一本文候補あり（公式原典照合前は未確定）",
+    "D": "既存JSONLに不在・公式原典から追加転記が必要",
+    "U": "原因未確認（JSONLに存在するがholds台帳に未記載）"
+  },
+  "items": [
+    {
+      "subject": "law",
+      "year": 2012,
+      "term": "annual",
+      "question_no": 12,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "1535c24ca747ae551f6813edaa118f65120eb04178a69dc31a985c786dad1a9a"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:hold",
+        "jsonl_exact:1 sids=['1535c24ca747ae551f6813edaa118f65120eb04178a69dc31a985c786dad1a9a'] flags=['official_unverified']",
+        "missing_or_flagged:1/1 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2013,
+      "term": "annual",
+      "question_no": 10,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2014,
+      "term": "annual",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 2,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 2,
+      "catalog_source_ids": [
+        "10710c8cf68c78e1433cf55147116cd3e44fd848e1e03c9932f4deb4d3d5960c",
+        "8bf3e3e88f3cf032496d881c23ee3246407824d7bfcf511256ae14d9b758fb49"
+      ],
+      "quality_flags": [
+        "duplicate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:duplicate",
+        "jsonl_duplicate_exact_coord:2",
+        "jsonl_exact:2 sids=['10710c8cf68c78e1433cf55147116cd3e44fd848e1e03c9932f4deb4d3d5960c', '8bf3e3e88f3cf032496d881c23ee3246407824d7bfcf511256ae14d9b758fb49'] flags=['duplicate', 'official_unverified']",
+        "missing_or_flagged:2/2 info=[\"['official_unverified', 'duplicate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2021,
+      "term": "annual",
+      "question_no": 10,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "2381d553b79b57efe2b732494e81c06939fc7182caf0624cc94cd9252fa129a8"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:hold",
+        "jsonl_exact:1 sids=['2381d553b79b57efe2b732494e81c06939fc7182caf0624cc94cd9252fa129a8'] flags=['official_unverified']",
+        "missing_or_flagged:1/1 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2022,
+      "term": "first",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "7bb7de254d236341144d2f3763de3870cb9b39b7113699c94037c75c864c66f2",
+        "a5142df8af34c6df116e9a7f0faa32db1ba1e1a9ad4ad1caaf19b2cc6fc53717"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2022,
+      "term": "first",
+      "question_no": 11,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "945539497c5d761870088a1835d1c59f6fde4b7afd78c1c2c8d2a3aab4e4ccd5",
+        "f5db8c2a42755744d0577629a1b6a3ed58e85483919090bea032ff04decba650"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2022,
+      "term": "first",
+      "question_no": 12,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "ec67a297800e789e2a57c0f9a9eba618137ce6a9b7ba4345d23d13339a20da71",
+        "ffd656d0ee45cf1a5f5b3f91b6b6d348f78e70b1a6c4fefba735cb0526556713"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2022,
+      "term": "first",
+      "question_no": 13,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "2a77e06fd9f412683ea615642b7ebe909efde53f9c041e96e001e52f4a558479",
+        "986d63bed10f6d3f00404abf1f750812af0c3a1a8ea314d379195de41b99c1ce"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2022,
+      "term": "second",
+      "question_no": 9,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "447cb460dc0cb5eba45122465ac62ecb945634286e117a63df6f1f9018802060",
+        "47b72e69d3b7242e6c483594dad3b85a40bdf5f303faa8c83fc7ce80fa9809fa"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:hold",
+        "jsonl_exact:1 sids=['447cb460dc0cb5eba45122465ac62ecb945634286e117a63df6f1f9018802060'] flags=['official_unverified']",
+        "missing_or_flagged:1/2 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2023,
+      "term": "first",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "404b1997054dcc95fc65fb459d9878e36507fefa96e965f565456a34ee88c839",
+        "d2d8656b9e1e2a18eb94f4187bf21a23614e68af84ee1a40dec0498541ad7336"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2024,
+      "term": "first",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "46a4b0ce386c5c506d9d7eb4421a967bce25f943c017891911f16e8e53344ea1",
+        "d2d8656b9e1e2a18eb94f4187bf21a23614e68af84ee1a40dec0498541ad7336"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2024,
+      "term": "first",
+      "question_no": 11,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "87b0cd55a99f780a7e7a45c137edd5f3efb6849f5d15bdf9db538bc5d20f2b8d",
+        "e7f54437601658a122bff227a1de1754608367af0e3f94ba9acb4911397ad264"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2024,
+      "term": "second",
+      "question_no": 7,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "8cead6cb641bfd1794bae7fffdb7492226682cb8aeb0d69d26830ddd0e4937ac",
+        "9025705e325c56912dfaeca1181cd3e77ba95945b875fe629564ea3652e5530a"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:METI",
+        "jsonl_exact:1 sids=['9025705e325c56912dfaeca1181cd3e77ba95945b875fe629564ea3652e5530a'] flags=['official_unverified']",
+        "missing_or_flagged:1/2 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "law",
+      "year": 2025,
+      "term": "first",
+      "question_no": 6,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 0,
+      "catalog_source_ids": [
+        "7e7eb42fe720b5942b287cf9891445753c7686fab8ae858c436c20e45a6b8339"
+      ],
+      "quality_flags": [
+        "explanation",
+        "official_image_only",
+        "topic"
+      ],
+      "evidence": [
+        "holds-reviewed.json:METI",
+        "jsonl_exact:1 sids=['7e7eb42fe720b5942b287cf9891445753c7686fab8ae858c436c20e45a6b8339'] flags=[]",
+        "missing_or_flagged:0/1 info=[\"['official_image_only', 'explanation', 'topic']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 1999,
+      "term": "annual",
+      "question_no": 6,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 1999,
+      "term": "annual",
+      "question_no": 11,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2002,
+      "term": "annual",
+      "question_no": 4,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2004,
+      "term": "annual",
+      "question_no": 8,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2004,
+      "term": "annual",
+      "question_no": 9,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2011,
+      "term": "annual",
+      "question_no": 8,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2014,
+      "term": "annual",
+      "question_no": 8,
+      "categories": [
+        "B",
+        "C"
+      ],
+      "category_key": "B+C",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 2,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 2,
+      "catalog_source_ids": [
+        "567d30089652accfda3385a35a505aef65097fdeaba26f98ded8a70a83da9903",
+        "d89aa8f22bd600fc6344ddac336a9229a88c6cc82914910e7d16f7e08f9c2b72"
+      ],
+      "quality_flags": [
+        "duplicate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:duplicate",
+        "jsonl_duplicate_exact_coord:2",
+        "jsonl_exact:2 sids=['567d30089652accfda3385a35a505aef65097fdeaba26f98ded8a70a83da9903', 'd89aa8f22bd600fc6344ddac336a9229a88c6cc82914910e7d16f7e08f9c2b72'] flags=['duplicate', 'official_unverified']",
+        "reuse_candidate_same_stem:['2023-first-Q8']",
+        "missing_or_flagged:2/2 info=[\"['official_unverified', 'duplicate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2015,
+      "term": "annual",
+      "question_no": 15,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2016,
+      "term": "annual",
+      "question_no": 2,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2022,
+      "term": "first",
+      "question_no": 1,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "e8b7aeb17574ee0b3f5f7330fc2dcba9e5957a2f14d9d47a442cd4040ca995b8",
+        "f4a7b6485a48c91f0d5ab13eb2fac0c677d9a411a6b8a5284988d7489fa542c3"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2022,
+      "term": "first",
+      "question_no": 9,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "3c20463d881dec4d298654ebe31ced1848e5a18349efc7f30c81defc80491910",
+        "7724822b26c5a6ebb3f384056b14e95d17f29555c8769f7e57b7a6b3f2a51ca1"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2022,
+      "term": "first",
+      "question_no": 11,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "fd59bd0cc64c1564988110e7a59b5f334743c8cc718500cc8c278a9c1343adf4"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2022,
+      "term": "first",
+      "question_no": 15,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "978e66513bf9293a20a91bb1b79101b42aaea608da6eaf5876ce04e687eb5b56",
+        "de8883223b795216d89236004f41987bf3994ca322edacdbf48a3c3648cf473d"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "explanation",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2022,
+      "term": "second",
+      "question_no": 11,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "fd59bd0cc64c1564988110e7a59b5f334743c8cc718500cc8c278a9c1343adf4"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2023,
+      "term": "second",
+      "question_no": 2,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "fb730d60930964c9bbdb807e1cfdebadf165364c3ca5f9652d660b7f4e440f29"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['first']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2024,
+      "term": "first",
+      "question_no": 1,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "1bc4314f4cb179b26de209a665fd670178b47c5c481d25215b4bdf7b7750695e",
+        "91251f2fb89889cf63074e99f9e60650df9c08133b1b58503cf720c23fde7477"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2024,
+      "term": "first",
+      "question_no": 8,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "48d63633a70630dc54d8051831ee45d3e44c53870de209c9b458fdd4e41bf911",
+        "d18a75778e2cfafb229d2d94ba36c8e716c600412a8afa5d063a86c7bfcaecc2"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2024,
+      "term": "first",
+      "question_no": 15,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "772886f1c7b6f0f6a671b0e7ce5d91f7a8261dd195d1f8d613993ea5167ceade",
+        "a14a30c5ba22b12e1a2448d0cd9cc7a3a916847b73f61945b50c26aea3d0e2a3"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2024,
+      "term": "second",
+      "question_no": 6,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "55b53e0c56ee6b136df22f31b8bc56a82df2adc6027239f203af08f37a676dd8"
+      ],
+      "quality_flags": [
+        "official_unverified",
+        "page_review"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['first']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2025,
+      "term": "first",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "437d7e143fe6ac68d652512ec1498f9136d9b73f19977eb7752a90dcd025cd5d"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "explanation",
+        "official_image_only",
+        "official_unverified",
+        "topic"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "power",
+      "year": 2025,
+      "term": "first",
+      "question_no": 12,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "33714bd562e7a4f3354967ac7f39b6c7773c7512cbc2745abe7d6f5db362a6aa"
+      ],
+      "quality_flags": [
+        "coordinate",
+        "explanation",
+        "official_image_only",
+        "official_unverified",
+        "topic"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:2 periods=['second', 'unknown']",
+        "missing_or_flagged:1/3 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 1999,
+      "term": "annual",
+      "question_no": 1,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 1999,
+      "term": "annual",
+      "question_no": 11,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "d1efd0da1aed3b371db01064961e2a543061c0cb5a9bf781dc9bfe34a54662cc"
+      ],
+      "quality_flags": [
+        "answer",
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds31extra-reviewed.json:multi",
+        "jsonl_exact:1 sids=['d1efd0da1aed3b371db01064961e2a543061c0cb5a9bf781dc9bfe34a54662cc'] flags=['answer', 'official_unverified']",
+        "missing_or_flagged:1/1 info=[\"['answer', 'official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2004,
+      "term": "annual",
+      "question_no": 16,
+      "categories": [
+        "A",
+        "C"
+      ],
+      "category_key": "A+C",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "8a94e36724a8a43ba547c21d18c46489eb59aebbc27b6d4fe68a1a79ba36e3cc"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds31extra-reviewed.json:mismatch",
+        "jsonl_exact:1 sids=['8a94e36724a8a43ba547c21d18c46489eb59aebbc27b6d4fe68a1a79ba36e3cc'] flags=['official_unverified']",
+        "reuse_candidate_same_stem:['2024-second-Q15']",
+        "missing_or_flagged:1/1 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2011,
+      "term": "annual",
+      "question_no": 14,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2012,
+      "term": "annual",
+      "question_no": 8,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "1adbac825183f0c1b9f32cba79b703bb1a6dd4c3e69d7fe0e7aa01411aeb3646"
+      ],
+      "quality_flags": [
+        "answer",
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:multi",
+        "jsonl_exact:1 sids=['1adbac825183f0c1b9f32cba79b703bb1a6dd4c3e69d7fe0e7aa01411aeb3646'] flags=['answer', 'official_unverified']",
+        "missing_or_flagged:1/1 info=[\"['answer', 'official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2016,
+      "term": "annual",
+      "question_no": 8,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2017,
+      "term": "annual",
+      "question_no": 14,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2017,
+      "term": "annual",
+      "question_no": 17,
+      "categories": [
+        "A"
+      ],
+      "category_key": "A",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "f22705e91638d6c071a81e5addaddb402573fe311e72642f36c3647d135ea9e6"
+      ],
+      "quality_flags": [
+        "answer",
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:multi",
+        "jsonl_exact:1 sids=['f22705e91638d6c071a81e5addaddb402573fe311e72642f36c3647d135ea9e6'] flags=['answer', 'official_unverified']",
+        "missing_or_flagged:1/1 info=[\"['answer', 'official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2018,
+      "term": "annual",
+      "question_no": 14,
+      "categories": [
+        "D"
+      ],
+      "category_key": "D",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 0,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [],
+      "evidence": [
+        "absent_from_past_exams_jsonl",
+        "missing_or_flagged:1/1 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2023,
+      "term": "second",
+      "question_no": 5,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "2d92b2cf146ab730fb07d0f4ec6974c825f40ea149a1c088022a7d10a43fce34"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['first']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2023,
+      "term": "second",
+      "question_no": 14,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "3c0fdea0f0036b76dd52d93aef3ecce18de8ae21f14e9ddc950f9e78a76016fd"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['first']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2024,
+      "term": "first",
+      "question_no": 3,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "b8279bca6ae2af82de43c3b8af026ffd70ab0095b256fe25eb51be8b247c5d25"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['second']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2024,
+      "term": "second",
+      "question_no": 14,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "05b86504c176077971dcbc99c63cb6212996a1fc41d2b2e5031671293066a54f"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['first']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2024,
+      "term": "second",
+      "question_no": 15,
+      "categories": [
+        "A",
+        "C"
+      ],
+      "category_key": "A+C",
+      "in_active_missing": true,
+      "in_holds_reviewed": true,
+      "in_past_exams_jsonl_exact": 1,
+      "in_past_exams_jsonl_any_term": 2,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [
+        "8a94e36724a8a43ba547c21d18c46489eb59aebbc27b6d4fe68a1a79ba36e3cc",
+        "f9d0d59320816fea7d073066b691ee0d1d599b1e24e52b96c00de7c040fa6c0c"
+      ],
+      "quality_flags": [
+        "official_unverified"
+      ],
+      "evidence": [
+        "holds-reviewed.json:mismatch",
+        "jsonl_exact:1 sids=['8a94e36724a8a43ba547c21d18c46489eb59aebbc27b6d4fe68a1a79ba36e3cc'] flags=['official_unverified']",
+        "reuse_candidate_same_stem:['2004-annual-Q16']",
+        "missing_or_flagged:1/2 info=[\"['official_unverified']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2025,
+      "term": "first",
+      "question_no": 10,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [
+        "explanation",
+        "official_image_only",
+        "topic"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['second']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    },
+    {
+      "subject": "theory",
+      "year": 2025,
+      "term": "first",
+      "question_no": 14,
+      "categories": [
+        "B"
+      ],
+      "category_key": "B",
+      "in_active_missing": true,
+      "in_holds_reviewed": false,
+      "in_past_exams_jsonl_exact": 0,
+      "in_past_exams_jsonl_any_term": 1,
+      "in_missing_or_flagged": 1,
+      "catalog_source_ids": [],
+      "quality_flags": [
+        "explanation",
+        "official_image_only",
+        "topic"
+      ],
+      "evidence": [
+        "jsonl_exists_other_term:1 periods=['second']",
+        "missing_or_flagged:1/2 info=[\"['missing_coordinate']\"]"
+      ],
+      "reuse_verified": false
+    }
+  ]
+}

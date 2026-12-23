@@ -1,0 +1,35 @@
+{
+  "baseline_sittings": 104,
+  "candidate_sittings": 105,
+  "baseline": {
+    "power": 539,
+    "theory": 579,
+    "law": 172
+  },
+  "candidate": {
+    "power": 539,
+    "theory": 579,
+    "law": 310
+  },
+  "common_payloads_unchanged": 1220,
+  "added_positions": 138,
+  "removed_positions": 0,
+  "baseline_hold_counts": {
+    "duplicate": 1,
+    "multi": 3,
+    "mismatch": 2,
+    "METI": 141,
+    "hold": 3
+  },
+  "reviewed_hold_counts": {
+    "multi": 3,
+    "mismatch": 2,
+    "duplicate": 2,
+    "hold": 3,
+    "METI": 2
+  },
+  "freed_but_blocked": {
+    "duplicate": 1
+  },
+  "added_unique_release_ids": 115
+}
