@@ -121,6 +121,12 @@ function integratedCandidate(item) {
 }
 
 export function retiredForStart(catalog,item,auth){
+  // CP23 stops new topic starts; never apply this predicate to review or
+  // permitted(), where the original frozen archive and history stay readable.
+  const mode=item?.edition?.mode??item?.mode;
+  if(auth?.retireTopic && (item?.ownerPractice || ["E","F"].includes(mode) ||
+      ["topic_drill","weakness_drill"].includes(item?.assembly?.kind??item?.kind) ||
+      item?.generated?.kind==="bank-practice"))return true;
   if(auth?.integratedOwner){
     if(auth.publishedPast?.(item))return false;
     if(!auth.v25SupplyEnabled||!integratedCandidate(item))return true;

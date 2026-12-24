@@ -38,7 +38,9 @@ export async function privateRuntime({pin,objects,page="",policy="",persist,cPin
       ...(ownerProductionFixture?.enabled?{PERSONAL_ORIGINAL_MOCK_MODE:"owner-v1"}:{}),
       ...(ownerProductionFixture?.integratedSupply!==undefined?{PERSONAL_V25_SUPPLY:ownerProductionFixture.integratedSupply} : {}),
       ...(localOverlay?{PERSONAL_STUDY_MODE:"owner-v1",PERSONAL_STUDY_PIN:localOverlay}:{}),
-      ...(ownerProductionFixture?.localFlag?{LOCAL_STUDY:"yes"}:{})},
+      ...(ownerProductionFixture?.localFlag?{LOCAL_STUDY:"yes"}:{}),
+      ...Object.fromEntries(["OWNER_NATURAL_MOCK_RELEASES","OWNER_NATURAL_V26_RELEASES"].flatMap(k=>
+        typeof ownerProductionFixture?.naturalBindings?.[k]==="string"?[[k,ownerProductionFixture.naturalBindings[k]]]:[]))},
     ratelimits:{API_LIMIT:{simple:{limit:800,period:60},namespace_id:"972179011"},
       START_LIMIT:{simple:{limit:200,period:60},namespace_id:"972179012"}},
     d1Databases:{DB:"one-owner",PASSKEY_DB:"one-owner-auth"},r2Buckets:{BANK:"workbooks"},

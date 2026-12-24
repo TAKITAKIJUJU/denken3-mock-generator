@@ -236,20 +236,27 @@ def validate_final_past_frame(records, previous, past_presentation_pin, track_a_
             fail()
 
 
-def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None):
+def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None, retire_topic=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
     final_target = (any("sourceComplete" in r for r in records) or
                     (len(records) == 105 and all(r["kind"] == "past" for r in records)
                      and sum(map(major_count, records)) == 1479))
+    # CP23 is the default for the verified final frame. The old 1428
+    # fixture stays historical; explicit False is only for a controlled local
+    # predecessor reproduction (the CLI offers no reactivation switch).
+    if retire_topic is None:
+        retire_topic = final_target
     if final_target:
         if practice is None or integrated:
             raise ValueError("final 1479 owner production archive requires the private practice frame")
         validate_final_past_frame(records, resume_only, past_presentation_pin, track_a_pin)
     if any(r.get("nativePresentationRequired") for r in [*records,*resume_only]) and not past_presentation_pin:
         raise ValueError("native presentation requires an owner pin")
-    page, policy = _page(public_online=True, unified_entry=True, production=True)
+    if retire_topic and (not final_target or integrated or practice is None):
+        raise ValueError("retired topic requires the verified owner production frame")
+    page, policy = _page(public_online=True, unified_entry=True, production=True, retire_topic=retire_topic)
     release = "publication(records,undefined,resumeOnly)"
     if past_presentation_pin is not None:
         # Only the explicitly verified owner practice frame below receives this
@@ -275,6 +282,8 @@ def build(records=(), previous=(), *, integrated=False, practice=None, track_a_p
                 or not re.fullmatch("[a-f0-9]{64}", track_a_pin)):
             raise ValueError("invalid Track A owner release pin or production frame")
         release = "{..." + release + ",trackA:" + json.dumps(track_a_pin) + "}"
+    if retire_topic:
+        release = "{..." + release + ",retireTopic:true}"
     if integrated:
         if not any(record.get("archive") for record in records) or not previous:
             raise ValueError("integrated owner build requires current and previous owner archive inputs")
@@ -293,7 +302,7 @@ import {publication} from "./publication.mjs";
 const [page,csp,records,resumeOnly]=''' + json.dumps([page.decode(), policy, records, resume_only], ensure_ascii=False) + ''';
 export default unifiedHandler(guestHandler(page,csp,{
     retireSource:false,retireAuthored:false,release:''' + release + '''
-}),hasPrivateSession);
+}),hasPrivateSession''' + (",{retireTopic:true}" if retire_topic else "") + ''');
 '''
     modules = {"entry.mjs": entry}
     pending = [entry]
@@ -316,6 +325,7 @@ if __name__ == "__main__":
     parser.add_argument("--practice-sha256")
     parser.add_argument("--track-a-pin", help="SHA-256 of independently validated owner-only Track A admission; not data")
     parser.add_argument("--past-presentation-pin", help="SHA-256 of independently reviewed owner past presentation index; no data")
+    parser.add_argument("--retire-topic", action="store_true", default=None, help="retire new topic starts; retain private data, history and registry")
     args = parser.parse_args()
     if args.past_presentation_pin is not None and not (args.manifest and args.practice_pack and args.practice_sha256 and not args.integrated_owner
             and re.fullmatch("[a-f0-9]{64}", args.past_presentation_pin)):
@@ -335,7 +345,7 @@ if __name__ == "__main__":
     bundle = build(json.loads(args.manifest.read_text()) if args.manifest else [],
                    json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
                    integrated=args.integrated_owner, practice=practice, track_a_pin=args.track_a_pin,
-                   past_presentation_pin=args.past_presentation_pin)
+                   past_presentation_pin=args.past_presentation_pin, retire_topic=args.retire_topic)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

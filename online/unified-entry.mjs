@@ -2,10 +2,16 @@ import {modeVersionHeader,presentModes} from "./contracts.mjs";
 // Single surface over the unchanged guest/owner authority and storage routes.
 // This marker is a stale-tab guard, never an authentication credential.
 export const scopeHeader = "X-CBT-View-Scope";
-export function unifiedHandler(delegate, hasPrivateSession,{formalModes=false,ownerFormalOnly=false}={}) {
+export function unifiedHandler(delegate, hasPrivateSession,{formalModes=false,ownerFormalOnly=false,retireTopic=false}={}) {
   return {async fetch(request, env) {
     const url = new URL(request.url);
     const sameOrigin = url.origin === "https://" + env.HOST;
+    if(retireTopic && sameOrigin && /^\/(?:practice|topic|topics|topic-practice)(?:\/|$)/.test(url.pathname)){
+      const headers={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow, noarchive"};
+      return ["GET","HEAD"].includes(request.method)
+        ? new Response(null,{status:302,headers:{...headers,Location:"/"}})
+        : new Response(null,{status:404,headers});
+    }
     const api = sameOrigin && url.pathname.startsWith("/api/");
     const requested = request.headers.get(scopeHeader);
     const scope = api ? await hasPrivateSession(request, env) ? "entitled" : "public" : null;

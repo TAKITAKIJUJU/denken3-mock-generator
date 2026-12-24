@@ -318,6 +318,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   const release=extension?.release;
   const integrated=Boolean(release&&personal&&extension.integratedOwner);
+  const retireTopic=release?.retireTopic===true;
   const personalForms=Boolean(release&&personal&&!integrated&&extension.ownerNatural&&(env.OWNER_NATURAL_MOCK_RELEASES||env.OWNER_NATURAL_V26_RELEASES));
   const personalPractice=Boolean(personal&&extension.ownerNatural&&release?.practice&&!integrated&&!extension.formalModes&&env.HOST==="cbt.tshr-admin.com");
   const formReader=prefix=>async key=>JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(
@@ -433,7 +434,7 @@ async function api(request, env, path, extension, verifyRelease) {
     catalog!==emptySigned && head?.receipt.statement.purpose===boundary?.multiPurpose ? head : null) : null;
   // Static code policy, not a binding, cookie or request parameter. Only
   // pre-cutover Miniflare fixtures opt out. Preserve all trust pins for review.
-  if(personal && auth?.ok && catalog.personal)auth.retireAuthored=extension.retireAuthored!==false;
+  if(personal && auth?.ok && catalog.personal){auth.retireAuthored=extension.retireAuthored!==false;if(retireTopic)auth.retireTopic=true;}
   if(formal&&auth?.ok)auth.formalModes=true;
   if(integrated&&auth?.ok){
     auth.integratedOwner=true;
@@ -493,6 +494,7 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if (personal && path === "/api/instant") {
     if (!auth?.ok) throw new RangeError("HOLD");
+    if(retireTopic && (doc.mode!=="D" || !["original-mock-v1","natural-mock-v26"].includes(doc.variant)))throw new RangeError("supply retired");
     if(personalPractice&&doc.variant===extension.ownerNatural.practiceVariant){
       const n=extension.ownerNatural;
       const set=[...auth.ownerPractice.values()].find(x=>x.form===doc.form&&x.subject===doc.subject);
@@ -555,7 +557,7 @@ async function api(request, env, path, extension, verifyRelease) {
   }
   if(release && auth?.ok && auth.mode==="owner-personal")
     auth.papers=release.registry(catalogPin,auth);
-  const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog,auth) : [];
+  const offers=release && versioned && auth.ok ? release.offers(catalogPin,catalog,auth).filter(r=>!retireTopic||r.kind==="past"||r.kind==="original") : [];
   if(integrated&&auth?.ok){
     // The legacy Past index is still an exact allow-listed route. It is not
     // the formal mode A wire ID and cannot be invoked by a renamed mode.
@@ -614,7 +616,7 @@ async function api(request, env, path, extension, verifyRelease) {
         // Open tabs with the Stage 1 page must retain their archive screen
         // and protocol, not be asked to load the new UI on a stale script.
         const natural={};
-        if(auth?.ownerPractice)natural.ownerPracticeSets=extension.ownerNatural.practiceOffers(auth.ownerPractice);
+        if(auth?.ownerPractice&&!retireTopic)natural.ownerPracticeSets=extension.ownerNatural.practiceOffers(auth.ownerPractice);
         if(personalForms&&auth?.ownerNatural){
           const n=extension.ownerNatural;
           const [legacy,v26]=await Promise.all([

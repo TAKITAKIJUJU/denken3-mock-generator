@@ -3,10 +3,11 @@ const examProfiles = {
   power:["電力","90分　A問題70点・B問題30点","全問必須"],
   law:["法規","65分　A問題60点・B問題40点","復習で条文根拠と法令基準日を確認"]
 };
+const topicRetired = typeof cp23RetireTopic !== "undefined" && cp23RetireTopic === true;
 const courseKinds = {
   past:"過去問そのまま",
-  original:"過去問傾向の自然再現模試",
-  topic:"分野別演習（計算分野特化）"
+  original:topicRetired ? "オリジナル模試" : "過去問傾向の自然再現模試",
+  ...(!topicRetired ? {topic:"分野別演習（計算分野特化）"} : {})
 };
 function pastTermRank(course) {
   if (course.term === "second" || /下期/.test(course.label)) return 2;
@@ -17,9 +18,10 @@ const picker = {subject:"theory",kind:"past",year:"",topic:""};
 // Only consume form descriptors explicitly announced by the authenticated
 // Worker. A generator's presence, a history row, or a local seed is not stock.
 function productionCatalogCourses(data){
-  if(data.personal!==true || data.guest || !(Array.isArray(data.ownerNaturalForms)||Array.isArray(data.ownerPracticeSets))) return data.courses;
+  const base=topicRetired ? data.courses.filter(r=>["past","original"].includes(r.kind)) : data.courses;
+  if(data.personal!==true || data.guest || !(Array.isArray(data.ownerNaturalForms)||Array.isArray(data.ownerPracticeSets))) return base;
   const seen=new Set(),forms=[];
-  for(const r of data.ownerPracticeSets??[]){
+  for(const r of topicRetired ? [] : data.ownerPracticeSets??[]){
     if(r?.variant!=="owner-calculation-v1"||r.kind!=="topic"||!Object.hasOwn(examProfiles,r.subject)||
        !Number.isSafeInteger(r.form)||r.form<1||r.form>48||r.count!==5||!r.topic||!r.label||seen.has(r.form))continue;
     seen.add(r.form);
@@ -39,7 +41,7 @@ function productionCatalogCourses(data){
       maximum:r.maximum,seconds:r.seconds,optional:r.optional,versioned:true,available:true,ownerNaturalForm:r.form,
       ownerNaturalVariant:v26?"natural-mock-v26":"original-mock-v1"});
   }
-  return data.courses.concat(forms);
+  return base.concat(forms);
 }
 // Count only offers returned for this session, never the fixed-pack inventory,
 // retired versions, history, or unpublished manifests. count = large questions;
@@ -62,6 +64,7 @@ function courseStockDetail(kind,rows){
     (kind==="original" && slots!==null?" · "+slots+"小問":"");
 }
 function productionCourses(){
+  if(topicRetired && !Object.hasOwn(courseKinds,picker.kind)){picker.kind="past";picker.year=picker.topic="";}
   const box=element("section",undefined,app);
   box.className="panel home-section picker";
   element("h2","科目と出題形式",box);

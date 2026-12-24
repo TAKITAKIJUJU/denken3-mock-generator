@@ -70,3 +70,21 @@ def test_final_target_rejects_incomplete_or_unbound_frames(defect):
     if defect == "no_track": track = None
     with pytest.raises(ValueError, match="production archive"):
         validate_final_past_frame(a, p, pin, track)
+
+
+def test_cp23_final_frame_defaults_to_two_modes_with_retired_practice_registry():
+    a, p = frame()
+    args = dict(practice={"catalog": PIN}, track_a_pin=TRACK, past_presentation_pin=PRESENTATION)
+    default = build(a, p, **args)
+    explicit = build(a, p, **args, retire_topic=True)
+    historical = build(a, p, **args, retire_topic=False)
+    assert default == explicit
+    assert "retireTopic:true" in default["entry.mjs"]
+    assert "const cp23RetireTopic = true;" in default["entry.mjs"]
+    assert "retireTopic:true" not in historical["entry.mjs"]
+    assert "const cp23RetireTopic = true;" not in historical["entry.mjs"]
+    for k in ["practice:", "trackA:", PRESENTATION, TRACK]:
+        assert k in default["entry.mjs"] and k in historical["entry.mjs"]
+    assert set(default) == set(historical)
+    with pytest.raises(ValueError, match="retired topic"):
+        build([], retire_topic=True)

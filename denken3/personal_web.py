@@ -26,11 +26,13 @@ from .practice_state import PracticeJournal
 ASSET = Path(__file__).resolve().parent.parent / "templates"
 
 
-def _page(offline=None, *, public_online=False, unified_entry=False, formal_modes=False, production=False):
+def _page(offline=None, *, public_online=False, unified_entry=False, formal_modes=False, production=False, retire_topic=False):
     if unified_entry and (offline is not None or not public_online):
         raise ValueError("unified entry is online only")
     if formal_modes and not unified_entry:
         raise ValueError("formal modes require the unified entry")
+    if retire_topic and (not production or not unified_entry or offline is not None):
+        raise ValueError("retired topic requires online production")
     script = (ASSET / "personal-practice.js").read_text()
     if public_online and not production:
         script = (ASSET / "online-study.js").read_text() + "\n" + script
@@ -51,7 +53,7 @@ def _page(offline=None, *, public_online=False, unified_entry=False, formal_mode
         from tools.specialist.review_tabs import install
         style, script = install("</style>", script)
         css = style.removesuffix("</style>") + (ASSET / "production.css").read_text()
-        script = '"use strict";\n' + (ASSET / "production.js").read_text() + "\n" + script
+        script = '"use strict";\n' + ('const cp23RetireTopic = true;\n' if retire_topic else "") + (ASSET / "production.js").read_text() + "\n" + script
     inline_hash = b64encode(sha256(script.encode()).digest()).decode()
     # The JSON data block is inert. Only the application script is executable.
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
