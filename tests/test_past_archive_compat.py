@@ -42,6 +42,39 @@ class ArchiveCompatibilityTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ambiguous"):
             prepare_compatibility([active], [active, active | dict(index=10001, title="other")])
 
+    def test_repeated_generations_share_shelf_slot_without_replacing_history(self):
+        first=paper(10002, 2001, "b", scoringRetired=True)
+        second=paper(10002, 2001, "c")
+        latest=paper(10004, 2001, "d")
+        active, retained=prepare_compatibility([latest], [first, second])
+        self.assertEqual([r["index"] for r in active], [10002])
+        self.assertEqual(retained, [first, second])
+        self.assertEqual(prepare_compatibility(active, active+retained), (active, retained))
+        self.assertEqual(first["scoringRetired"], True)
+
+    def test_ambiguous_previous_index_and_retired_scoring_fail_closed(self):
+        first=paper(10002, 2001, "b")
+        for invalid in (paper(10001,2001,"c"),paper(10002,2003,"d")):
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                prepare_compatibility([first], [first, invalid])
+        with self.assertRaisesRegex(ValueError,"retired"):
+            prepare_compatibility([first | {"scoringRetired":True}], [])
+        with self.assertRaisesRegex(ValueError,"retired"):
+            prepare_compatibility([first], [first | {"scoringRetired":True}])
+
+    def test_native_metadata_cannot_silently_downgrade_to_optional(self):
+        from tools.production_cbt import build
+        row=paper(10002, 2001, "a")
+        for change in ({"nativePresentationRequired": True},
+                       {"nativePresentationCount": 0},
+                       {"nativePresentationRequired":"true","nativePresentationCount":1},
+                       {"nativePresentationRequired":True,"nativePresentationCount":True},
+                       {"nativePresentationRequired":True,"nativePresentationCount":2}):
+            with self.assertRaisesRegex(ValueError,"invalid native"):
+                prepare_compatibility([row|change], [])
+        with self.assertRaisesRegex(ValueError,"requires an owner pin"):
+            build([row|{"nativePresentationRequired":True,"nativePresentationCount":0}])
+
     def test_previous_not_an_active_offer_even_when_sitting_removed(self):
         old = paper(10000, 2001, "b")
         current = paper(10000, 2002, "c")

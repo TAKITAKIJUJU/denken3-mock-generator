@@ -417,7 +417,11 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
         for(const k of ["set-cookie","content-length","content-encoding","transfer-encoding","connection"])delete hh[k];
         await route.fulfill({status:r.status,headers:hh,body:Buffer.from(await r.arrayBuffer())});
       });
-      const page=await phone.newPage();page.on("pageerror",()=>{errors++;});page.setDefaultTimeout(12000);
+      const page=await phone.newPage();page.on("pageerror",()=>{errors++;});
+      let lastId=null;
+      page.on("response",async res=>{
+        if(new URL(res.url()).pathname==="/api/start"&&res.status()===200)lastId=(await res.json()).id;
+      });page.setDefaultTimeout(12000);
       const b=(name)=>page.getByRole("button",{name,exact:true});
       const start=async()=>{
         await page.locator(".picker .past-row-prog-val").first().waitFor();
@@ -447,19 +451,25 @@ export default unifiedHandler(guestHandler(${JSON.stringify(page)}, ${JSON.strin
       await b("見直し").click();assert.equal(await b("見直し").getAttribute("aria-pressed"),"true");
       await b("次へ").click();assert((await art.innerText()).includes("二つ目だけの問い方。"));
       await leave();
-      const management=page.locator("details.empty-past-records");await management.waitFor();
-      assert.equal(await management.evaluate(n=>n.open),false);
-      assert.equal(await page.getByRole("heading",{name:"受験を再開"}).count(),0);
-      await management.locator("summary").click();await b("中断記録を破棄").click();
-      await b("破棄せず戻る").click();assert.equal(await management.count(),1);
-      await b("中断記録を破棄").click();await b("この1件を破棄する").click();
-      await management.waitFor({state:"detached"});
+      const noResume=async()=>{
+        assert.equal(await page.getByRole("heading",{name:"受験を再開"}).count(),0);
+        assert.equal(await page.locator("details.empty-past-records").count(),0);
+        assert.equal(await b("再開").count(),0);assert.equal(await b("中断記録を破棄").count(),0);
+      };
+      await noResume();const blankId=lastId;assert(blankId);
       await start();await art.locator('input[value="1"]').check();
-      await leave();
-      const normal=page.getByRole("heading",{name:"受験を再開"});await normal.waitFor();
-      await b("再開").click();await art.locator('input[value="1"]:checked').waitFor();
+      const answeredId=lastId;assert(!!answeredId&&blankId!==answeredId);
+      await leave();await noResume();
+      // Removing the public affordance must neither discard the row nor
+      // silently change prior grades. Existing direct session API stays compatible.
+      const stored=await db.prepare("SELECT id,result,answers,version FROM attempts WHERE id IN (?,?)")
+        .bind(blankId,answeredId).all();
+      assert.equal(stored.results.length,2);
+      assert(stored.results.every(r=>r.result===null && r.version>=0));
+      assert.deepEqual(JSON.parse(stored.results.find(r=>r.id===answeredId).answers),{"1.1":"1"});
+      assert(await b("結果を表示").count()>0);
       assert.equal(blocked,0);assert.equal(errors,0);
-      report.push({pastQuestionDisplay:"PASS",discardConfirmation:"PASS",header360:"PASS",external:0});
+      report.push({pastQuestionDisplay:"PASS",publishedResumeHidden:"PASS",untouchedHistory:"PASS",header360:"PASS",external:0});
     } finally {await phone.close();}
 
     assert(formalPage.includes("renderPastSubjectSummary") && formalPage.includes("renderPastSittingCard") && formalPage.includes("renderPastSittingGroups") && formalPage.includes("openPasskeyDialog") && formalCsp.includes("sha256-"));

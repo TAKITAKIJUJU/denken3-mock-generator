@@ -57,15 +57,27 @@ async function main(){
     for(const [k,v] of [...practice.objects,...pack.files])await bank.put(k,v);
     const cookie='__Host-cbt_private='+await sessionToken(key),expired='__Host-cbt_guest='+randomBytes(32).toString('hex');
     stage='protected-routes';
-    const req=(path,owner)=>mf.dispatchFetch(origin+path,{headers:{Cookie:owner?cookie:expired}});
-    for(const p of ['/track-a','/track-a.js','/track-a.css','/api/track-a','/api/track-a?id=unlisted']){
-      const rr=await req(p,false);check([401,403,404].includes(rr.status),'guest-hidden');
+    const req=(path,owner,method='GET')=>mf.dispatchFetch(origin+path,{method,redirect:'manual',headers:{Cookie:owner?cookie:expired}});
+    const before=new Map();for(const [k,v] of pack.files){const o=await bank.get(k);const h=sha(Buffer.from(await o.arrayBuffer()));check(h===sha(v),'before-pin');before.set(k,h);}
+    for(const owner of [false,true]){
+      for(const method of ['GET','HEAD']) for(const url of ['/track-a','/track-a?old=1']) {
+        const r=await req(url,owner,method);check(r.status===302&&r.headers.get('location')==='/'&&r.headers.get('cache-control').includes('no-store'),'retired-302');
+      }
+      for(const url of ['/track-a.js','/track-a.css'])check((await req(url,owner)).status===404,'retired-asset');
+      check((await req('/track-a',owner,'POST')).status===404,'retired-post');
     }
-    const catalog=await(req('/api/track-a',true).then(r=>r.json()));
+    for(const url of ['/api/track-a','/api/track-a?id=unlisted'])check((await req(url,false)).status===401,'guest-api-denied');
+    const catalog=await req('/api/track-a',true).then(r=>r.json());
     check(catalog.enabledCount===103&&catalog.count===105,'acceptance-counts');
-    const held=catalog.entries.filter(r=>!r.available);
-    check(held.length===2&&held.every(r=>!r.title),'no-caveat-content');
-    for(const r of held)check((await req('/api/track-a?id='+encodeURIComponent(r.id),true)).status===404,'caveat-detail');
+    const releaseBytes=[...pack.files].find(([k])=>k===prefix+pack.pin)[1], pin=JSON.parse(Buffer.from(releaseBytes)).sourceSha256;
+    const original=JSON.parse(Buffer.from(pack.files.get(prefix+pin)));const truth=new Map(original.entries.map(e=>[e.id,e]));
+    for(const row of catalog.entries){
+      const r=await req('/api/track-a?id='+encodeURIComponent(row.id),true);
+      if(!row.available){check(r.status===404,'excluded');continue;}
+      check(r.status===200,'detail');const e=(await r.json()).entry,t=truth.get(e.id);
+      check(JSON.stringify(e.source)===JSON.stringify(t.source)&&JSON.stringify(e.explanation)===JSON.stringify(t.explanation),'immutable-detail');
+    }
+    for(const [k,h] of before)check(sha(Buffer.from(await (await bank.get(k)).arrayBuffer()))===h,'after-pin');
     const {chromium}=await import(env.PLAYWRIGHT_MODULE||'playwright');
     browser=await chromium.launch({executablePath:env.CHROMIUM,args:['--host-resolver-rules=MAP * ~NOTFOUND','--disable-dev-shm-usage']});
     const ctx=await browser.newContext({viewport:{width:360,height:780},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:'light',serviceWorkers:'block'});
@@ -78,35 +90,16 @@ async function main(){
     });
     const page=await ctx.newPage();page.setDefaultTimeout(10000);page.on('pageerror',()=>browserErrors++);const homeLink=page.locator('a[href="/track-a"]');
     stage='homepage';
-    await page.goto(origin+'/');check(await homeLink.count()===0,'no-guest-link');
-    logged=true;await page.reload();await homeLink.waitFor();await homeLink.click();
-    await page.locator('#library').waitFor();check(await page.locator('#shelf button').count()===103,'enabled-shelf');
-    // White, legible and usable even when a browser requests dark. All private text is wrapped, not clipped.
-    await page.emulateMedia({colorScheme:'dark'});
-    const layout=()=>page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth&&getComputedStyle(document.body).backgroundColor==='rgb(255, 255, 255)'&&Array.from(document.querySelectorAll('button,a,select,input')).filter(e=>e.getClientRects().length).every(e=>e.getBoundingClientRect().height>=44));
-    check(await layout(),'library-360');
-    const permitted=catalog.entries.filter(r=>r.available), items=[permitted.find(r=>r.subject==='theory'),permitted.find(r=>r.subject==='power'),permitted.find(r=>r.legacy_status==='HOLD'),permitted.find(r=>r.gate==='HUMAN_REVIEW_ONLY')].filter((r,i,a)=>r&&a.indexOf(r)===i);
-    let checked=0;for(const r of items){
-      stage='item-'+checked;
-      const entry=(await(req('/api/track-a?id='+encodeURIComponent(r.id),true).then(resp=>resp.json()))).entry;
-      const allowed=permitted.filter(x=>x.subject===r.subject),idx=allowed.indexOf(r);
-      await page.selectOption('#subject',r.subject);check(await page.locator('#shelf button').count()===allowed.length,'filtered-list');
-      await page.locator('#shelf button').nth(idx).click();await page.locator('#detail').waitFor();
-      check(await page.locator('#stem').textContent()===entry.source.stem,'immutable-stem');
-      check(await page.locator('#stem *').count()===0,'text-only');
-      const tabs=page.getByRole('tab');check(await tabs.count()===2&&await tabs.first().getAttribute('aria-selected')==='true'&&await page.locator('#panel-b').isHidden(),'first-tab');
-      check((await page.locator('#panel-a').textContent()).includes(entry.explanation.tab_a_beginner.why_this_rule)&&await layout(),'beginner');
-      await tabs.last().click();check(await page.locator('#panel-a').isHidden()&&await page.locator('#panel-b').isVisible()&&await page.locator('.reason').count()===5,'exam-tab');
-      const marks=await page.locator('.reason b').allTextContents();
-      check(marks.filter(s=>s.includes('（正答）')).length===1&&marks[entry.source.answer_index].includes('（正答）'),'key-alignment');
-      for(const re of entry.explanation.tab_b_exam.choice_explanations)check((await page.locator('.reason').nth(re.index).textContent()).includes(re.reason),'reason-matching');
-      const flags=await page.locator('#flags').textContent();if(r.legacy_status==='HOLD')check(flags.includes('旧版HOLD'),'hold-visible');if(r.gate==='HUMAN_REVIEW_ONLY')check(flags.includes('人による確認'),'human-flag');
-      check(await layout(),'exam-360');await tabs.last().press('Home');check(await tabs.first().getAttribute('aria-selected')==='true','keyboard');
-      await page.locator('#back').click();await page.locator('#library').waitFor();checked++;
+    for(const owner of [false,true]){
+      logged=owner;const r=await req('/track-a?old=1',owner);check(r.status===302,'browser-target');
+      await page.goto(origin+r.headers.get('location'));
+      check(page.url()===origin+'/'&&await homeLink.count()===0,'no-old-link');
+      check(await page.locator('a[href*="track-a"]').count()===0,'no-old-anchor');
+      await page.waitForTimeout(300);
+      if(owner)check(!(await page.getByText('受験再開',{exact:true}).count()),'no-home-resume');
     }
-    stage='session-ended';logged=false;await page.reload();check(await page.locator('#shelf').count()===0,'reload-after-expiry');
     check(!external&&!browserErrors,'no-egress-or-page-error');
-    console.log('Track A Chromium PASS: 360x780; owner index 105, available 103, excluded 2; two-tab samples '+checked+'; guest denied; external requests 0.');
+    console.log('Track A retirement Chromium PASS: 360x780; guest/owner GET+HEAD redirect; 103 API details original, 2 excluded; retired assets 404; home link/resume absent; both R2 pins unchanged; external requests 0.');
   }finally{await browser?.close();await mf?.dispose();await rm(temp,{recursive:true,force:true});}
 }
 main().catch(error=>{const c=typeof error.code==='string'&&/^[a-z0-9-]+$/.test(error.code)?error.code:'failed';console.error('Track A browser HOLD:',stage,c);process.exitCode=1;});

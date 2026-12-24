@@ -1,7 +1,7 @@
 // Optional, owner-only, presentation-only: authenticated paper resolution and
 // exact original object reads happen BEFORE this layer. A rejected layer must
 // never prevent the original attempt from being scored or resumed.
-import {fingerprint} from "./contracts.mjs";
+import {fingerprint,validPastAcceptedOrdinals} from "./contracts.mjs";
 export const pastPresentationPrefix="cbt/private-past-presentation/v1/";
 const hex=v=>typeof v==="string"&&v.length===64&&/^[0-9a-f]+$/.test(v);
 const obj=o=>o!==null&&typeof o==="object"&&!Array.isArray(o);
@@ -18,18 +18,26 @@ const arity={math:null,mrow:null,msqrt:null,mfrac:2,msub:2,msup:2,msubsup:3,move
 function mathTree(root) {
   let nodes=0;
   function walk(n,depth) {
-    check(++nodes<=256&&depth<=24&&exact(n,["tag","children"])&&typeof n.tag==="string"&&arr(n.children,64,1));
+    check(++nodes<=256&&depth<=24&&(exact(n,["tag","children"])||exact(n,["tag","attrs","children"]))&&typeof n.tag==="string"&&arr(n.children,64,1));
     const tag=n.tag;
     check((tag==="math")===(depth===0));
+    const attrs=Object.hasOwn(n,"attrs")?n.attrs:{};
+    check(obj(attrs));
+    const allowed=tag==="math"?{display:["inline","block"]}:tag==="mover"?{accent:["true","false"]}:
+      mathLeaves.has(tag)?{mathvariant:["normal","italic","bold","bold-italic","double-struck","sans-serif"]}:{};
+    let at="";
+    for(const [k,v] of Object.entries(attrs)){
+      check(Object.hasOwn(allowed,k)&&allowed[k].includes(v));at+=' '+k+'="'+v+'"';
+    }
     let body;
     if (mathLeaves.has(tag)) {
-      check(n.children.length===1&&str(n.children[0],256)&&n.children[0].trim());
+      check(n.children.length===1&&str(n.children[0],256)&&(n.children[0].trim()||tag==="mtext"&&/^[ \u00a0\u2009]+$/u.test(n.children[0])));
       body=escaped(n.children[0]);
     } else {
       check(Object.hasOwn(arity,tag)&&(arity[tag]===null||n.children.length===arity[tag]));
       body=n.children.map(ch=>walk(ch,depth+1)).join("");
     }
-    return "<"+tag+(depth===0?' xmlns="'+mathNS+'"':"")+">"+body+"</"+tag+">";
+    return "<"+tag+(depth===0?' xmlns="'+mathNS+'"':"")+at+">"+body+"</"+tag+">";
   }
   const out=walk(root,0);check(out.length<=16384);return out;
 }
@@ -82,16 +90,22 @@ function svgTree(root) {
 // The rich-text overlay has typed math tokens; raw TeX/HTML never becomes a
 // substitute for checked math in newly admitted text (ordinary x < y is OK).
 const prose=(s,n)=>str(s,n)&&!/[\\][$()[\]a-zA-Z]|\$|<\/?[a-zA-Z][^<>]*>/u.test(s);
-function field(runs,allowEmpty=false) {
+function field(runs,allowEmpty=false,allowDiagram=false) {
   check(arr(runs,80,allowEmpty?0:1));
-  let plain="";
+  let plain="",diagram="";
   const rich=runs.map(r=>{
     if (exact(r,["text"])) {check(prose(r.text,4096)&&r.text.length);plain+=r.text;return {text:r.text};}
+    if (exact(r,["text","underline"])) {check(r.underline===true&&prose(r.text,4096)&&r.text.length);plain+=r.text;return {text:r.text,underline:true};}
+    if (allowDiagram&&exact(r,["diagram","alt"])) {
+      check(!diagram && r.diagram!==null && prose(r.alt,512) && r.alt.trim() &&
+        !/原図の[（(]\s*[1-5１-５]\s*[)）]/u.test(r.alt));
+      diagram=svgTree(r.diagram);plain+=r.alt;return {text:r.alt};
+    }
     check(exact(r,["math","alt"])&&prose(r.alt,512)&&r.alt.trim());
     plain+=r.alt;return {mathml:mathTree(r.math)};
   });
   check(plain.length<=16384&&(allowEmpty||plain.trim()));
-  return {plain,rich};
+  return {plain,rich,diagram};
 }
 function identity(v){
   check(obj(v)&&hex(v.catalog));
@@ -140,7 +154,10 @@ async function overlay(bank,pin,record,plan,rows) {
     const stem=field(q.stem);
     const parts=q.parts.map((p,j)=>{
       const old=src.parts[j];
-      check(exact(p,["number","correct","order","sourceIds","prompt","choices"])&&old.number===p.number&&
+      const answerSet=Object.hasOwn(old,"accepted_ordinals");
+      check(exact(p,["number","correct","order","sourceIds","prompt","choices",...(answerSet?["accepted_ordinals"]:[])])&&
+        validPastAcceptedOrdinals(plan,{...src,optional:plan.choices?.includes(i)??false},old)&&
+        (!answerSet||same(p.accepted_ordinals,old.accepted_ordinals))&&old.number===p.number&&
         Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5&&p.correct===old.correct&&
         arr(old.choices,5,5)&&arr(p.order,5,5)&&p.order.every(id)&&new Set(p.order).size===5&&same(p.order,entry.order[j])&&
         arr(p.sourceIds,5,5)&&same(p.sourceIds,old.choices.map(c=>Object.hasOwn(c,"id")?c.id:null))&&
@@ -148,10 +165,11 @@ async function overlay(bank,pin,record,plan,rows) {
         (archive?same(p.order,["1","2","3","4","5"]):same(p.order,p.sourceIds))&&arr(p.choices,5,5));
       const prompt=field(p.prompt,true);
       const choices=p.choices.map((rs,k)=>{
-        const f=field(rs);
-        return {...old.choices[k],text:f.plain,textRuns:f.rich,math:"",cells:[]};
+        const f=field(rs,false,true);
+        return {...old.choices[k],text:f.plain,textRuns:f.rich,math:f.diagram,cells:[]};
       });
       check(new Set(choices.map(c=>c.text.normalize("NFKC").trim())).size===5);
+      const diagrams=choices.map(c=>c.math).filter(Boolean);check(new Set(diagrams).size===diagrams.length);
       return {...old,prompt:prompt.plain,promptRuns:prompt.rich,columns:[],choices};
     });
     changed[i]={...src,stem:stem.plain,stemRuns:stem.rich,figure:svgTree(q.figure),parts};

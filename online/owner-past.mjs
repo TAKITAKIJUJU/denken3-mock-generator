@@ -180,17 +180,21 @@ export function pastMathML(source,display=false){
 // Pinned display-overlays use a stricter closed vocabulary than the runtime emitter:
 // just the math namespace, text leaves and approved layout nodes, no attributes/annotations.
 function safePinnedMath(s){
-  if(typeof s!=="string"||s.length>16000||!s.startsWith('<math xmlns="'+MATH_NS+'">')||!s.endsWith("</math>"))return false;
-  const inner=s.slice(('<math xmlns="'+MATH_NS+'">').length,-7);
-  const re=/<(\/?)(mrow|mi|mn|mo|mtext|mfrac|msqrt|msup|msub|msubsup|mover)>|[^<]+/gy;
+  if(typeof s!=="string"||s.length>16384||!s.endsWith("</math>"))return false;
+  const open=s.match(/^<math xmlns="http:\/\/www\.w3\.org\/1998\/Math\/MathML"(?: display="(?:inline|block)")?>/);
+  if(!open)return false;
+  const inner=s.slice(open[0].length,-7);
+  const re=/<(\/?)(msubsup|mover|mrow|mi|mn|mo|mtext|mfrac|msqrt|msup|msub)(?: (mathvariant|accent)="([^"<>]{1,16})")?>|[^<]+/gy;
   const leaf=n=>["mi","mn","mo","mtext"].includes(n);
   const arity={mfrac:2,msup:2,msub:2,msubsup:3,mover:2};
   const st=[];let pos=0,roots=0,count=0;
   while(pos<inner.length){const m=re.exec(inner);if(!m||m.index!==pos||++count>1500)return false;pos=re.lastIndex;
     if(m[2]){
+      if(m[3] && (m[1] || !(m[3]==="accent"&&m[2]==="mover"&&["true","false"].includes(m[4]) ||
+        m[3]==="mathvariant"&&leaf(m[2])&&["normal","italic","bold","bold-italic","double-struck","sans-serif"].includes(m[4]))))return false;
       if(m[1]){const top=st.pop();if(top?.name!==m[2]||!top.children||(arity[top.name]&&top.children!==arity[top.name]))return false;}
       else{if(st.length>=32||leaf(st.at(-1)?.name))return false;if(st.length)st.at(-1).children++;else roots++;st.push({name:m[2],children:0});}
-    }else{if(!leaf(st.at(-1)?.name)||/[\u0000-\u001f\u007f>]|&(?!amp;|lt;|gt;)/u.test(m[0]))return false;st.at(-1).children++;}
+    }else{if(!leaf(st.at(-1)?.name)||/[\u0000-\u001f\u007f>]|&(?!amp;|lt;|gt;|quot;)/u.test(m[0]))return false;st.at(-1).children++;}
   }return roots>0&&!st.length;
 }
 const closeOf={"$":"$","$$":"$$","\\(":"\\)","\\[":"\\]"};
@@ -261,6 +265,7 @@ function pinnedRuns(runs){
   if(!Array.isArray(runs)||!runs.length||runs.length>512)return null;
   return runs.flatMap(v=>{
     if(v&&Object.keys(v).length===1&&typeof v.text==="string")return mathRuns(v.text)??[{text:v.text}];
+    if(v&&Object.keys(v).length===2&&typeof v.text==="string"&&v.underline===true&&!mathRuns(v.text))return [{text:v.text,underline:true}];
     if(v&&Object.keys(v).length===1&&safePinnedMath(v.mathml))return [{mathml:v.mathml}];
     return [{hold:true}];
   });
@@ -289,17 +294,69 @@ export function pastSourceMetadata(stem,record){
   const c=trimProducerPrefix(stem,record);
   return {...(c.section?{section:c.section}:{}),...(c.lawUnverified?{pastLawUnverified:true}:{})};
 }
+// A source can contain context plus the same final question repeated in the choice
+// block. Compare the final rendered tokens, not display placeholders: e.g. a
+// different fraction can project to the very same plain-text "formula" marker.
+function sourceTokens(text,runs) {
+  const out=[];
+  for (const r of runs??[{text:text??""}]) {
+    if (r.hold || (!Object.hasOwn(r,"text")&&!Object.hasOwn(r,"mathml"))) return null;
+    if (r.mathml) out.push("m:"+r.mathml);
+    else for (const c of r.text.normalize("NFC")) if (!/\s/u.test(c)) out.push((r.underline===true?"u:":"t:")+c);
+  }
+  return out;
+}
+function repeatedTail(q,p){
+  const a=sourceTokens(q.stem,q.stemRuns), b=sourceTokens(p.prompt,p.promptRuns);
+  // Long enough to be a prompt, or exactly the entire source stem; do not hide
+  // a single unit, punctuation, subpart marker, or bare expression as a suffix.
+  if(!a||!b||!b.length||b.length>a.length||(b.length<4&&b.length!==a.length))return false;
+  return b.every((token,i)=>token===a[a.length-b.length+i]);
+}
+// Only the presentation projection changes: no source row, option, score, or version is edited.
+function simpleChoiceProse(s){
+  return typeof s==="string" && s.length>0 && s.length<=6000 && !/[\\$`<>^_\u0000-\u0008]/u.test(s);
+}
+function proseKey(s){
+  // Permit line wrapping around Japanese prose. Keep separators inside digits/Latin
+  // identifiers meaningful; never equate 1 000, 1,000, and 1000.
+  return s.normalize("NFC").trim().replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[,，]|[,，](?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu,"、")
+    .replace(/\s+/gu,(ws,i,str)=>/[\p{Script=Latin}\p{Number}]/u.test(str[i-1]??"")&&/[\p{Script=Latin}\p{Number}]/u.test(str[i+ws.length]??"")?" ":"");
+}
+function trimDuplicatedChoiceBlock(q,raw){
+  if(q.parts?.length!==1||q.stemRuns||raw?.stemRuns||!simpleChoiceProse(q.stem))return;
+  const p=q.parts[0],source=raw?.parts?.[0];
+  if(p.number||p.columns?.length||source?.columns?.length||p.choices?.length!==5||!p.choices.every((c,i)=>{
+    const sc=source?.choices?.[i];
+    return !c.math&&!c.cells?.length&&!c.textRuns&&!sc?.math&&!sc?.cells?.length&&!sc?.textRuns&&
+      simpleChoiceProse(c.text)&&proseKey(c.text).length>=11;
+  }))return;
+  const keys=p.choices.map(c=>proseKey(c.text));
+  if(new Set(keys).size!==5)return;
+  // Require five complete, numbered statements in order, at the end of a single
+  // selection question. Any trailing qualification, rich formula, auxiliary data,
+  // or sub-question makes the original win. No fuzzy or partial text comparison.
+  const markers=[...q.stem.matchAll(/[（(]\s*([1-5１-５])\s*[)）]/gu)];
+  if(markers.length<5)return;
+  const last=markers.slice(-5);
+  if(!last.every((m,i)=>m[1].normalize("NFKC")===String(i+1)))return;
+  if(!last.every((m,i)=>proseKey(q.stem.slice(m.index+m[0].length,last[i+1]?.index))===keys[i]))return;
+  const prefix=q.stem.slice(0,last[0].index).trimEnd(),key=proseKey(prefix);
+  if(!key||key.length>400||!/(?:どれか|いずれか|選べ|選びなさい)[。？?．.]?$/u.test(key))return;
+  const full=q.stem;q.stem=prefix;
+  if(!p.promptRuns&&!source?.promptRuns&&typeof p.prompt==="string"&&proseKey(p.prompt)===proseKey(full))p.prompt="";
+}
 export function presentPaper(questions,sourceRows,record){
   for(const [i,q] of questions.entries()){
     const raw=sourceRows?.[i];const clean=trimProducerPrefix(q.stem,record);q.stem=clean.stem;
     if(clean.lawUnverified||raw?.pastLawUnverified===true)q.pastLawUnverified=true;
     if(clean.section)q.section=clean.section;
     else if(["A","B"].includes(raw?.section))q.section=raw.section;
-    const stem=q.stem;field(q,"stem","stemRuns",raw);
+    trimDuplicatedChoiceBlock(q,raw);
+    field(q,"stem","stemRuns",raw);
     for(const [j,p] of q.parts.entries()){
-      const src=raw?.parts?.[j];const duplicate=q.parts.length===1&&typeof stem==="string"&&stem.length>0&&p.prompt===stem&&
-        !src?.promptRuns;
-      if(duplicate)p.prompt="";else field(p,"prompt","promptRuns",src);
+      const src=raw?.parts?.[j];field(p,"prompt","promptRuns",src);
+      if(repeatedTail(q,p)){p.prompt="";delete p.promptRuns;}
       vector(p,"columns","columnRuns");
       p.choices.forEach((c,k)=>{field(c,"text","textRuns",src?.choices?.[k]);vector(c,"cells","cellRuns");});
     }

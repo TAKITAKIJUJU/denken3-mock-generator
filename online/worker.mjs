@@ -1,7 +1,7 @@
 import {analysis} from "./analysis.mjs";
 import {pastHistory,pastAttemptFields,discardPastAttempt,hasPastDiscardAudit} from "./past-history.mjs";
 import {describePools} from "./assembly.mjs";
-import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay,validPastAcceptedOrdinals,answerMatches} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
 
@@ -105,7 +105,9 @@ function projection(plan, rows) {
     ...pick(q,["stem","figure"]), number:q.number || String(i+1), optional:plan.choices.includes(i),
     parts:q.parts.map((p,j) => {
       const slot = `${i+1}.${j+1}`;
+      if(!validPastAcceptedOrdinals(plan,{...q,optional:plan.choices.includes(i)},p))throw new RangeError("unsupported alternate answer");
       keys[slot] = {...pick(p,["correct","lines","rationales","formula"]), figure:q.solution_figure,
+        ...(Object.hasOwn(p,"accepted_ordinals")?{accepted_ordinals:[...p.accepted_ordinals]}:{}),
         ...(twoWayReview && Object.hasOwn(p,"explanation2way") ? {explanation2way:requireTwoWay(p.explanation2way,p.correct-1)} : {}),
         ...(Object.hasOwn(p,"teaching") ? {teaching:pick(p.teaching,["mathml","basis","referenceDay","afterIdea"])} : {})};
       // The display position (not a stable/private choice ID) is the radio value.
@@ -131,16 +133,72 @@ export function completedReview(plan,parts,keys,answers) {
   const past=Boolean(plan.archive || plan.edition?.mode==="A");
   return Object.fromEntries(parts.map(p=>{
     const k=keys[p.slot], chosen=answers[p.slot];
-    return [p.slot,past?{correct:k.correct,chosen,answerOnly:true}:{...k,chosen}];
+    return [p.slot,past?{correct:k.correct,chosen,answerOnly:true,...(Object.hasOwn(k,"accepted_ordinals")?{accepted_ordinals:[...k.accepted_ordinals]}:{})}:{...k,chosen}];
   }));
 }
 
-function grade(view, keys, answers, selected) {
+// A finalization gate, not an authority bypass: validate the immutable plan's
+// projected scoring shape before result/snapshot/version can be committed.
+function hasChoiceDisplay(c, columns) {
+  const shown=s=>typeof s==="string"&&s.replace(/[\s\p{Cf}]/gu,"").length>0;
+  if(!c||!Array.isArray(c.cells)||c.cells.length!==columns.length||
+     typeof c.text!=="string"||typeof c.math!=="string") return false;
+  if(columns.length)return c.cells.every(shown);
+  const m=c.math.trim();
+  // Inline graphics in the approved typed overlay are real display content.
+  // A nonempty alt, a lone tag, or a blank SVG is not required/sufficient
+  // for a diagram-only choice. Renderability has already passed trusted
+  // typed/hashed data admission; this check does not sanitize arbitrary HTML.
+  const visual=m.startsWith("<svg ")
+    ? /^<svg\s[^>]+>[\s\S]*<(?:(?:path|line|rect|circle|ellipse|polyline|polygon)\s[^>]+|text\s[^>]+>[^<]+)[\s\S]*<\/svg>$/u.test(m)
+      && !/<(?:script|image|foreignObject|use|animate)\b|\b(?:href|on[a-z]+)\s*=/iu.test(m)
+    : m.startsWith("<math ")
+    ? /^<math\s[^>]+>[\s\S]*<m(?:i|n|o|text)(?:\s[^>]*)?>[^<\s][\s\S]*<\/math>$/u.test(m)
+    : /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/u.test(m);
+  // In past mode textRuns can include checked native MathML placeholders.
+  return shown(c.text)||visual;
+}
+function validateScoring(plan,view,keys,selected) {
+  const fail=()=>{throw new RangeError("scoring contract");};
+  const pos=n=>Number.isSafeInteger(n)&&n>0;
+  if(!plan||!Array.isArray(plan.keys)||!Array.isArray(plan.choices)||
+     !Array.isArray(view?.questions)||!view.questions.length||
+     plan.keys.length!==view.questions.length||!keys||typeof keys!=="object"||
+     !pos(view.maximum))fail();
+  if(plan.entries && (!Array.isArray(plan.entries)||plan.entries.length!==view.questions.length)) fail();
+  const options=plan.choices;
+  if(new Set(options).size!==options.length||options.some(i=>!Number.isSafeInteger(i)||i<0||i>=view.questions.length)) fail();
+  const slots=new Set(),questionNumbers=new Set(),optionalTotals=[];
+  let required=0;
+  for(const [i,q] of view.questions.entries()){
+    if(typeof q.number!=="string"||!q.number||questionNumbers.has(q.number)||
+       q.optional!==options.includes(i)||!Array.isArray(q.parts)||!q.parts.length)fail();
+    questionNumbers.add(q.number);
+    const order=plan.entries?.[i]?.order;
+    if(plan.entries && (!Array.isArray(order)||order.length!==q.parts.length))fail();
+    let total=0;
+    for(const [j,p] of q.parts.entries()){
+      const slot=(i+1)+"."+(j+1),a=keys[slot]?.correct;
+      if(p.slot!==slot||slots.has(slot)||!pos(p.points)||!Number.isSafeInteger(a)||a<1||a>5||!validPastAcceptedOrdinals(plan,q,p,keys[slot])||
+         (order && (!Array.isArray(order[j])||order[j].length!==5||new Set(order[j]).size!==5))||
+         !Array.isArray(p.columns)||!Array.isArray(p.choices)||p.choices.length!==5||
+         p.choices.some(c=>!hasChoiceDisplay(c,p.columns))) fail();
+      slots.add(slot);total+=p.points;if(!pos(total))fail();
+    }
+    if(q.optional)optionalTotals.push(total);else required+=total;
+  }
+  if(Object.keys(keys).length!==slots.size||optionalTotals.some(n=>n!==optionalTotals[0])||
+     required+(optionalTotals[0]??0)!==view.maximum||
+     (plan.maximum!==undefined&&plan.maximum!==view.maximum)||
+     (selected!==null&&!view.questions.some(q=>q.optional&&q.number===selected)))fail();
+}
+function grade(view, keys, answers, selected, plan) {
+  validateScoring(plan,view,keys,selected);
   const chosen = active(view,selected);
   const result = {score:0,maximum:view.maximum,unanswered:0};
   for (const p of chosen) {
     if (!answers[p.slot]) result.unanswered++;
-    if (answers[p.slot] === String(keys[p.slot].correct)) result.score += p.points;
+    if (answerMatches(keys[p.slot],answers[p.slot])) result.score += p.points;
   }
   const alternative = view.questions.find(q => q.optional);
   if (alternative && selected === null) result.unselected = alternative.parts.length;
@@ -548,10 +606,10 @@ async function api(request, env, path, extension, verifyRelease) {
     if(release){
       const visible=courses.flatMap(c=>{
         const r=offers.find(r=>r.index===c.courseIndex&&(!integrated||r.kind==="past"));
-        return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,term:r.term,topic:r.topic}] : [];
+        return r && c.available ? [{...c,label:r.title,kind:r.kind,year:r.year,term:r.term,topic:r.topic,...(r.kind==="past"&&typeof r.sourceComplete==="boolean"?{sourceComplete:r.sourceComplete}:{})}] : [];
       });
       for(const r of offers)if(r.archive)visible.push({...pick(r,exposed),label:r.title,kind:"past",subject:r.subject,
-        year:r.year,term:r.term,courseIndex:r.index,versioned:true,available:true});
+        year:r.year,term:r.term,courseIndex:r.index,versioned:true,available:true,...(typeof r.sourceComplete==="boolean"?{sourceComplete:r.sourceComplete}:{})});
       if(!integrated||!modern){
         // Open tabs with the Stage 1 page must retain their archive screen
         // and protocol, not be asked to load the new UI on a stale script.
@@ -677,6 +735,9 @@ async function api(request, env, path, extension, verifyRelease) {
   if(row.version<0)return reply(410,{error:"この未提出の受験は破棄済みです。"});
   const plan = JSON.parse(row.plan);
   if (!permitted(catalog,plan,auth)) return reply(409,{error:"この受験の教材は現在利用できません。"});
+  const retiredScoring=Boolean(plan.archive && auth?.papers?.get(plan.archive)?.scoringRetired===true);
+  if(retiredScoring && !row.result)
+    return reply(409,{error:"この版は採点を訂正しました。最新の回を開いてください。"});
   if (path === "/api/viewed") {
     if (checkAdmission) await checkAdmission();
     await viewed(db,row,doc,nowSeconds());
@@ -705,7 +766,7 @@ async function api(request, env, path, extension, verifyRelease) {
     if (change && now < row.deadline) ({answers,flags,selected} = doc);
     if (path === "/api/submit" && now < row.deadline && selected === null && view.questions.some(q => q.optional))
       throw new RangeError();
-    if (now >= row.deadline || path === "/api/submit") result = grade(view,keys,answers,selected);
+    if (now >= row.deadline || path === "/api/submit") result = grade(view,keys,answers,selected,plan);
     const metrics = result && row.plan_id ?
       await snapshot(db,row,plan,view,keys,answers,selected,result,now) : null;
     if (checkAdmission) await checkAdmission();
@@ -725,6 +786,7 @@ async function api(request, env, path, extension, verifyRelease) {
   if (checkAdmission) await checkAdmission();
   if(compactSave)return reply(200,{id:row.id,write_version:row.version});
   const pastOnly = Boolean(plan.archive || plan.edition?.mode === "A");
+  if (retiredScoring) view.scoringRetired=true;
   if (pastOnly && view.note) view.note = view.note.replaceAll("解説は独自作成です。", "").trim();
   const response = {id:row.id,versioned:!!row.plan_id,view,answers,flags,selected,result,write_version:row.version,
     started:row.started*1000,remaining:Math.max(0,row.deadline-now)};

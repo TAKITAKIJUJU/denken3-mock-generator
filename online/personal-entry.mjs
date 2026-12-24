@@ -1,6 +1,6 @@
 // Explicit private entry. Not imported by the public deployment script.
 // An environment pin grants one owner's educational use, not redistribution.
-import {isTrackAPath,serveTrackA,trackAHomePage,trackAUnauthorized} from "./track-a-owner.mjs";
+import {isTrackAPath,serveTrackA,retiredTrackA,trackAUnauthorized} from "./track-a-owner.mjs";
 import * as ownerNatural from "./owner-natural.mjs";
 import {handler} from "./worker.mjs";
 import {browserCode,codeFormat} from "./browser-owner.mjs";
@@ -41,7 +41,7 @@ export async function authorizePersonal(catalog) {
 
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
-  const app=handler(trackAHomePage(page,release?.trackA),csp,{study,ownerAttemptActions:true,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
+  const app=handler(page,csp,{study,ownerAttemptActions:true,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -55,6 +55,7 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
       if(u.hostname==="denken3-final-isolated.toughstar.workers.dev" &&
         (!/^\d{13}$/.test(env.PERSONAL_UNTIL||"")||Number(env.PERSONAL_UNTIL)<=Date.now()||
           Number(env.PERSONAL_UNTIL)>Date.now()+3600000))return denied();
+      if(isTrackAPath(u.pathname)&&u.pathname!=="/api/track-a")return retiredTrackA(req);
       const signedIn=await hasPrivateSession(req,env);
       const pinEnabled=ownerPinConfigured(env);
       if(u.pathname==="/robots.txt")return new Response("User-agent: *\nDisallow: /\n",{headers:{...headers,"Content-Type":"text/plain"}});

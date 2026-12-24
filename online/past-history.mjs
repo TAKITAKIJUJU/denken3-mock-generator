@@ -1,6 +1,6 @@
 // Past-exam ("過去問そのまま") score history projection over existing D1 attempts.
 // Read-only over immutable graded rows; never returns stems, choices, keys, or explanations.
-export const pastHistoryLimit = 2000;
+const pastHistoryPageSize = 100;
 
 export const subjectLabels = Object.freeze({
   theory: "理論",
@@ -151,6 +151,12 @@ function extractPastRecord(row) {
   };
 }
 
+const compareScoreRate=(a,b)=>{
+  const diff=BigInt(a.score)*BigInt(b.maximum)-BigInt(b.score)*BigInt(a.maximum);
+  return diff===0n?0:diff>0n?1:-1;
+};
+const highest=items=>items.reduce((best,item)=>!best||compareScoreRate(item,best)>0?item:best,null);
+const delta=(last,prev)=>prev&&last.maximum===prev.maximum?last.score-prev.score:null;
 export function aggregatePastHistory(rows, subjectFilter = "all") {
   const subjectCounts = {all: 0, theory: 0, power: 0, law: 0};
   const filtered = [];
@@ -180,22 +186,21 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
   const sittingSummaries = [];
   for (const [sittingKey, group] of bySitting.entries()) {
     const sittingAttemptCount = group.length;
-    let sittingBestScore = -1;
-    for (const item of group) {
-      if (item.score > sittingBestScore) sittingBestScore = item.score;
-    }
+    const best=highest(group);
+    const sittingBestScore=best.score;
     const scores = [];
     for (let i = 0; i < group.length; i++) {
       const item = group[i];
       scores.push(item.score);
-      const deltaFromPrevious = i === 0 ? null : item.score - group[i - 1].score;
+      const deltaFromPrevious=delta(item,i===0?null:group[i-1]);
       enriched.push({
         ...item,
         attemptNumber: i + 1,
         sittingAttemptCount,
         sittingBestScore,
+        sittingBestMaximum:best.maximum,
         deltaFromPrevious,
-        isBest: item.score === sittingBestScore,
+        isBest:compareScoreRate(item,best)===0,
       });
     }
     const latest = group[group.length - 1];
@@ -211,15 +216,16 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
       label: latest.label,
       attemptCount: sittingAttemptCount,
       bestScore: sittingBestScore,
-      maximum: latest.maximum,
-      passLine: latest.passLine,
-      passed: sittingBestScore >= latest.passLine,
+      maximum:best.maximum,
+      passLine:best.passLine,
+      passed:group.some(item=>item.passed),
       latestScore: latest.score,
       latestFinished: latest.finished,
       latestFinishedJst: latest.finishedJst,
-      latestDelta: prev ? latest.score - prev.score : null,
+      latestDelta:delta(latest,prev),
       scores,
-      progression: scores.join(" → ") + "点",
+      progression:group.every(item=>item.maximum===latest.maximum)?scores.join(" → ")+"点":
+        group.map(item=>item.score+"/"+item.maximum).join(" → ")+"点",
       latestAttemptId: latest.id,
     });
   }
@@ -232,11 +238,8 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
   const sittings = sittingSummaries.map(({_latestRowid, ...pub}) => pub);
 
   let passedAttempts = 0;
-  let bestScore = null;
-  for (const entry of entries) {
-    if (entry.passed) passedAttempts++;
-    if (bestScore === null || entry.score > bestScore) bestScore = entry.score;
-  }
+  const best=highest(entries);
+  for(const entry of entries) if(entry.passed) passedAttempts++;
   const passedSittings = sittings.filter(s => s.passed).length;
 
   return {
@@ -247,7 +250,8 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
       passedAttempts,
       uniqueSittings: bySitting.size,
       passedSittings,
-      bestScore,
+      bestScore:best?.score??null,
+      bestMaximum:best?.maximum??null,
       latestScore: entries.length ? entries[0].score : null,
       subjectCounts,
     },
@@ -258,16 +262,20 @@ export function aggregatePastHistory(rows, subjectFilter = "all") {
 
 export async function pastHistory(db, owner, params) {
   const subjectFilter = parseFilter(params);
-  const {results} = await db.prepare(
-    `SELECT rowid, id, label, started, result, plan, snapshot
-     FROM attempts
-     WHERE owner=? AND result IS NOT NULL
-     ORDER BY coalesce(json_extract(snapshot,'$.finished'),started) ASC, rowid ASC
-     LIMIT ?`
-  ).bind(owner, pastHistoryLimit + 1).all();
-  const truncated = results.length > pastHistoryLimit;
-  const rows = truncated ? results.slice(0, pastHistoryLimit) : results;
-  return {...aggregatePastHistory(rows, subjectFilter), truncated};
+  // Owner-scoped descending rowid keyset paging. No offset drift or lost
+  // oldest/newest records at an arbitrary 2,000-row limit.
+  const rows=[]; let before=null;
+  for(;;){
+    const select=`SELECT rowid, id, label, started, result, plan, snapshot FROM attempts WHERE owner=? AND result IS NOT NULL`;
+    const q=db.prepare(select+(before===null?"":" AND rowid<?")+" ORDER BY rowid DESC LIMIT ?");
+    const {results}=await (before===null?q.bind(owner,pastHistoryPageSize):q.bind(owner,before,pastHistoryPageSize)).all();
+    rows.push(...results);
+    if(results.length<pastHistoryPageSize)break;
+    const next=results.at(-1).rowid;
+    if(!Number.isSafeInteger(next)||(before!==null&&next>=before))throw new RangeError("invalid history cursor");
+    before=next;
+  }
+  return {...aggregatePastHistory(rows,subjectFilter),truncated:false};
 }
 
 // Past-only management. Old Workers do not recognize negative versions. Remove a

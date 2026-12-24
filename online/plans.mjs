@@ -1,5 +1,5 @@
 import {assemblePoolPlan} from "./assembly.mjs";
-import {fingerprint,isRetiredMode,prepare,permitted,summary,startableC,empiricalPlanPin} from "./contracts.mjs";
+import {fingerprint,isRetiredMode,prepare,permitted,summary,startableC,empiricalPlanPin,answerMatches} from "./contracts.mjs";
 
 const nonce = n=>typeof n==="string" && /^[\w-]{16,100}$/.test(n);
 const seconds = ()=>Math.floor(Date.now()/1000);
@@ -352,7 +352,7 @@ export async function snapshot(db,row,plan,view,keys,answers,selected,result,now
     return q.parts.map((p,j)=>{
       const chosen = answers[p.slot];
       const status = q.optional && selected!==q.number ? (selected===null?"unselected":"excluded")
-        : !chosen?"unanswered":chosen===String(keys[p.slot].correct)?"correct":"wrong";
+        : !chosen?"unanswered":answerMatches(keys[p.slot],chosen)?"correct":"wrong";
       return {slot:p.slot,id:meta.id,revision:meta.revision,family:meta.family,source,
         topic:meta.topic,secondary:meta.secondary,prior:{member,family,source:original},
         ...(skills?.length ? {skills:[...new Set(skills)]} : {}),

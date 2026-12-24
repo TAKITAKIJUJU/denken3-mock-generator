@@ -1,6 +1,5 @@
 // Owner-only worked examples for a frozen input, not instructions for another
 // parameter set, exam approval, a new course, or a change to history.
-import {trackAHTML,trackAScript,trackAStyle} from "./track-a-ui.mjs";
 const prefix="cbt/track-a-owner/v1/", hex=/^[a-f0-9]{64}$/, idFormat=/^A:(?:theory|power)_[A-Za-z0-9_:+-]{1,124}$/;
 export const isTrackAPin=p=>typeof p==="string"&&p.length===64&&hex.test(p);
 const idOk=id=>typeof id==="string"&&id.length<=138&&idFormat.test(id)&&!/[\r\n]/.test(id);
@@ -16,11 +15,11 @@ const reply=(data,status=200)=>Response.json(data,{status,headers:viewHeaders});
 export const trackAUnauthorized=()=>reply({error:"本人認証が必要です。"},401);
 const notFound=()=>reply({error:"対象の資料はありません。"},404);
 export const isTrackAPath=p=>["/track-a","/track-a.js","/track-a.css","/api/track-a"].includes(p);
-export function trackAHomePage(page,pin){
-  // The dedicated header is hidden by the existing in-exam state. No changes
-  // to the guest's home, courses, answer flow, history, scripts, or CSP hashes.
-  if(!isTrackAPin(pin))return page;
-  return page.replace(/(<header class="site-head">[\s\S]*?)(<\/header>)/, '$1<a class="study-link" href="/track-a">計算の解説例を開く</a>$2');
+export function retiredTrackA(req){
+  const path=new URL(req.url).pathname;
+  if(path==="/track-a" && ["GET","HEAD"].includes(req.method))
+    return new Response(null,{status:302,headers:{...viewHeaders,Location:"/"}});
+  return notFound();
 }
 async function readPinned(bank,pin,limit){
   check(isTrackAPin(pin));
@@ -83,11 +82,7 @@ export async function loadTrackA(bank,pin){
 export async function serveTrackA(req,env,pin){
   const u=new URL(req.url);
   if(req.method!=="GET"||!isTrackAPin(pin)||!isTrackAPath(u.pathname))return notFound();
-  if(u.pathname!=="/api/track-a"){
-    if(u.search)return notFound();
-    const [body,type]=u.pathname==="/track-a"?[trackAHTML(),"text/html"]:u.pathname==="/track-a.js"?[trackAScript(),"text/javascript"]:[trackAStyle(),"text/css"];
-    return new Response(body,{headers:{...viewHeaders,"Content-Type":type+"; charset=utf-8"}});
-  }
+  if(u.pathname!=="/api/track-a")return notFound();
   if(req.headers.get("sec-fetch-site")==="cross-site"||(req.headers.has("origin")&&req.headers.get("origin")!==u.origin))return reply({error:"この接続元からは開けません。"},403);
   const qs=Array.from(u.searchParams);
   if(qs.length&&(qs.length!==1||qs[0][0]!=="id"||!idOk(qs[0][1])))return notFound();

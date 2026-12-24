@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 import vm from "node:vm";
 const source = readFileSync(new URL("../templates/personal-practice.js",import.meta.url),"utf8");
 const helpers = source.slice(source.indexOf("function element("),source.indexOf("function showMessage("));
-const renderer = source.slice(source.indexOf("let twoWaySequence ="),source.indexOf("function changeRoute("));
+const renderer = source.slice(source.indexOf("function reviewMatches"),source.indexOf("function localOutcome"))+source.slice(source.indexOf("let twoWaySequence ="),source.indexOf("function changeRoute("));
 class El {
   constructor(tag) { this.tag=tag; this.attrs={}; this.dataset={}; this.children=[]; this.events={}; this.textContent=""; }
   append(n) { this.children.push(n); }

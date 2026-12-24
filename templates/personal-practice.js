@@ -184,6 +184,11 @@ function localView(session) {
     number: base.shuffled ? String(n + 1) : base.view.questions[i].number}))};
 }
 
+function reviewMatches(key, chosen = key.chosen) {
+  return typeof chosen === "string" && /^[1-5]$/.test(chosen) &&
+    (Array.isArray(key.accepted_ordinals) ? key.accepted_ordinals.includes(Number(chosen)) : chosen === String(key.correct));
+}
+
 function localOutcome(session) {
   const base = offline.courses[session.index];
   const view = localView(session);
@@ -197,7 +202,7 @@ function localOutcome(session) {
     for (const part of q.parts) {
       const key = base.keys[part.slot];
       const chosen = session.answers[part.slot];
-      if (chosen === String(key.correct)) score += part.points;
+      if (reviewMatches(key,chosen)) score += part.points;
       if (!chosen) unanswered++;
       review[part.slot] = {...key, chosen};
     }
@@ -383,6 +388,13 @@ function courseSittingKey(course) {
   return course.subject + ":" + course.year + ":" + term;
 }
 
+function comparePastRate(a,b) {
+  const diff=BigInt(a.score)*BigInt(b.maximum)-BigInt(b.score)*BigInt(a.maximum);
+  return diff===0n?0:diff>0n?1:-1;
+}
+const bestPast=group=>group.reduce((best,item)=>!best||comparePastRate(item,best)>0?item:best,null);
+const pastScoreLabel=(score,maximum)=>score==null?"—":maximum==null||maximum===100?score+"点":score+" / "+maximum+"点";
+function previousPastDelta(item,prior){return prior&&item.maximum===prior.maximum?item.score-prior.score:null;}
 function deriveSittingsFromEntries(entries) {
   const asc = [...entries].reverse();
   const bySitting = new Map();
@@ -394,7 +406,7 @@ function deriveSittingsFromEntries(entries) {
   const list = [];
   for (const [k, group] of bySitting.entries()) {
     const scores = group.map(x => x.score);
-    const bestScore = Math.max(...scores);
+    const best=bestPast(group);
     const latest = group[group.length - 1];
     const prev = group.length > 1 ? group[group.length - 2] : null;
     list.push({
@@ -406,16 +418,17 @@ function deriveSittingsFromEntries(entries) {
       sittingLabel: latest.sittingLabel,
       label: latest.label,
       attemptCount: group.length,
-      bestScore,
-      maximum: latest.maximum,
-      passLine: latest.passLine,
-      passed: bestScore >= latest.passLine,
+      bestScore:best.score,
+      maximum:best.maximum,
+      passLine:best.passLine,
+      passed:group.some(x=>x.passed),
       latestScore: latest.score,
       latestFinished: latest.finished,
       latestFinishedJst: latest.finishedJst,
-      latestDelta: prev ? latest.score - prev.score : null,
+      latestDelta:previousPastDelta(latest,prev),
       scores,
-      progression: scores.join(" → ") + "点",
+      progression:group.every(x=>x.maximum===latest.maximum)?scores.join(" → ")+"点":
+        group.map(x=>x.score+"/"+x.maximum).join(" → ")+"点",
       latestAttemptId: latest.id,
     });
   }
@@ -439,7 +452,7 @@ function localPastScoreHistory(subjectFilter = "all") {
     subjectCounts[subject]++;
     if (subjectFilter !== "all" && subject !== subjectFilter) continue;
     const values = Object.values(s.review || {});
-    const correctCount = values.filter(r => r.chosen === String(r.correct)).length;
+    const correctCount = values.filter(r => reviewMatches(r)).length;
     const questionCount = values.length + (s.result.unselected || 0);
     const finished = Math.floor((s.finished || s.started) / 1000);
     const maximum = s.result.maximum;
@@ -465,11 +478,12 @@ function localPastScoreHistory(subjectFilter = "all") {
   }
   const entries = [];
   for (const group of bySitting.values()) {
-    const best = Math.max(...group.map(x => x.score));
+    const best=bestPast(group);
     group.forEach((item, idx) => entries.push({
       ...item, attemptNumber: idx + 1, sittingAttemptCount: group.length,
-      sittingBestScore: best, deltaFromPrevious: idx === 0 ? null : item.score - group[idx - 1].score,
-      isBest: item.score === best,
+      sittingBestScore:best.score,sittingBestMaximum:best.maximum,
+      deltaFromPrevious:previousPastDelta(item,idx===0?null:group[idx-1]),
+      isBest:comparePastRate(item,best)===0,
     }));
   }
   entries.sort((a, b) => b.finished - a.finished);
@@ -481,7 +495,8 @@ function localPastScoreHistory(subjectFilter = "all") {
       passedAttempts: entries.filter(x => x.passed).length,
       uniqueSittings: sittings.length,
       passedSittings: sittings.filter(x => x.passed).length,
-      bestScore: entries.length ? Math.max(...entries.map(x => x.score)) : null,
+      bestScore:bestPast(entries)?.score??null,
+      bestMaximum:bestPast(entries)?.maximum??null,
       latestScore: entries.length ? entries[0].score : null,
       subjectCounts,
     },
@@ -554,8 +569,8 @@ function appendPastScoreBar(parent, score, maximum, passLine) {
   return wrap;
 }
 
-function appendPastDeltaChip(parent, delta) {
-  const text = delta === null ? "初回" : delta > 0 ? "前回比 +" + delta + "点" : delta < 0 ? "前回比 " + delta + "点" : "前回比 ±0点";
+function appendPastDeltaChip(parent, delta, isFirst=true) {
+  const text = delta === null ? (isFirst?"初回":"満点が異なるため差分なし") : delta > 0 ? "前回比 +" + delta + "点" : delta < 0 ? "前回比 " + delta + "点" : "前回比 ±0点";
   const node = element("span", text, parent);
   node.className = "past-delta-chip " + (delta === null || delta === 0 ? "past-delta-even" : delta > 0 ? "past-delta-up" : "past-delta-down");
   return node;
@@ -564,6 +579,9 @@ function appendPastDeltaChip(parent, delta) {
 const pastFullThresholds = {theory: 15, power: 14, law: 9};
 
 function isPastFullSitting(course) {
+  // Source-verified completeness outranks the modern question-count heuristic.
+  // Historical papers were often shorter; some incomplete law sets are longer.
+  if (typeof course?.sourceComplete === "boolean") return course.sourceComplete;
   const min = pastFullThresholds[course && course.subject];
   if (!min || !Number.isFinite(course && course.count)) return true;
   return course.count >= min;
@@ -586,7 +604,8 @@ function renderPastSubjectSummary(parent, subjectName, fullCourses, partialCount
     if (!st) continue;
     attempted++;
     if (st.passed) passed++;
-    if (best === null || st.bestScore > best) best = st.bestScore;
+    const candidate={score:st.bestScore,maximum:st.maximum};
+    if(!best||comparePastRate(candidate,best)>0)best=candidate;
   }
   const box = element("section", undefined, parent);
   box.className = "past-subject-summary";
@@ -613,7 +632,7 @@ function renderPastSubjectSummary(parent, subjectName, fullCourses, partialCount
   for (const [k, v, cls] of [
     ["受験済み", attempted + " / " + total, ""],
     ["合格達成", passed + "回", passed > 0 ? "is-pass" : ""],
-    ["最高得点", best !== null ? best + "点" : "—", ""],
+    ["最高得点",pastScoreLabel(best?.score,best?.maximum),""],
   ]) {
     const cell = element("div", undefined, kpis);
     cell.className = "past-sum-kpi";
@@ -665,7 +684,7 @@ function renderPastSittingCard(parent, course, onStart) {
     element("span", String(st.bestScore), hero).className = "past-hero-score";
     element("span", "/ " + st.maximum + "点", hero).className = "past-hero-unit";
     element("span", "最高・" + st.attemptCount + "回", hero).className = "past-hero-sub";
-    appendPastDeltaChip(scoreLine, st.latestDelta);
+    appendPastDeltaChip(scoreLine,st.latestDelta,st.attemptCount===1);
     appendPastScoreBar(metrics, st.bestScore, st.maximum, st.passLine);
     const prog = element("div", undefined, metrics);
     prog.className = "past-row-prog";
@@ -775,8 +794,8 @@ function openPastScoreHistory(options = "all") {
       const meta = element("div", undefined, card);
       meta.className = "past-card-meta";
       if (showSittingHeading) element("span", item.attemptNumber + "回目（計" + item.sittingAttemptCount + "回）", meta);
-      element("span", "最高 " + item.sittingBestScore + "点", meta);
-      appendPastDeltaChip(meta, item.deltaFromPrevious);
+      element("span","最高 "+pastScoreLabel(item.sittingBestScore,item.sittingBestMaximum),meta);
+      appendPastDeltaChip(meta,item.deltaFromPrevious,item.attemptNumber===1);
       const cardActions = element("div", undefined, card);
       cardActions.className = "past-card-actions";
       button(cardActions, "結果を見る", () => {
@@ -814,11 +833,11 @@ function openPastScoreHistory(options = "all") {
         }
         const summary = element("dl", undefined, content);
         summary.className = "past-history-summary";
-        const best = sittingInfo ? sittingInfo.bestScore : Math.max(...sittingEntries.map(x => x.score));
+        const best=sittingInfo?{score:sittingInfo.bestScore,maximum:sittingInfo.maximum}:bestPast(sittingEntries);
         const passed = sittingInfo ? sittingInfo.passed : sittingEntries.some(x => x.passed);
         for (const [k, v] of [
           ["受験回数", sittingEntries.length + "回"],
-          ["最高点", best + "点"],
+          ["最高点",pastScoreLabel(best.score,best.maximum)],
           ["判定", passed ? "合格ライン" : "60点未満"],
         ]) {
           const box = element("div", undefined, summary);
@@ -845,12 +864,12 @@ function openPastScoreHistory(options = "all") {
         ? [
             ["受験年度回", (s.uniqueSittings ?? allSittings.length) + "回分"],
             ["合格ライン", (s.passedSittings ?? allSittings.filter(x => x.passed).length) + "回分"],
-            ["最高点", s.bestScore != null ? s.bestScore + "点" : "—"],
+            ["最高点",pastScoreLabel(s.bestScore,s.bestMaximum)],
           ]
         : [
             ["受験数", (s.totalAttempts ?? 0) + "回"],
             ["合格ライン", (s.passedAttempts ?? 0) + "回"],
-            ["最高点", s.bestScore != null ? s.bestScore + "点" : "—"],
+            ["最高点",pastScoreLabel(s.bestScore,s.bestMaximum)],
           ];
       for (const [k, v] of stats) {
         const box = element("div", undefined, summary);
@@ -890,7 +909,7 @@ function openPastScoreHistory(options = "all") {
           progMain.className = "past-row-prog-main";
           element("span", "推移", progMain).className = "past-row-prog-label";
           element("span", st.progression, progMain).className = "past-row-prog-val";
-          appendPastDeltaChip(prog, st.latestDelta);
+          appendPastDeltaChip(prog,st.latestDelta,st.attemptCount===1);
           const cardActions = element("div", undefined, card);
           cardActions.className = "past-card-actions";
           button(cardActions, "詳細履歴を見る", () => {
@@ -1089,7 +1108,13 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   }
 }
 
+function publicExamShelf() {
+  // Published owner CBT has no resume UI. Saved/graduated attempts and
+  // immutable server-side session compatibility remain untouched.
+  return typeof productionCourses==="function";
+}
 function resumeRows(history) {
+  if(publicExamShelf())return;
   const interrupted = history.filter(s => !s.result && s.available !== false && !emptyPastAttempt(s));
   if (interrupted.length) historyRows(app, interrupted, "受験を再開");
 }
@@ -1145,16 +1170,17 @@ function fixedCourses() {
 }
 
 function historyPanel(history, before) {
-  historyRows(app, history.filter(s => !emptyPastAttempt(s) && (s.result || s.available === false)), "受験履歴");
-  emptyPastManagement(app,history.filter(emptyPastAttempt));
+  historyRows(app, history.filter(s => publicExamShelf() ? !!s.result :
+    !emptyPastAttempt(s) && (s.result || s.available === false)), "受験履歴");
+  if(!publicExamShelf())emptyPastManagement(app,history.filter(emptyPastAttempt));
   if (before) {
     const more = button(app, "以前の履歴を表示", async () => {
       more.disabled = true;
       try {
         const page = await api("history?before=" + encodeURIComponent(before));
         if (!more.isConnected) return;
-        historyRows(app, page.history.filter(s=>!emptyPastAttempt(s)), "以前の受験履歴");
-        emptyPastManagement(app,page.history.filter(emptyPastAttempt));
+        historyRows(app, page.history.filter(s=>publicExamShelf()?!!s.result:!emptyPastAttempt(s)), "以前の受験履歴");
+        if(!publicExamShelf())emptyPastManagement(app,page.history.filter(emptyPastAttempt));
         before = page.before;
         if (before) app.append(more);
         else more.remove();
@@ -1732,7 +1758,7 @@ async function leave(fromBack = false, destination = null) {
 function askLeave() {
   if (current.result) { leave(); return; }
   createDialog("保存して中断", "sheet", (inner, dialog) => {
-    element("p", "一覧に戻っても制限時間は進みます。再開すると最後に開いた問題に戻ります。", inner);
+    element("p", publicExamShelf() ? "ホームには未提出の受験を表示しません。成績を残すには提出してください。" : "一覧に戻っても制限時間は進みます。再開すると最後に開いた問題に戻ります。", inner);
     button(inner, "保存して一覧へ", () => {dialog.close(); leave();}, true);
   });
 }
@@ -1753,7 +1779,7 @@ function jumpFilter(q, filter) {
   if (filter === "unanswered") return active(q) && q.parts.some(p => !current.answers[p.slot]);
   if (filter === "wrong") return active(q) && q.parts.some(p => {
     const review = current.review?.[p.slot];
-    return review?.chosen && review.chosen !== String(review.correct);
+    return review?.chosen && !reviewMatches(review);
   });
   return true;
 }
@@ -1954,6 +1980,7 @@ function appendDisplayRuns(parent,text,runs) {
   if (!Array.isArray(runs) || !runs.length || runs.length>512) {hold();return;}
   for (const r of runs) {
     if (r && Object.keys(r).length===1 && typeof r.text==="string") {parent.append(document.createTextNode(r.text));continue;}
+    if (r && Object.keys(r).length===2 && typeof r.text==="string" && r.underline===true) {element("u",r.text,parent);continue;}
     const m=r && Object.keys(r).length===1 && inlineFormula(r.mathml);
     if (!m) {hold();continue;}
     const el=element("span",undefined,parent);el.className="source-math";el.append(m);
@@ -2183,10 +2210,10 @@ function renderReview(review, target, points) {
   details.className = "review-details";
   details.open = true;
   const chosen = review.chosen;
-  const correct = chosen === String(review.correct);
+  const correct = reviewMatches(review);
   element("summary", review.answerOnly ? "答え合わせ" : "解説", details);
   const verdict = element("p", (correct ? "正解" : chosen ? "不正解" : "未回答") +
-    " · あなたの回答 " + (chosen || "なし") + " · 正答 " + review.correct +
+    " · あなたの回答 " + (chosen || "なし") + " · 正答 " + (Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct) +
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
@@ -2409,6 +2436,7 @@ function renderResult() {
   focusHeading(heading);
   element("p", formalModes && (current.mode||view.mode) ? studyFormat({...current,...view}) : current.empirical ? view.label : courseMode(view.label, current.versioned), card).className = "course-facts";
   element("p", result.score + " / " + result.maximum + "点", card).className = "result-score";
+  if (view.scoringRetired===true) element("p","採点訂正前に提出した当時の結果です。得点・履歴は変更していません。",card).className="secondary";
   if (current.empirical) {
     const {displayed,scored,unknown} = current.empirical;
     const summary = (title,part) => {
@@ -2424,7 +2452,7 @@ function renderResult() {
     element("p","観測回の分類未確定は"+unknown+"問。今回の構成は観測の確定値ではなく、独自作問にも類似例があり得ます。",card);
   }
   const values = Object.values(review);
-  const correct = values.filter(r => r.chosen === String(r.correct)).length;
+  const correct = values.filter(r => reviewMatches(r)).length;
   const answered = values.filter(r => r.chosen).length;
   const stats = element("dl", undefined, card);
   stats.className = "result-stats";

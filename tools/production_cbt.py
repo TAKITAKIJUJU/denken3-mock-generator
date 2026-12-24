@@ -39,6 +39,16 @@ def validate(records):
     seen = set()
     titles = set()
     for r in records:
+        if "sourceComplete" in r and (type(r["sourceComplete"]) is not bool or r.get("kind") != "past"):
+            raise ValueError("invalid source completeness declaration")
+        native_meta={"nativePresentationRequired","nativePresentationCount"}
+        if native_meta.intersection(r):
+            limit=r.get("count") if r.get("archive") else len(r.get("keys", []))
+            if (not native_meta.issubset(r) or r.get("kind")!="past"
+                    or r["nativePresentationRequired"] is not True
+                    or type(r["nativePresentationCount"]) is not int
+                    or type(limit) is not int or not 0<=r["nativePresentationCount"]<=limit):
+                raise ValueError("invalid native presentation declaration")
         identity = r["catalog"], r["index"]
         if "archive" in r:
             counts = r.get("partCounts")
@@ -92,11 +102,18 @@ def prepare_compatibility(records, previous):
     previous = list(previous)
     records = list(records)
     validate(records)
+    if any(r.get("scoringRetired") is not None for r in records):
+        raise ValueError("retired scoring cannot be activated")
     if not previous:
         return records, []
     if any(not r.get("archive") or r.get("kind") != "past" for r in previous):
         raise ValueError("previous manifest must contain only owner past archives")
-    validate(previous)
+    for row in previous:
+        # Historic editions of the same sitting share a shelf slot; validate
+        # each immutable body, then validate the coordinate/index bijection.
+        validate([row])
+        if "scoringRetired" in row and row["scoringRetired"] is not True:
+            raise ValueError("invalid retired scoring marker")
     pins = {r["catalog"] for r in records if r.get("archive")}
     if not pins or not {r["catalog"] for r in previous} <= pins:
         raise ValueError("previous archive catalog mismatch")
@@ -116,13 +133,22 @@ def prepare_compatibility(records, previous):
     def digest(r):
         return r["catalog"], r["archive"]
 
-    old_coords = by_key(previous, coordinate)
+    old_coords = {}
+    old_positions = {}
+    for r in previous:
+        k, slot = coordinate(r), (r["catalog"], r["index"])
+        if (old_positions.setdefault(slot, k) != k
+                or old_coords.setdefault(k, r)["index"] != r["index"]):
+            raise ValueError("ambiguous past edition")
+
     old_archives = by_key(previous, digest)
     active_archives = [r for r in records if r.get("archive")]
     by_key(active_archives, coordinate)
     new_archives = by_key(active_archives, digest)
     for k in new_archives.keys() & old_archives.keys():
         old, new = old_archives[k], new_archives[k]
+        if old.get("scoringRetired") is True:
+            raise ValueError("retired scoring cannot be reactivated")
         # A body digest alone does not pin supplemental MathML or selection rules.
         # Differences in the current list title/index are presentation-only.
         def part_counts(r):
@@ -149,10 +175,80 @@ def prepare_compatibility(records, previous):
     return active, [r for r in previous if digest(r) not in new_archives]
 
 
+def major_count(record):
+    return record["count"] if record.get("archive") else len(record["keys"])
+
+
+def validate_final_past_frame(records, previous, past_presentation_pin, track_a_pin):
+    """CP20 release envelope only; independent byte/source admission precedes build.
+
+    This is NOT evidence that an input digest exists or its content is correct.
+    Such checks are performed against the pinned objects by the release assembler.
+    """
+    def coord(r):
+        return (r["subject"], r["year"], r["term"])
+
+    expected = {(s, y, "annual") for s in ("theory", "power", "law") for y in range(1996, 2022)}
+    expected |= {(s, y, t) for s in ("theory", "power", "law") for y in range(2022, 2026) for t in ("first", "second")}
+    expected |= {(s, 2026, "first") for s in ("theory", "power", "law")}
+    expected_partial = {("law", y, "annual") for y in range(1996, 2008)}
+    expected_legacy = {(s, y, t) for s in ("theory", "power") for y, t in ((2025, "second"), (2026, "first"))}
+    expected_totals = {"theory": 595, "power": 560, "law": 324}
+    legacy_law = dict(zip(range(1996, 2008), (2, 2, 2, 2, 2, 2, 1, 1, 3, 3, 2, 3)))
+    def expected_count(r):
+        if r["subject"] == "theory":
+            return 13 if r["year"] < 2003 else 18
+        if r["subject"] == "power":
+            return 12 if r["year"] < 2003 else 17
+        return legacy_law.get(r["year"], 13)
+    current_archives = [r for r in records if r.get("archive")]
+    previous_hashes = {r["archive"] for r in previous}
+    def fail():
+        raise ValueError("invalid final 1479 owner production archive")
+    if (len(records) != 105 or len({coord(r) for r in records}) != 105
+            or {coord(r) for r in records} != expected
+            or any(r.get("kind") != "past" for r in records)
+            or {coord(r) for r in records if not r.get("archive")} != expected_legacy
+            or any(sum(major_count(r) for r in records if r["subject"] == s) != n for s, n in expected_totals.items())
+            or any(major_count(r) != expected_count(r) for r in records)
+            or any(r.get("sourceComplete") is not (coord(r) not in expected_partial) for r in records)
+            or any(r.get("nativePresentationRequired") is not True
+                   or r.get("nativePresentationCount") != major_count(r) for r in records)
+            or sum(r["nativePresentationCount"] for r in records) != 1479
+            or len(current_archives) != 101 or len({r["archive"] for r in current_archives}) != 101
+            or len(previous) != 128 or len(previous_hashes) != 128
+            or {coord(r) for r in previous} != {coord(r) for r in current_archives}
+            or previous_hashes.intersection(r["archive"] for r in current_archives)
+            or not isinstance(past_presentation_pin, str) or not re.fullmatch("[a-f0-9]{64}", past_presentation_pin)
+            or not isinstance(track_a_pin, str) or not re.fullmatch("[a-f0-9]{64}", track_a_pin)):
+        fail()
+    for r in current_archives:
+        counts, choices = r.get("partCounts"), r.get("choices")
+        if (type(counts) is not list or len(counts) != r["count"]
+                or any(type(n) is not int or n not in (1, 2) for n in counts)
+                or type(choices) is not list or len(choices) not in (0, 2)
+                or any(type(i) is not int or i < 0 or i >= len(counts) for i in choices)
+                or len(set(choices)) != len(choices)
+                or (choices and counts[choices[0]] != counts[choices[1]])
+                or r.get("optional") != len(choices) or r.get("listed") != sum(counts)
+                or r.get("graded") != sum(counts) - (counts[choices[1]] if choices else 0)
+                or (r["maximum"] == 100) != r["sourceComplete"]):
+            fail()
+
+
 def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
+    final_target = (any("sourceComplete" in r for r in records) or
+                    (len(records) == 105 and all(r["kind"] == "past" for r in records)
+                     and sum(map(major_count, records)) == 1479))
+    if final_target:
+        if practice is None or integrated:
+            raise ValueError("final 1479 owner production archive requires the private practice frame")
+        validate_final_past_frame(records, resume_only, past_presentation_pin, track_a_pin)
+    if any(r.get("nativePresentationRequired") for r in [*records,*resume_only]) and not past_presentation_pin:
+        raise ValueError("native presentation requires an owner pin")
     page, policy = _page(public_online=True, unified_entry=True, production=True)
     release = "publication(records,undefined,resumeOnly)"
     if past_presentation_pin is not None:
@@ -165,11 +261,9 @@ def build(records=(), previous=(), *, integrated=False, practice=None, track_a_p
     if practice is not None:
         # The preserved live shelf has both CAS archives and older catalog-backed
         # past courses; both are validated before counting their major questions.
-        def major_count(record):
-            return record["count"] if record.get("archive") else len(record["keys"])
-
+        total_majors = sum(map(major_count, records))
         if (integrated or len(records) != 105 or any(r["kind"] != "past" for r in records)
-                or sum(map(major_count, records)) != 1428
+                or total_majors not in (1428, 1479)
                 or {r["catalog"] for r in records} != {practice["catalog"]}
                 or any(1200000 < r["index"] <= 1200048 for r in records)):
             raise ValueError("owner practice requires the preserved production archive")

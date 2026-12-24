@@ -27,7 +27,7 @@ async function fixture(legacy=false,mutate=()=>{}){
     r={...r,keys};identity={catalog,members:keys};p={catalog,authorization:auth.mode,edition:{mode:"A",keys},keys,objects,entries};
   }else{r.archive=put("cbt/v1/",gzipSync(bytes(rows)));identity={catalog,archive:r.archive};p=publication().planPaper(r,auth);}
   const data={schema:"past-presentation-paper/v1",identity:structuredClone(identity),questions:rows.map((q,i)=>({
-    position:i+1,number:q.number,member:legacy?p.keys[i]:null,object:legacy?p.objects[i]:null,stem:[...txt("New "),frac],
+    position:i+1,number:q.number,member:legacy?p.keys[i]:null,object:legacy?p.objects[i]:null,stem:[...txt("New "),structuredClone(frac)],
     figure:tree("svg",{viewBox:"0 0 100 60"},[tree("line",{x1:"0",y1:"0",x2:"40",y2:"30",stroke:"black"}),tree("text",{x:"40",y:"30"},["X & Y"])]),
     parts:[{number:"",correct:q.parts[0].correct,order:[...p.entries[i].order[0]],sourceIds:q.parts[0].choices.map(c=>c.id??null),
       prompt:[],choices:nums.map(s=>txt("new "+s))}]}))};
@@ -106,4 +106,110 @@ test("isolated authenticated Worker: optional display, save/resume/score, no pre
     assert.deepEqual(await db.prepare("SELECT plan FROM attempts WHERE id=?").bind(start.id).first(),original);
     const noOwner=await request("/api/session",{id:start.id},{cookie:""});assert.notEqual(noOwner.status,200);
   }finally{await instance.dispose();}
+});
+
+test("closed typed MathML variants survive the actual past-paper renderer",async()=>{
+  const s=await fixture(false,({data})=>{
+    data.questions[0].stem=[{alt:"vector",math:{tag:"math",attrs:{display:"inline"},children:[
+      {tag:"mover",attrs:{accent:"true"},children:[
+        {tag:"mi",attrs:{mathvariant:"bold"},children:["A"]},{tag:"mo",children:["→"]}]},
+      {tag:"mtext",children:[" "]},{tag:"mtext",children:['"B"']}]}}];
+  });
+  const out=await run(s),view=structuredClone(out);
+  s.gate.presentPaper(view,out,s.r);
+  assert.match(view[0].stemRuns[0].mathml,/accent="true"/);
+  assert.match(view[0].stemRuns[0].mathml,/mathvariant="bold"/);
+  for(const attrs of [{onclick:"x"},{display:"elsewhere"},{style:"x"}]){
+    const bad=await fixture(false,({data})=>data.questions[0].stem[1].math.attrs=attrs);
+    assert.equal(await run(bad),bad.rows);
+  }
+});
+test("graphical choices stay bound to five distinct options; unsafe, duplicate or empty diagrams rejected",async()=>{
+  const make=n=>tree("svg",{viewBox:"0 0 50 50"},[tree("circle",{cx:String(n+1),cy:"15",r:"1"})]);
+  const install=({data})=>{data.questions[0].parts[0].choices=nums.map((v,i)=>[{diagram:make(i),alt:"shape "+v}]);};
+  const good=await fixture(false,install);
+  const out=await run(good);
+  assert.equal(new Set(out[0].parts[0].choices.map(c=>c.math)).size,5);
+  assert(out[0].parts[0].choices.every(c=>c.math.startsWith("<svg ")&&c.text.startsWith("shape ")));
+  for(const mutate of [ch=>ch[0][0].diagram=null,ch=>ch[0][0].diagram=ch[1][0].diagram,
+    ch=>ch[0][0].alt="原図の（１）",ch=>ch[0][0].diagram.attrs.href="elsewhere",
+    ch=>ch[0].push({diagram:make(10),alt:"extra"})]){
+    const bad=await fixture(false,s=>{install(s);mutate(s.data.questions[0].parts[0].choices);});
+    assert.equal(await run(bad),bad.rows);
+  }
+});
+test("published native-required form never falls back to old page scans or partially verified output",async()=>{
+  const s=await fixture(false,({r})=>{r.nativePresentationRequired=true;r.nativePresentationCount=2;});
+  assert.notEqual(await run(s),s.rows);
+  const badCount={...s,r:{...s.r,nativePresentationCount:1}};
+  await assert.rejects(run(badCount),/native presentation/);
+  s.store.delete(pre+s.shard);
+  await assert.rejects(run(s),/native presentation/);
+  for(const f of ["data:image/webp;base64,AAAA","https://example.invalid/old.pdf#page=1"]){
+    const s2=await fixture(false,({r,rows})=>{r.nativePresentationRequired=true;r.nativePresentationCount=0;rows[0].figure=f;});
+    await assert.rejects(publication().presentPast({BANK:s2.bank},s2.r,s2.p,s2.rows),/native presentation/);
+  }
+});
+
+test("retiring an incorrect grading edition preserves already completed D1 rows and cannot finalize old open attempts",async()=>{
+  const s=await fixture(false),{privateRuntime,runtimeModules}=await import("./personal-test-runtime.mjs");
+  const mods={};
+  for(const n of new Set([...runtimeModules,"guest-entry","unified-entry","publication","owner-past"]))
+    mods[n+".mjs"]=await readFile(new URL(n+".mjs",import.meta.url),"utf8");
+  const bundle=(active,old)=>({"entry.mjs":`import {guestHandler} from "./guest-entry.mjs";
+    import {hasPrivateSession} from "./personal-entry.mjs";import {unifiedHandler} from "./unified-entry.mjs";
+    import {publication} from "./publication.mjs";export default unifiedHandler(guestHandler('<html lang="ja"></html>',"",{
+    retireSource:false,retireAuthored:false,release:publication(${JSON.stringify(active)},undefined,${JSON.stringify(old)})}),hasPrivateSession);`,...mods});
+  const rt=await privateRuntime({pin:s.catalog,objects:[...s.store].filter(([k])=>k.startsWith("cbt/v1/")).map(([k,b])=>[k.slice(7),b]),
+    productionModules:bundle([s.r],[]),enableTestModuleRollback:true});
+  try{
+    const call=async(ep,doc)=>{const r=await rt.request("/api/"+ep,doc);assert.equal(r.status,200,ep);return r.json();};
+    const start=async()=>{const p=await call("plans",{index:s.r.index,request:randomUUID()});
+      return call("start",{planId:p.planId,request:randomUUID()});};
+    const packet=x=>({id:x.id,selected:null,answers:{"1.1":"1","2.1":"2"},flags:[],write_version:x.write_version});
+    const previous=await start(),completed=await call("submit",packet(previous)),opened=await start();
+    const snapshot=async()=>(await rt.instance.getD1Database("DB")).prepare("SELECT id,result,answers,version,snapshot,plan FROM attempts ORDER BY id").all().then(x=>x.results);
+    const oldDB=await snapshot();
+    const freshRows=structuredClone(s.rows);freshRows[0].parts[0].correct=3;
+    const body=gzipSync(bytes(freshRows)),fresh={...s.r,archive:hash(body)};
+    await rt.bucket.put("cbt/v1/"+fresh.archive,body);
+    await rt.replaceTestModules(bundle([fresh],[{...s.r,scoringRetired:true}]));
+    for(const [ep,doc] of [["session",{id:opened.id}],["save",packet(opened)],["submit",packet(opened)]]){
+      assert.equal((await rt.request("/api/"+ep,doc)).status,409);
+    }
+    const kept=await call("session",{id:previous.id});assert.deepEqual(kept.result,completed.result);
+    assert.deepEqual(kept.review,completed.review);assert.equal(kept.view.scoringRetired,true);
+    assert.deepEqual(await snapshot(),oldDB);
+    const list=await call("courses"),oldRow=list.history.find(x=>x.id===previous.id);
+    assert.match(oldRow.label,/採点訂正前/);assert.equal(list.courses.length,1);
+    const current=await start(),newScore=await call("submit",packet(current));
+    assert.equal(newScore.result.score,5);assert.equal(newScore.view.scoringRetired,undefined);
+  }finally{await rt.close();}
+});
+
+test("display-only duplicate prompt suffix cannot erase a different formula or second B prompt",async()=>{
+  const {presentPaper}=await import("./owner-past.mjs");
+  const cases=[
+    ["前提です。数値を答えよ。","数値を答えよ。",""],
+    [String.raw`前提。値 $\sqrt{9}$ を求めよ。`,String.raw`値 $\sqrt{9}$ を求めよ。`,""],
+    [String.raw`前提。値 $\sqrt{9}$ を求めよ。`,String.raw`値 $\sqrt{4}$ を求めよ。`,"keep"],
+    ["前提。第一の条件。","第二の条件。","keep"],
+  ];
+  for(const [stem,prompt,expected] of cases){
+    const q={number:"1",stem,parts:[{number:"(a)",prompt,columns:[],choices:[]},{number:"(b)",prompt:"ほかの対象を求めよ。",columns:[],choices:[]}]};
+    const original=structuredClone(q);presentPaper([q],[original],{subject:"theory",year:2025});
+    assert.equal(Boolean(q.parts[0].prompt),expected==="keep");
+    assert.equal(q.parts[1].prompt,"ほかの対象を求めよ。");assert.equal(original.parts[0].prompt,prompt);
+  }
+});
+
+test("original-paper underline is retained as typed text, never arbitrary markup",async()=>{
+  const good=await fixture(false,({data})=>{data.questions[0].stem=[{text:"synthetic "},{text:"condition",underline:true}];});
+  const out=await run(good),view=structuredClone(out);
+  good.gate.presentPaper(view,out,good.r);
+  assert.deepEqual(view[0].stemRuns,[{text:"synthetic "},{text:"condition",underline:true}]);
+  for(const input of [{text:"condition",underline:false},{text:"condition",underline:"true"},{text:"<u>x</u>",underline:true},{text:"condition",underline:true,onclick:"x"}]){
+    const bad=await fixture(false,({data})=>{data.questions[0].stem=[input];});
+    assert.equal(await run(bad),bad.rows);
+  }
 });

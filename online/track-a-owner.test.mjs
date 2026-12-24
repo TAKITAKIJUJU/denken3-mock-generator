@@ -16,10 +16,10 @@ function app(f,withPin=true){
   const worker=unifiedHandler(guestHandler(page,"default-src 'none'",{release}),hasPrivateSession);
   return {env,fetch:(path,headers={},method="GET")=>worker.fetch(new Request("https://"+host+path,{headers,method}),env)};
 }
-test("owner shelf: unified guest screen stays unchanged; all shelf routes 401 before bank access",async()=>{
+test("owner shelf: unified guest screen stays unchanged; shelf APIs 401 before bank access",async()=>{
   const f=makeTrackAFixture(),w=app(f);
   const home=await w.fetch("/");assert.equal(home.status,200);assert(!((await home.text()).includes('href="/track-a"')));
-  for(const path of ["/track-a","/track-a.js","/track-a.css","/api/track-a","/api/track-a?id=unused"]){
+  for(const path of ["/api/track-a","/api/track-a?id=unused"]){
     for(const cookie of ["","__Host-cbt_guest="+"5".repeat(64),"__Host-cbt_session="+"6".repeat(64)]){
       const r=await w.fetch(path,{cookie});assert.equal(r.status,401);assert.match(r.headers.get("Cache-Control"),/no-store/);
     }
@@ -28,11 +28,7 @@ test("owner shelf: unified guest screen stays unchanged; all shelf routes 401 be
 });
 test("owner shelf: signed owner and legacy browser id see pinned examples, summary does not include answers",async()=>{
   const f=makeTrackAFixture(),w=app(f), cookie=(await ownerSessionCookie(w.env)).split(";")[0]+"; __Host-cbt_session="+"7".repeat(64);
-  const home=await w.fetch("/",{cookie});assert.equal(home.status,200);assert.match(await home.text(),/href="\/track-a"/);
-  for(const [p,ct] of [["/track-a","text/html"],["/track-a.js","text/javascript"],["/track-a.css","text/css"]]){
-    const r=await w.fetch(p,{cookie});assert.equal(r.status,200);assert(r.headers.get("content-type").startsWith(ct));
-    assert.match(r.headers.get("Cache-Control"),/no-store/);assert.match(r.headers.get("Content-Security-Policy"),/frame-ancestors 'none'/);
-  }
+  const home=await w.fetch("/",{cookie});assert.equal(home.status,200);assert.doesNotMatch(await home.text(),/track-a/);
   assert.equal(f.reads.length,0);
   const idx=await w.fetch("/api/track-a",{cookie});assert.equal(idx.status,200);const index=await idx.json();
   assert.equal(index.count,105);assert.equal(index.enabledCount,103);assert.deepEqual(index.subjects,{theory:79,power:26});
@@ -77,3 +73,21 @@ for(const [name,cs,ce] of [
 ]){
   test("owner shelf validation rejects "+name,async()=>{const f=makeTrackAFixture(cs||undefined,ce);await assert.rejects(loadTrackA(f.bank,f.pin));});
 }
+
+test("retired page redirects without reading BANK, assets gone with or without pin",async()=>{
+  for(const pinned of [false,true]){
+    const f=makeTrackAFixture(),w=app(f,pinned);
+    for(const cookie of ["",(await ownerSessionCookie(w.env)).split(";")[0]]){
+      for(const method of ["GET","HEAD"]){
+        const r=await w.fetch("/track-a?old=1",{cookie},method);
+        assert.equal(r.status,302);
+        assert.equal(r.headers.get("Location"),"/");
+        assert.match(r.headers.get("Cache-Control"),/no-store/);
+      }
+      for(const path of ["/track-a.js","/track-a.css"])
+        assert.equal((await w.fetch(path,{cookie})).status,404);
+      assert.equal((await w.fetch("/track-a",{cookie},"POST")).status,404);
+    }
+    assert.equal(f.reads.length,0);
+  }
+});

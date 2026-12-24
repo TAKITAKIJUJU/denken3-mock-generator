@@ -40,7 +40,9 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
   }
   function title(plan,allowed,auth) {
     const subject={theory:"理論",power:"電力",law:"法規"}[plan.edition?.rules?.profile?.subject];
-    return matchStarted(plan,allowed,auth)?.title ?? (subject ? subject+" · " : "")+"過去の受験";
+    const record=matchStarted(plan,allowed,auth);
+    if(record?.scoringRetired===true)return record.title+"（採点訂正前）";
+    return record?.title ?? (subject ? subject+" · " : "")+"過去の受験";
   }
   function enrich({keys},record) {
     if(Object.keys(keys).length!==Object.keys(record.slots).length) throw new RangeError("coverage");
@@ -60,6 +62,16 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
   return {offers,match,matchStarted,title,enrich,readPaper,presentPaper,
     presentPast:async(env,record,plan,rows)=>{
       const out=await presentPast(env.BANK,presentationPin,record,plan,rows);
+      if (record?.nativePresentationRequired===true) {
+        const n=record.nativePresentationCount;
+        const nativePic=s=>!s || (typeof s==="string"&&s.startsWith("<svg ")&&s.endsWith("</svg>"));
+        if (!Number.isSafeInteger(n) || n<0 || n>rows.length || out.length!==rows.length ||
+            out.filter((q,i)=>q!==rows[i]).length!==n ||
+            out.some(q=>!nativePic(q.figure) || q.parts.some(p=>p.choices.some(c=>
+              /原図の[（(]\s*[1-5１-５]\s*[)）]/u.test(c.text) ||
+              /(?:data:image|https?:\/\/[^"']+\.pdf#page=)/i.test(c.math||"")))))
+          throw new RangeError("native presentation unavailable");
+      }
       return out===rows?rows:out.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
     },planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }

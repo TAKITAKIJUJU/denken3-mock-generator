@@ -9,6 +9,28 @@ const hex128 = value => typeof value === "string" && /^[0-9a-f]{128}$/.test(valu
 const date = d => typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) &&
   Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 
+// The only admitted alternate answer is the official 1999 theory Q11
+// single-choice exception. It is part of the immutable archive (never an
+// overlay patch to an older archive or a request-supplied grading rule).
+// Keep the canonical correct ordinal for byte-compatible legacy consumers.
+export function validPastAcceptedOrdinals(plan,question,part,key=part) {
+  if(!Object.hasOwn(key,"accepted_ordinals"))return true;
+  const a=key.accepted_ordinals,e=plan.entries?.find(e=>e.binding?.slot===question.number);
+  return hex64(plan.archive)&&plan.authorization==="owner-personal"&&
+    plan.edition?.mode==="A"&&plan.edition?.rules?.subject==="theory"&&
+    plan.edition?.rules?.sitting==="theory:1999:annual"&&!plan.generated&&!plan.assembly&&
+    question.number==="11"&&question.optional!==true&&question.parts?.length===1&&
+    e?.source==="theory:1999:annual:11"&&e?.id==="past:theory:1999:annual:11"&&same(e.order,[["1","2","3","4","5"]])&&
+    part.points===15&&part.number===""&&key.correct===1&&
+    Array.isArray(a)&&a.length===2&&a[0]===1&&a[1]===2;
+}
+export function answerMatches(key,chosen){
+  return typeof chosen==="string"&&/^[1-5]$/.test(chosen)&&
+    (Object.hasOwn(key,"accepted_ordinals")?
+      Array.isArray(key.accepted_ordinals)&&key.accepted_ordinals.includes(Number(chosen)):
+      chosen===String(key.correct));
+}
+
 // Python sort_keys uses Unicode scalar values. JS default sort compares UTF-16
 // units and JSON.stringify reorders integer-like keys even after a sort.
 function compareKeys(a,b) {
