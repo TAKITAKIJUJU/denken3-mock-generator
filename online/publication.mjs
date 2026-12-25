@@ -79,5 +79,5 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
           throw new RangeError("native presentation unavailable");
       }
       return out===rows?rows:out.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
-    },planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
+    },presentationPin,planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }

@@ -1,22 +1,22 @@
 :root {color-scheme:only light}
-html,body,main {background:white;color:#16264a}
+html,body,main {background:white;color:#000000}
 .picker {min-width:0;overflow-wrap:anywhere}
 .picker [role=group] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .picker [aria-label="出題形式"] {grid-template-columns:minmax(0,1fr);gap:6px}
-.picker button,.picker select {min-height:44px;min-width:0;padding:8px;border:1px solid #b5c6e4;border-radius:10px;background:white;color:#183d8b;font-weight:650;box-shadow:0 1px 2px rgba(16,45,73,.07);transition:transform .08s ease,background-color .14s ease,border-color .14s ease,box-shadow .14s ease;touch-action:manipulation}
+.picker button,.picker select {min-height:44px;min-width:0;padding:8px;border:1px solid #b5c6e4;border-radius:10px;background:white;color:#000000;font-weight:650;box-shadow:0 1px 2px rgba(16,45,73,.07);transition:transform .08s ease,background-color .14s ease,border-color .14s ease,box-shadow .14s ease;touch-action:manipulation}
 .picker button:active:not(:disabled) {transform:translateY(1px) scale(.985);box-shadow:none}
 .picker button[aria-pressed=true],.picker .primary {background:#1d49b8;color:white;border-color:#1d49b8;box-shadow:0 2px 5px rgba(29,73,184,.22)}
 .picker button[aria-describedby^="stock-"] {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;text-align:left}
 .picker .mode-name {flex:1 1 9em;min-width:0}
-.picker .mode-stock {margin-inline-start:auto;font-size:.79rem;line-height:1.45;font-variant-numeric:tabular-nums;font-weight:750;color:#152b50;background:#e9f0fb;padding:2px 7px;border-radius:6px}
-.picker [aria-pressed=true] .mode-stock {background:#fff;color:#142955}
-.picker .supply-breakdown {display:block;margin-top:3px;color:#273c5c;font-size:.88rem}
+.picker .mode-stock {margin-inline-start:auto;font-size:.79rem;line-height:1.45;font-variant-numeric:tabular-nums;font-weight:750;color:#000000;background:#e9f0fb;padding:2px 7px;border-radius:6px}
+.picker [aria-pressed=true] .mode-stock {background:#fff;color:#000000}
+.picker .supply-breakdown {display:block;margin-top:3px;color:#000000;font-size:.88rem}
 .picker .course-filter {display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin:10px 0 12px}
-.picker label {display:inline-grid;gap:4px;margin:0;font-size:.86rem;color:#364d63;font-weight:600}
+.picker label {display:inline-grid;gap:4px;margin:0;font-size:.86rem;color:#000000;font-weight:600}
 .picker select {font-size:1rem}
-.picker .past-history-open {background:#eef5ff;color:#103a60;border-color:#155598;font-weight:750}
-.picker .past-row-history-btn {background:white;color:#155598;border-color:#8296a8;font-weight:700}
-.picker .supply,.law-reference {background:#eff5ff;color:#183d8b;padding:10px 12px;border-radius:9px;font-weight:650}
+.picker .past-history-open {background:#eef5ff;color:#000000;border-color:#155598;font-weight:750}
+.picker .past-row-history-btn {background:white;color:#000000;border-color:#8296a8;font-weight:700}
+.picker .supply,.law-reference {background:#eff5ff;color:#000000;padding:10px 12px;border-radius:9px;font-weight:650}
 .review-details {overflow-wrap:anywhere;min-width:0}
 /* Answer-check card colours are defined by its state in the shared template. */
 .imported-review,.imported-review :is(div,section,article,figure,aside,pre,math,table){max-width:100%;min-width:0;overflow-x:auto}

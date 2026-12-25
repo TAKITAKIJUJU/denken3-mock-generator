@@ -2944,6 +2944,13 @@ function safeMarkup(text, parent, name = "") {
   } else {
     // Only the existing server-validated markup projection reaches this sink.
     wrapper.innerHTML = text;
+    const svgEl = wrapper.firstElementChild;
+    if (svgEl && svgEl.localName === "svg") {
+      const vb = (svgEl.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+      if (vb.length === 4 && vb[2] > 0 && vb[2] <= 220) {
+        svgEl.style.setProperty("--svg-cap", Math.round(vb[2] * 1.25) + "px");
+      }
+    }
   }
   if (name) wrapMedia(wrapper, parent, name);
   else parent.append(wrapper);

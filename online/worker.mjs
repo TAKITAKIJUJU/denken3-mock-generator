@@ -716,7 +716,7 @@ async function api(request, env, path, extension, verifyRelease) {
     }
     const pastOffers = offers.filter(r => r.kind === "past");
     if (path === "/api/offline-past/manifest") {
-      return reply(200, await buildOfflinePastManifest(pastOffers, catalogPin, owner));
+      return reply(200, await buildOfflinePastManifest(pastOffers, catalogPin, owner, release.presentationPin));
     }
     if (path === "/api/offline-past/pack") {
       const idxRaw = params.get("index");
@@ -724,8 +724,8 @@ async function api(request, env, path, extension, verifyRelease) {
       const index = Number(idxRaw);
       const record = pastOffers.find(r => r.index === index);
       if (!record) return reply(404, {error: "指定された過去問は現在オフライン取得できません。"});
-      const manifest = await buildOfflinePastManifest(pastOffers, catalogPin, owner);
-      const contentSha = await pastSittingContentSha(record, catalogPin);
+      const manifest = await buildOfflinePastManifest(pastOffers, catalogPin, owner, release.presentationPin);
+      const contentSha = await pastSittingContentSha(record, catalogPin, release.presentationPin);
       const plan = record.archive
         ? release.planPaper(record, auth)
         : await prepare(catalog, catalog.courses[record.index], catalogPin, objectLoader, auth);
@@ -758,13 +758,14 @@ async function api(request, env, path, extension, verifyRelease) {
       const payload = validateOfflineSyncPayload(doc);
       if(payload.ownerPrefix!==owner.slice(0,12))return reply(409,{
         error:"保存枠が異なるため同期しません。結果を端末に保持します。",reasonCode:"offline_owner_mismatch"});
-      // Resolve exact pinned sitting edition: check active offers first, then historic
-      // pinned archives (resumeOnly) so a sitting updated while offline still grades
-      // identically against the exact edition the learner took offline.
+      // Resolve exact pinned sitting edition: check active offers first (accepting both
+      // presentation-versioned contentSha and prior base contentSha because presentation
+      // updates never alter scoring/rubrics), then historic pinned archives (resumeOnly).
       let record = pastOffers.find(r => r.index === payload.index) || null;
       if (record) {
-        const activeSha = await pastSittingContentSha(record, catalogPin);
-        if (activeSha !== payload.contentSha) record = null;
+        const activeSha = await pastSittingContentSha(record, catalogPin, release.presentationPin);
+        const baseSha = await pastSittingContentSha(record, catalogPin);
+        if (activeSha !== payload.contentSha && baseSha !== payload.contentSha) record = null;
       }
       if (!record && auth.papers?.has(payload.contentSha)) {
         const historic = auth.papers.get(payload.contentSha);

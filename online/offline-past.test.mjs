@@ -249,3 +249,22 @@ test("CP31 offline sync pins historic edition so later server updates never alte
   assert.equal(body.scoreMatch, true);
   assert.equal(body.result.score, 100);
 });
+
+test("CP37 presentation update bumps offline contentSha while still syncing legacy CP36 base contentSha", async () => {
+  const {pastSittingContentSha, buildOfflinePastManifest} = await import("./offline-past.mjs");
+  const catalogPin = "a".repeat(64);
+  const presPinA = "b".repeat(64);
+  const presPinB = "c".repeat(64);
+  const rec = {kind: "past", index: 10001, subject: "theory", year: 2025, term: "first", title: "理論 2025上", archive: "d".repeat(64), count: 18, maximum: 100};
+  const legacySha = await pastSittingContentSha(rec, catalogPin);
+  const v1Sha = await pastSittingContentSha(rec, catalogPin, presPinA);
+  const v2Sha = await pastSittingContentSha(rec, catalogPin, presPinB);
+  assert.equal(legacySha, rec.archive);
+  assert.notEqual(v1Sha, legacySha);
+  assert.notEqual(v2Sha, v1Sha);
+  const m1 = await buildOfflinePastManifest([rec], catalogPin, "e".repeat(64), presPinA);
+  const m2 = await buildOfflinePastManifest([rec], catalogPin, "e".repeat(64), presPinB);
+  assert.notEqual(m1.manifestVersion, m2.manifestVersion);
+  assert.equal(m2.sittings[0].contentSha, v2Sha);
+});
+
