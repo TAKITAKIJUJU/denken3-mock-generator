@@ -401,22 +401,65 @@ function cp38Compact(parent,entries,all,subject){
   const detail=element("div",undefined,parent);detail.className="cp38-detail";detail.hidden=true;
 }
 function cp38Sitting(parent,r,entries,onStart,opened,history,loaded){
-  const key=courseSittingKey(r),matches=entries.filter(e=>e.sitting===key),latest=matches[0],pending=!latest;
-  const d=element("details",undefined,parent);d.className="cp38-sitting";d.open=opened.has(key);d.dataset.sitting=key;
-  const s=element("summary",undefined,d);const label=element("div",undefined,s);element("strong",r.year+"年度 "+cp38Term(r.term),label);
-  cp38Text(label,(isPastFullSitting(r)?"フル":"抜粋")+" · "+(pending?(loaded?"未受験":"履歴未取得"):"受験済み "+matches.length+"回"));
-  const right=element("span",latest?(latest.maximum===100?latest.score+"点":latest.score+"/"+latest.maximum+"点"):"—",s);right.className="cp38-sitting-score";if(latest&&latest.maximum===100)right.classList.add(latest.score>=60?"cp38-good":"cp38-warn");
-  element("span","›",s).className="cp38-chevron";
+  const key=courseSittingKey(r),matches=entries.filter(e=>e.sitting===key),latest=matches[0];
+  // CP39 keeps CP38's history order and exact recorded scores. Only a
+  // comparable full 100-point result gets the 60-point goal colors.
+  const scoreState=e=>cp38Full(e)?(e.score>=60?"good":"warn"):"partial";
+  const state=latest?scoreState(latest):(loaded?"pending":"unknown");
+  const d=element("details",undefined,parent);d.className="cp38-sitting";d.open=opened.has(key);d.dataset.sitting=key;d.dataset.scoreState=state;
+  const s=element("summary",undefined,d);
+  const icon=element("span",state==="good"?"✓":state==="warn"?"!":state==="partial"?"−":"",s);icon.className="cp39-year-status";icon.setAttribute("aria-hidden","true");
+  const label=element("div",undefined,s);label.className="cp39-year-label";element("strong",r.year+"年度 "+cp38Term(r.term),label);
+  cp38Text(label,(isPastFullSitting(r)?"フル":"抜粋")+" · "+(latest?"受験済み "+matches.length+"回":loaded?"未受験":"履歴未取得"));
+  const right=element("span",undefined,s);right.className="cp38-sitting-score";
+  if(latest){
+    if(state==="good"||state==="warn")right.classList.add(state==="good"?"cp38-good":"cp38-warn");
+    element("strong",String(latest.score),right);
+    element("span",latest.maximum===100?"点":"/ "+latest.maximum+"点",right);
+  }else right.setAttribute("aria-hidden","true");
+  const arrow=element("span",undefined,s);arrow.className="cp38-chevron";arrow.setAttribute("aria-hidden","true");
   const inner=element("div",undefined,d);inner.className="cp38-sitting-content course-row";
+  const scoreText=e=>e.score+" / "+e.maximum+"点";
+  const dateText=e=>(e.startedIsoJst||e.finishedIsoJst||"日時未取得").replace("T"," ").slice(0,16)+" · "+(e.recordType||"区分未確認");
+  const canReview=e=>history.find(h=>h.id===e.id)?.available!==false;
   let rendered=false;
   function fill(){if(rendered)return;rendered=true;
     cp38Text(inner,courseFacts(r));if(r.subject==="theory"&&r.optional)cp38Text(inner,"選択Bあり（実際の年度の選択仕様で採点）");
-    if(latest){element("h3","最新 "+latest.score+" / "+latest.maximum+"点",inner);
-      for(const e of matches){const row=element("div",undefined,inner);row.className="cp38-line";const text=element("div",undefined,row);element("strong",e.score+" / "+e.maximum+"点",text);cp38Text(text,(e.startedIsoJst||e.finishedIsoJst||"日時未取得").replace("T"," ").slice(0,16)+" · "+(e.recordType||"区分未確認"));
-        if(history.find(h=>h.id===e.id)?.available===false)element("span","旧版の得点記録",row);
-        else button(row,"結果・解説",()=>open(e.id,false));}
-    }else cp38Text(inner,loaded?"採点済み履歴はありません。":"履歴はまだ取得できていません。");
-    button(inner,latest?"再受験":"開始",onStart,true).setAttribute("aria-label",r.label+" 開始");
+    if(latest){
+      // Highest means the highest earned points, not a percentage. Preserve
+      // the attempt's own maximum in both the score and progress bar.
+      const best=matches.reduce((a,e)=>e.score>a.score?e:a,latest);
+      const same=latest.score===best.score&&latest.maximum===best.maximum;
+      const bestBox=element("div",undefined,inner);bestBox.className="cp39-year-best";
+      if(!same){const current=cp38KeyValue(bestBox,"最新得点",scoreText(latest));current.className="cp39-year-metric";}
+      const high=cp38KeyValue(bestBox,same?"最新・最高得点":"最高得点",scoreText(best));high.className="cp39-year-metric";
+      if(best.maximum>0&&best.score>=0&&best.score<=best.maximum){
+        const progress=element("div",undefined,bestBox);progress.className="cp39-year-progress";progress.dataset.scoreState=scoreState(best);
+        progress.setAttribute("role","progressbar");progress.setAttribute("aria-label","最高得点");
+        progress.setAttribute("aria-valuemin","0");progress.setAttribute("aria-valuemax",String(best.maximum));progress.setAttribute("aria-valuenow",String(best.score));
+        progress.setAttribute("aria-valuetext",scoreText(best));
+        const bar=element("div",undefined,progress);bar.style.width=100*best.score/best.maximum+"%";
+      }
+      if(matches.some(e=>e.maximum!==best.maximum))cp38Text(bestBox,"満点が異なる受験記録があります。");
+      cp38Text(inner,"最新の受験 · "+dateText(latest));
+      if(!canReview(latest))cp38Text(inner,"旧版の得点記録（解答・復習は利用できません）");
+      const actions=element("div",undefined,inner);actions.className="cp39-year-actions";
+      const review=button(actions,"解答・復習",()=>open(latest.id,false));review.className="cp39-year-review";review.disabled=!canReview(latest);
+      button(actions,"再受験",onStart,true).setAttribute("aria-label",r.label+" 開始（再受験）");
+      if(matches.length>1){
+        const previous=element("div",undefined,inner);previous.className="cp39-year-history";
+        element("h3","以前の受験履歴（"+(matches.length-1)+"回）",previous);
+        for(const e of matches.slice(1)){
+          const row=element("div",undefined,previous);row.className="cp38-line";const text=element("div",undefined,row);element("strong",scoreText(e),text);cp38Text(text,dateText(e));
+          if(!canReview(e))element("span","旧版の得点記録",row);
+          else button(row,"結果・解説",()=>open(e.id,false));
+        }
+      }
+    }else{
+      cp38Text(inner,loaded?"採点済み履歴はありません。":"履歴はまだ取得できていません。");
+      const actions=element("div",undefined,inner);actions.className="cp39-year-actions cp39-year-unattempted";
+      button(actions,"受験開始",onStart,true).setAttribute("aria-label",r.label+" 開始");
+    }
   }
   d.addEventListener("toggle",()=>{if(d.open){opened.add(key);fill();}else opened.delete(key);});if(d.open)fill();
 }
@@ -456,7 +499,7 @@ function cp38Home(history,initialBefore){
       select.add(new Option("全年度",""));for(const y of [...new Set(rows.map(r=>r.year))].sort((a,b)=>b-a))select.add(new Option(y+"年度",String(y)));
       select.value=picker.year;select.addEventListener("change",()=>{picker.year=select.value;paint(false);});
       cp38Text(content,courseStock("past",rows)+" · "+examProfiles[picker.subject][1]);
-      const list=element("div",undefined,content);list.className="cp38-list";
+      const list=element("div",undefined,content);list.className="cp38-list cp39-year-list";
       for(const r of rows.filter(r=>!picker.year||r.year===+picker.year).sort((a,b)=>b.year-a.year||pastTermRank(b)-pastTermRank(a)))cp38Sitting(list,r,entries,()=>startConfirmation(r.i),opened,historyRowsCache,!!data);
       // Legacy history outside any displayed card remains reachable in analysis.
       if(!data&&failed)button(content,"過去問履歴を見る",()=>openPastScoreHistory({subject:picker.subject,view:"timeline"}));
