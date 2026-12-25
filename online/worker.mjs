@@ -386,7 +386,7 @@ async function api(request, env, path, extension, verifyRelease) {
   if (life && path==="/api/material-life")
     return reply(200,await life.change(db,env.BANK,owner,doc));
   if (path === "/api/past-history") {
-    return reply(200,await pastHistory(db,owner,params));
+    return reply(200,await pastHistory(db,owner,params,personal&&extension?.ownerAttemptActions&&release?{release,env}:null));
   }
   if (path === "/api/analysis") {
     if (env.ISOLATED !== "yes") return reply(404,{error:"対象の操作が見つかりません。"});
@@ -593,6 +593,8 @@ async function api(request, env, path, extension, verifyRelease) {
       const mode = plan.assembly?.kind === "weakness_drill" ? "F" : plan.edition?.mode ?? null;
       const result = JSON.parse(r.result);
       return {...pick(r,["id","label","started"]),result,
+        ...(personal&&release?{historyKind:plan.ownerNatural||mode==="D"?"original":!plan.generated&&!plan.assembly&&!plan.ownerPractice&&(plan.archive||mode==="A")?"past":"legacy",
+          historySubject:plan.edition?.rules?.profile?.subject??plan.edition?.rules?.subject??null}:{}),
         ...(extension?.ownerAttemptActions?pastAttemptFields(r,plan,!!discardReady):{}),
         ...(release&&!plan.ownerNatural&&!plan.ownerPractice&&(!integrated||!plan.generated) ? {label:release.title(plan,offers,auth)} : {}),
         ...(versioned ? {mode,...(formal&&mode==="D"&&plan.generated?.empirical?.originalMock!==true?{historicalMode:"legacy-mixed"}:{}),format:plan.assembly?.kind ?? (mode?"fixed":null),

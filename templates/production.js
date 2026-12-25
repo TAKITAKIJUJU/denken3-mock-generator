@@ -63,7 +63,8 @@ function courseStockDetail(kind,rows){
   return courseStock(kind,rows)+(qs===null?"":" · "+qs+"大問")+
     (kind==="original" && slots!==null?" · "+slots+"小問":"");
 }
-function productionCourses(){
+function productionCourses(history=[],before=null){
+  if(cp38Enabled())return cp38Home(history,before);
   if(topicRetired && !Object.hasOwn(courseKinds,picker.kind)){picker.kind="past";picker.year=picker.topic="";}
   const box=element("section",undefined,app);
   box.className="panel home-section picker";
@@ -222,4 +223,256 @@ function importedReview(panels,review){
   const original=element("details",undefined,panels[0]);
   element("summary","元の解説と補足",original);
   return original;
+}
+
+// CP38 owner-only online dashboard. This branch does not affect guest, standalone
+// local exports, exam/review rendering, grading, or previous history endpoints.
+function cp38Enabled(){return topicRetired&&personalMode&&!offline&&document.documentElement.dataset.cbtChannel!=="guest";}
+const cp38Fmt=n=>Number.isFinite(n)?n.toLocaleString("ja-JP",{maximumFractionDigits:1}):"—";
+const cp38Percent=(n,d)=>d?Math.round(n*1000/d)/10:null;
+const cp38Scope=e=>e.scope==="full"?"フル":e.scope==="partial"?"抜粋":"区分未確認";
+const cp38Full=e=>e.scope==="full"&&e.maximum===100;
+const cp38Term=t=>({first:"上期",second:"下期",annual:"年間"})[t]||"";
+const cp38Status=p=>({correct:"正解",wrong:"不正解",unanswered:"未回答",excluded:"非選択",unselected:"選択なし"})[p.status]||"未取得";
+const cp38Active=p=>p.selected===true&&["correct","wrong","unanswered"].includes(p.status);
+const cp38Mean=a=>a.length?a.reduce((s,e)=>s+e.score,0)/a.length:null;
+function cp38Metrics(entries,limit=5){
+  const series=entries.filter(cp38Full), recent=series.slice(0,limit), prev=series.slice(limit,limit*2);
+  const mean=cp38Mean(recent);
+  return {series,recent,mean,minimum:recent.length?Math.min(...recent.map(e=>e.score)):null,
+    goal:recent.filter(e=>e.score>=60).length,
+    delta:recent.length===limit&&prev.length===limit?mean-cp38Mean(prev):null};
+}
+function cp38Weak(entries){
+  const topics=new Map(),questions=new Map();let classified=0,total=0;
+  for(const [entryIndex,e] of entries.entries())for(const p of e.parts||[]){
+    if(!cp38Active(p))continue;total++;
+    if(p.topic){
+      classified++;
+      let t=topics.get(p.topic);
+      if(!t){t={name:p.topic,count:0,correct:0,recentN:0,recentCorrect:0};topics.set(p.topic,t);}
+      t.count++;t.correct+=Number(p.status==="correct");
+      if(entryIndex<5){t.recentN++;t.recentCorrect+=Number(p.status==="correct");}
+    }
+    if(p.questionId){
+      const key=p.questionId+":"+(p.sub??p.slot),q=questions.get(key)||{key,number:p.number,sub:p.sub,entry:e,topic:p.topic,count:0,wrong:0,unanswered:0,lastWrong:null};
+      q.count++;if(p.status==="wrong")q.wrong++;if(p.status==="unanswered")q.unanswered++;
+      if(!q.lastWrong&&p.status!=="correct")q.lastWrong={entry:e,part:p};
+      questions.set(key,q);
+    }
+  }
+  const sorted=[...topics.values()].sort((a,b)=>a.correct/a.count-b.correct/b.count||b.count-a.count||a.name.localeCompare(b.name));
+  const qs=[...questions.values()].filter(q=>q.lastWrong).sort((a,b)=>b.wrong-a.wrong||b.unanswered-a.unanswered||b.lastWrong.entry.finished-a.lastWrong.entry.finished);
+  const ranked=sorted.filter(t=>t.count>=5&&t.count-t.correct>=2).map(t=>({type:"topic",title:t.name,reason:"正答 "+t.correct+"/"+t.count+"欄（"+(t.count-t.correct)+"欄が誤答・未回答）",topic:t}));
+  for(const q of qs){
+    const e=q.lastWrong.entry,p=q.lastWrong.part;
+    ranked.push({type:"question",title:(e.year??"年度不明")+"年度 "+cp38Term(e.term)+" 問"+(p.number??p.slot)+(p.sub??""),
+      reason:q.wrong>=2?"同一問題IDで"+q.wrong+"回誤答":q.wrong?"誤答記録あり（少数の参考）":"未回答記録あり",entry:e,q});
+  }
+  return {topics:sorted,questions:qs,priority:ranked.slice(0,3),classified,total};
+}
+function cp38AB(entries){
+  const out={A:{earned:0,maximum:0,count:0},B:{earned:0,maximum:0,count:0},attempts:0,pairs:[0,0,0,0]};
+  for(const e of entries){
+    if(e.sections){out.attempts++;for(const k of ["A","B"])for(const f of ["earned","maximum","count"])out[k][f]+=e.sections[k][f];}
+    const groups=new Map();
+    for(const p of e.parts||[])if(cp38Active(p)&&p.section==="B"&&p.number&&["(a)","(b)"].includes(p.sub)){
+      if(!groups.has(p.number))groups.set(p.number,{});groups.get(p.number)[p.sub]=p.status;
+    }
+    for(const g of groups.values())if(g["(a)"]&&g["(b)"])out.pairs[(g["(a)"]==="correct"?0:2)+(g["(b)"]==="correct"?0:1)]++;
+  }
+  return out;
+}
+function cp38SVG(parent,entries,compact=false){
+  const ns="http://www.w3.org/2000/svg",w=compact?124:300,h=compact?62:132,left=compact?5:26,right=compact?5:8,top=8,bottom=compact?5:23;
+  const svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 "+w+" "+h);svg.setAttribute("role","img");
+  svg.setAttribute("aria-label",entries.length?"得点推移 "+[...entries].reverse().map(e=>e.score+"点").join("、"):"得点データなし");svg.classList.add("cp38-chart");parent.append(svg);
+  const draw=(tag,attrs,text)=>{const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;svg.append(n);return n;};
+  const graphH=h-top-bottom, y=n=>top+(100-n)/100*graphH;
+  draw("line",{x1:left,x2:w-right,y1:y(60),y2:y(60),stroke:"#999", "stroke-dasharray":"4 3","stroke-width":1});
+  if(!compact){draw("text",{x:1,y:y(60)+3,fill:"#555","font-size":10},"60");draw("text",{x:1,y:y(100)+4,fill:"#555","font-size":10},"100");draw("text",{x:8,y:y(0)+3,fill:"#555","font-size":10},"0");}
+  if(!entries.length){draw("text",{x:w/2,y:h/2+15,"text-anchor":"middle","font-size":10,fill:"#555"},"記録なし");return;}
+  const series=[...entries].reverse(),point=(e,i)=>[series.length===1?w/2:left+(w-left-right)*i/(series.length-1),y(e.score)];
+  if(series.length>1)draw("polyline",{points:series.map((e,i)=>point(e,i).join(",")).join(" "),stroke:"#007AFF","stroke-width":compact?2.5:2.2,"stroke-linejoin":"round","stroke-linecap":"round",fill:"none"});
+  for(let i=0;i<series.length;i++){const e=series[i],[x,yy]=point(e,i);draw("circle",{cx:x,cy:yy,r:compact?2.5:3.5,fill:e.recordType==="再受験"?"#fff":"#007AFF",stroke:"#007AFF","stroke-width":1.5});if(!compact)draw("text",{x,y:h-5,fill:"#333","text-anchor":"middle","font-size":10},String(i+1));}
+}
+function cp38CSVField(value){
+  let s=value===null||value===undefined?"":String(value);
+  // Quoted CSV is not sufficient against spreadsheet formula evaluation.
+  if(typeof value==="string"&&/^[\s\uFEFF]*[=+\-@\t\r\n]/u.test(s))s="'"+s;
+  return '"'+s.replaceAll('"','""')+'"';
+}
+function cp38CSV(entries,kind,subject){
+  const rows=entries.filter(e=>subject==="all"||subject===e.subject);
+  const headers=kind==="attempt"?["科目","年度","試験期","受験ID","受験日時","得点","満点","得点率(%)","フル/抜粋区分","初回記録/再受験","同年度期受験回数","前回同年度期から経過日数","7日以上の再受験","A取得点","A満点","B取得点","B満点"]:
+    ["科目","年度","試験期","受験ID","受験日時","問題ID","問番号","小問番号","分野","A/B区分","選択対象","本人の解答","正答","正誤","配点","取得点"];
+  const lines=[headers];
+  for(const e of rows){
+    const prefix=[e.subjectLabel,e.year,cp38Term(e.term),e.id,e.startedIsoJst||e.finishedIsoJst||""];
+    if(kind==="attempt")lines.push([...prefix,e.score,e.maximum,cp38Percent(e.score,e.maximum),cp38Scope(e),e.recordType,e.sameSittingCount,e.previousDays,e.previousDays===null?"":e.previousDays>=7?"はい":"いいえ",e.sections?.A.earned,e.sections?.A.maximum,e.sections?.B.earned,e.sections?.B.maximum]);
+    else for(const p of e.parts||[])lines.push([...prefix,p.questionId,p.number,p.sub,p.topic??"未分類",p.section,p.selected?"対象":"対象外",p.chosen,p.correct?.join(" / "),cp38Status(p),p.points,p.earned]);
+  }
+  return "\uFEFF"+lines.map(a=>a.map(cp38CSVField).join(",")).join("\r\n")+"\r\n";
+}
+function cp38SaveCSV(entries,kind,subject){
+  const blob=new Blob([cp38CSV(entries,kind,subject)],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a"),url=URL.createObjectURL(blob);
+  a.href=url;a.download="denken3-past-"+kind+"-"+subject+"-"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+function cp38Box(parent,title){const b=element("section",undefined,parent);b.className="cp38-card";if(title)element("h3",title,b);return b;}
+function cp38Text(parent,text,cls="cp38-muted"){const p=element("p",text,parent);p.className=cls;return p;}
+function cp38KeyValue(parent,label,value){const v=element("div",undefined,parent);element("span",label,v);element("strong",value,v);return v;}
+function cp38RenderDetail(parent,entries,allEntries,subject,weak){
+  parent.replaceChildren();
+  const score=cp38Box(parent,"得点推移");
+  const group=element("div",undefined,score);group.className="cp38-range";group.setAttribute("role","group");group.setAttribute("aria-label","得点集計期間");
+  const graph=element("div",undefined,score);
+  const controls=[];
+  function draw(n){
+    for(const [c,num] of controls)c.setAttribute("aria-pressed",String(num===n));
+    graph.replaceChildren();const m=cp38Metrics(entries,n);
+    cp38Text(graph,"フル・100点満点のみ · "+m.recent.length+"件");
+    const row=element("div",undefined,graph);row.className="cp38-stats";
+    cp38KeyValue(row,"平均",cp38Fmt(m.mean)+(m.mean===null?"":"点"));
+    cp38KeyValue(row,"最低",cp38Fmt(m.minimum)+(m.minimum===null?"":"点"));
+    cp38SVG(graph,m.recent);
+    cp38Text(graph,"点線：60点（学習目標） · ● 初回記録　○ 再受験");
+    for(const e of m.recent){const line=element("div",undefined,graph);line.className="cp38-line";
+      const left=element("div",undefined,line);element("strong",e.year+"年度 "+cp38Term(e.term),left);
+      cp38Text(left,(e.startedIsoJst||"日時未取得").replace("T"," ").slice(0,16)+" · "+(e.recordType||"区分未確認")+
+        (e.previousDays!==null?"・"+e.previousDays+"日後"+(e.previousDays>=7?"（7日以上）":""):"")+
+        (e.sameSittingDelta!==null?"・前回比 "+(e.sameSittingDelta>0?"+":"")+e.sameSittingDelta+"点":""));
+      element("strong",e.score+"点",line);
+    }
+    if(!m.recent.length)cp38Text(graph,"対象の採点済み記録はまだありません。");
+    cp38Text(graph,"初回記録はシステム上の記録です。再受験間隔は参考情報であり、初見・実力・合格を保証しません。");
+  }
+  for(const n of [5,10]){const c=button(group,"直近"+n+"回",()=>draw(n));controls.push([c,n]);}draw(5);
+  const other=entries.filter(e=>!cp38Full(e));
+  const partial=cp38Box(parent,"抜粋・異なる満点・区分未確認");
+  cp38Text(partial,other.length?other.length+"件（100点満点の推移には含めません）":"該当する採点済み記録なし");
+  for(const e of other){const row=element("div",undefined,partial);row.className="cp38-line";element("span",(e.year??"年度不明")+" "+cp38Term(e.term)+"・"+cp38Scope(e),row);element("strong",e.score+" / "+e.maximum+"点",row);}
+  const ab=cp38Box(parent,"A問題・B問題");
+  function abBlock(rows,label){const a=cp38AB(rows);cp38Text(ab,label+" · 採点区分照合済 "+a.attempts+"/"+rows.length+"件");
+    for(const k of ["A","B"]){const bar=element("div",undefined,ab);bar.className="cp38-bar-row";const line=element("div",undefined,bar);line.className="cp38-line";element("strong",k+"問題",line);element("span",a[k].maximum?cp38Fmt(cp38Percent(a[k].earned,a[k].maximum))+"% · "+a[k].earned+"/"+a[k].maximum+"点 · "+a[k].count+"採点欄":"データなし",line);
+      const track=element("div",undefined,bar);track.className="cp38-track";const fill=element("div",undefined,track);fill.style.width=(cp38Percent(a[k].earned,a[k].maximum)??0)+"%";}
+    const sum=a.pairs.reduce((n,x)=>n+x,0);if(sum){cp38Text(ab,"B問題 (a)(b) の実績 · "+sum+"組（未回答は非正解）");
+      for(const [i,name] of ["両方正解","(a)のみ正解","(b)のみ正解","両方非正解"].entries())cp38KeyValue(ab,name,a.pairs[i]+"組");}
+  }
+  abBlock(entries.filter(cp38Full),"フル・100点");if(other.length)abBlock(other,"別枠の記録");
+  cp38Text(ab,"非選択Bは誤答に含めません。両方の非正解だけで連鎖失点の原因は確定できません。");
+  const topic=cp38Box(parent,"分野別正答率");
+  cp38Text(topic,"フル／抜粋の設問実績をまとめた正答数（得点推移とは別集計）。");
+  cp38Text(topic,weak.total?weak.classified+"/"+weak.total+"採点欄に根拠のある分類（未分類 "+(weak.total-weak.classified)+"欄）":"採点済みの設問データがありません。");
+  for(const t of weak.topics){const row=element("div",undefined,topic);row.className="cp38-bar-row";const line=element("div",undefined,row);line.className="cp38-line";element("strong",t.name,line);element("span",cp38Fmt(cp38Percent(t.correct,t.count))+"% · "+t.correct+"/"+t.count,line);const track=element("div",undefined,row);track.className="cp38-track";const fill=element("div",undefined,track);fill.style.width=cp38Percent(t.correct,t.count)+"%";cp38Text(row,(t.count<5?"データ不足 · ":"")+(t.recentN?"直近5件 "+t.recentCorrect+"/"+t.recentN+"欄":"直近データなし"));}
+  const priorities=cp38Box(parent,"優先復習 Top"+Math.min(3,weak.priority.length));
+  if(!weak.priority.length)cp38Text(priorities,"復習候補を選ぶためのデータがありません。");
+  for(const [i,p] of weak.priority.entries()){const row=element("div",undefined,priorities);row.className="cp38-line";const left=element("div",undefined,row);element("strong",(i+1)+". "+p.title,left);cp38Text(left,p.reason);if(p.entry)button(row,"結果",()=>open(p.entry.id,false));}
+  const repeated=weak.questions.filter(q=>q.wrong>=2).slice(0,20);
+  if(repeated.length){element("h3","繰り返し誤答した問題",priorities);for(const q of repeated){const e=q.lastWrong.entry,p=q.lastWrong.part;const line=element("div",undefined,priorities);line.className="cp38-line";element("span",e.year+"年度 "+cp38Term(e.term)+" 問"+(p.number??p.slot)+(p.sub??"")+" · "+q.wrong+"回",line);button(line,"結果",()=>open(e.id,false));}}
+  else cp38Text(priorities,"同じ問題IDで2回以上の誤答記録はありません。");
+  const exportBox=cp38Box(parent,"AI共有用CSV");
+  cp38Text(exportBox,"採点済みの過去問だけを保存します。未取得項目は空欄。問題本文・選択肢全文・認証情報は含みません。");
+  const label=element("label","出力範囲",exportBox);const select=element("select",undefined,label);
+  select.add(new Option(examProfiles[subject][0]+"のみ",subject));select.add(new Option("全3科目","all"));
+  const actions=element("div",undefined,exportBox);actions.className="cp38-export";
+  button(actions,"受験単位CSV",()=>cp38SaveCSV(allEntries,"attempt",select.value),true);
+  button(actions,"設問単位CSV",()=>cp38SaveCSV(allEntries,"question",select.value),true);
+  const hist=cp38Box(parent,"採点済み履歴");
+  cp38Text(hist,"現在の科目の過去問記録（旧版含む）");button(hist,"すべての過去問履歴を見る",()=>openPastScoreHistory({subject,view:"timeline"}));
+}
+function cp38Compact(parent,entries,all,subject){
+  const m=cp38Metrics(entries),weak=cp38Weak(entries);
+  const card=cp38Box(parent);card.classList.add("cp38-overview");card.setAttribute("aria-label","成績ダッシュボード");
+  const hero=element("div",undefined,card);hero.className="cp38-hero";const left=element("div",undefined,hero);
+  cp38Text(left,"直近"+(m.recent.length||5)+"回の平均");
+  const big=element("div",undefined,left);big.className="cp38-big";element("strong",cp38Fmt(m.mean),big);if(m.mean!==null)element("span","点",big);
+  const note=cp38Text(left,m.delta===null?(m.recent.length?"フル100点 · "+m.recent.length+"件":"採点済み記録なし"):"前5回比 "+(m.delta>0?"+":"")+cp38Fmt(m.delta)+"点");
+  if(m.delta!==null)note.classList.add(m.delta>=0?"cp38-good":"cp38-warn");
+  cp38SVG(hero,m.recent,true);
+  const stats=element("div",undefined,card);stats.className="cp38-stats";
+  cp38KeyValue(stats,"最低点",m.minimum===null?"—":m.minimum+"点");
+  cp38KeyValue(stats,"60点到達",m.recent.length?m.goal+" / "+m.recent.length+"回":"—");
+  const foot=element("div",undefined,card);foot.className="cp38-compact-footer";
+  const priority=element("div",undefined,foot);cp38Text(priority,"最優先復習");element("strong",weak.priority[0]?.title??"データ待ち",priority);
+  const detailButton=button(foot,"詳細",()=>{const open=detail.hidden;detail.hidden=!open;detailButton.setAttribute("aria-expanded",String(open));detailButton.textContent=open?"閉じる":"詳細";if(open&&!detail.dataset.drawn){cp38RenderDetail(detail,entries,all,subject,weak);detail.dataset.drawn="true";}});
+  detailButton.className="cp38-disclosure";detailButton.setAttribute("aria-expanded","false");
+  const detail=element("div",undefined,parent);detail.className="cp38-detail";detail.hidden=true;
+}
+function cp38Sitting(parent,r,entries,onStart,opened,history,loaded){
+  const key=courseSittingKey(r),matches=entries.filter(e=>e.sitting===key),latest=matches[0],pending=!latest;
+  const d=element("details",undefined,parent);d.className="cp38-sitting";d.open=opened.has(key);d.dataset.sitting=key;
+  const s=element("summary",undefined,d);const label=element("div",undefined,s);element("strong",r.year+"年度 "+cp38Term(r.term),label);
+  cp38Text(label,(isPastFullSitting(r)?"フル":"抜粋")+" · "+(pending?(loaded?"未受験":"履歴未取得"):"受験済み "+matches.length+"回"));
+  const right=element("span",latest?(latest.maximum===100?latest.score+"点":latest.score+"/"+latest.maximum+"点"):"—",s);right.className="cp38-sitting-score";if(latest&&latest.maximum===100)right.classList.add(latest.score>=60?"cp38-good":"cp38-warn");
+  element("span","›",s).className="cp38-chevron";
+  const inner=element("div",undefined,d);inner.className="cp38-sitting-content course-row";
+  let rendered=false;
+  function fill(){if(rendered)return;rendered=true;
+    cp38Text(inner,courseFacts(r));if(r.subject==="theory"&&r.optional)cp38Text(inner,"選択Bあり（実際の年度の選択仕様で採点）");
+    if(latest){element("h3","最新 "+latest.score+" / "+latest.maximum+"点",inner);
+      for(const e of matches){const row=element("div",undefined,inner);row.className="cp38-line";const text=element("div",undefined,row);element("strong",e.score+" / "+e.maximum+"点",text);cp38Text(text,(e.startedIsoJst||e.finishedIsoJst||"日時未取得").replace("T"," ").slice(0,16)+" · "+(e.recordType||"区分未確認"));
+        if(history.find(h=>h.id===e.id)?.available===false)element("span","旧版の得点記録",row);
+        else button(row,"結果・解説",()=>open(e.id,false));}
+    }else cp38Text(inner,loaded?"採点済み履歴はありません。":"履歴はまだ取得できていません。");
+    button(inner,latest?"再受験":"開始",onStart,true).setAttribute("aria-label",r.label+" 開始");
+  }
+  d.addEventListener("toggle",()=>{if(d.open){opened.add(key);fill();}else opened.delete(key);});if(d.open)fill();
+}
+function cp38Home(history,initialBefore){
+  const box=element("section",undefined,app);box.className="cp38";
+  const nav=element("div",undefined,box);nav.className="cp38-nav";
+  const mode=element("div",undefined,nav);mode.className="cp38-segment";mode.setAttribute("role","group");mode.setAttribute("aria-label","出題形式");
+  const sub=element("div",undefined,nav);sub.className="cp38-subjects";sub.setAttribute("role","group");sub.setAttribute("aria-label","科目");
+  const content=element("div",undefined,box);
+  let data=null,fetching=false,failed=false,before=initialBefore,historyRowsCache=[...history];const opened=new Set();
+  const modes=[["past","過去問そのまま"],["original","オリジナル模試"]];
+  for(const [k,name] of modes){const b=button(mode,name,()=>{if(picker.kind===k)return;picker.kind=k;picker.year="";paint();});b.dataset.kind=k;}
+  for(const [k,[name]] of Object.entries(examProfiles)){const b=button(sub,name,()=>{if(picker.subject===k)return;picker.subject=k;picker.year="";paint();});b.dataset.subject=k;}
+  if(!modes.some(([k])=>k===picker.kind))picker.kind="past";
+  async function load(){
+    if(data||fetching||!box.isConnected)return;fetching=true;
+    try{const packet=await api("past-history?dashboard=1");if(packet.dashboard!==true)throw Error("dashboard");data=packet;pastScoreCache=packet;pastScoreLoaded=true;failed=false;}
+    catch{failed=true;}finally{fetching=false;if(box.isConnected&&picker.kind==="past")paint(false);}
+  }
+  async function loadOlder(btn){
+    btn.disabled=true;try{const p=await api("history?before="+encodeURIComponent(before));historyRowsCache.push(...p.history.filter(x=>!historyRowsCache.some(h=>h.id===x.id)));before=p.before;if(box.isConnected)paint(false);}
+    catch{btn.disabled=false;showMessage("以前の履歴を読み込めません。");}
+  }
+  function paint(allowLoad=true){
+    for(const b of mode.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.kind===picker.kind));
+    for(const b of sub.querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.subject===picker.subject));
+    content.replaceChildren();
+    const rows=courseList.map((c,i)=>({...c,i})).filter(c=>c.subject===picker.subject&&c.kind===picker.kind&&c.available!==false);
+    if(picker.kind==="past"){
+      const all=data?.entries??[],entries=all.filter(e=>e.subject===picker.subject);
+      if(data)cp38Compact(content,entries,all,picker.subject);
+      else {const card=cp38Box(content);cp38Text(card,failed?"成績を取得できませんでした。":"成績データを取得中…");if(failed)button(card,"再試行",()=>{failed=false;load();});if(allowLoad&&!failed)load();}
+      const head=element("div",undefined,content);head.className="cp38-list-head";
+      const name=examProfiles[picker.subject][0];element("h2",name+"の過去問",head);
+      const label=element("label",undefined,head);label.setAttribute("aria-label","年度絞り込み");
+      const select=element("select",undefined,label);select.setAttribute("aria-label","年度");
+      select.add(new Option("全年度",""));for(const y of [...new Set(rows.map(r=>r.year))].sort((a,b)=>b-a))select.add(new Option(y+"年度",String(y)));
+      select.value=picker.year;select.addEventListener("change",()=>{picker.year=select.value;paint(false);});
+      cp38Text(content,courseStock("past",rows)+" · "+examProfiles[picker.subject][1]);
+      const list=element("div",undefined,content);list.className="cp38-list";
+      for(const r of rows.filter(r=>!picker.year||r.year===+picker.year).sort((a,b)=>b.year-a.year||pastTermRank(b)-pastTermRank(a)))cp38Sitting(list,r,entries,()=>startConfirmation(r.i),opened,historyRowsCache,!!data);
+      // Legacy history outside any displayed card remains reachable in analysis.
+      if(!data&&failed)button(content,"過去問履歴を見る",()=>openPastScoreHistory({subject:picker.subject,view:"timeline"}));
+    }else{
+      const header=element("div",undefined,content);header.className="cp38-list-head";element("h2",examProfiles[picker.subject][0]+"のオリジナル模試",header);
+      cp38Text(content,courseStock("original",rows));
+      const list=element("div",undefined,content);list.className="cp38-list";
+      for(const r of rows){const row=element("div",undefined,list);row.className="cp38-original course-row";const left=element("div",undefined,row);element("strong",r.label,left);cp38Text(left,courseFacts(r));button(row,"開始",()=>startConfirmation(r.i),true).setAttribute("aria-label",r.label+" 開始");}
+      const hs=historyRowsCache.filter(h=>h.result&&h.historyKind==="original"&&h.historySubject===picker.subject);
+      const historyBox=element("details",undefined,content);historyBox.className="cp38-history";element("summary","オリジナル模試の受験履歴（"+hs.length+"件）",historyBox);
+      historyRows(historyBox,hs,"採点済み履歴");
+      if(before)button(historyBox,"以前の履歴を取得",e=>loadOlder(e.currentTarget));
+    }
+    // Legacy material remains reachable without mixing it into current exam mode/analysis.
+    const legacy=historyRowsCache.filter(h=>h.result&&(h.historyKind==="legacy"||!h.historyKind||h.historyKind==="original"&&!h.historySubject));
+    if(legacy.length||before){const legacyBox=element("details",undefined,content);legacyBox.className="cp38-history";element("summary","旧形式・未分類の履歴",legacyBox);historyRows(legacyBox,legacy,"保存済み記録");if(before)button(legacyBox,"以前の履歴を取得",e=>loadOlder(e.currentTarget));}
+  }
+  paint();
 }

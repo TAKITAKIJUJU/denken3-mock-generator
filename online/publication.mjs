@@ -61,7 +61,13 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
       if(record.subject==="law") key.legal={basis:item.basis||"現行法令未確認（改正注意）",day:record.referenceDay||"未確認",...(record.unverified_law?{unverified:true}:{})};
     }
   }
-  return {offers,match,matchStarted,title,enrich,readPaper,presentPaper,
+  // CP38: match the frozen edition, not merely its display title or current year.
+  function dashboardRecord(plan){
+    if(plan.generated || plan.assembly || plan.ownerNatural || plan.ownerPractice || plan.edition?.mode!=="A")return null;
+    return [...records,...resumeOnly].find(r=>r.kind==="past"&&r.catalog===plan.catalog&&
+      (plan.archive?r.archive===plan.archive:!r.archive&&same(r.keys,plan.keys)))??null;
+  }
+  return {offers,match,matchStarted,title,enrich,readPaper,presentPaper,dashboardRecord,
     ...(explanations?{
       pastExplanationSlots:(env,plan,auth,view,keys,selected)=>explanations.slots(env.BANK,match(plan,records),plan,auth,view,keys,selected),
       pastExplanation:(env,plan,auth,view,keys,selected,slot)=>explanations.get(env.BANK,match(plan,records),plan,auth,view,keys,selected,slot)

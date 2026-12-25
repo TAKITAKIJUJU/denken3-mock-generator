@@ -1731,9 +1731,11 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       await renderStudy(loaded);
     } else {
       resumeRows(history);
-      fixedCourses();
+      fixedCourses(history, before);
       if (subjects && Object.keys(subjects).length) assemblyPanel(app, subjects);
-      historyPanel(history, before);
+      if(typeof cp38Enabled==="function"&&cp38Enabled()) {
+        if(before!==undefined)historyRecovery();
+      } else historyPanel(history, before);
     }
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
   } catch (error) {
@@ -1763,8 +1765,8 @@ function resumeRows(history) {
   if (interrupted.length) historyRows(app, interrupted, "受験を再開");
 }
 
-function fixedCourses() {
-  if(typeof productionCourses==="function") return productionCourses();
+function fixedCourses(history=[],before=null) {
+  if(typeof productionCourses==="function") return productionCourses(history,before);
   const listing = element("section", undefined, app);
   listing.className = "home-section panel";
   element("h2", study ? "固定模試" : "受験コース", listing);
