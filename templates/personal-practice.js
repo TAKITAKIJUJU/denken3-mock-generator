@@ -2214,7 +2214,7 @@ function renderPastExplanationTabs(tabs,parent){
   const math=new Set("math semantics annotation mi mn mo mtext mrow mfrac msqrt mroot msub msup msubsup mover munder munderover mspace mtable mtr mtd mstyle mfenced mpadded menclose".split(" "));
   const svg=new Set("svg g path rect line circle ellipse polyline polygon text tspan defs marker title desc".split(" "));
   const ma=new Set("display stretchy mathvariant fence separator accent accentunder displaystyle scriptlevel form width height depth lspace rspace open close separators columnalign rowalign columnspacing rowspacing notation encoding linebreak".split(" "));
-  const sa=new Set("border-radius background-color color viewBox width height x y x1 x2 y1 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin fill-rule font-size font-weight font-family text-anchor dominant-baseline opacity fill-opacity stroke-opacity preserveAspectRatio refX refY markerWidth markerHeight orient markerUnits id marker-start marker-mid marker-end".split(" "));
+  const sa=new Set("border-radius background-color color viewBox width height x y dx dy x1 x2 y1 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin fill-rule font-size font-weight font-family text-anchor dominant-baseline opacity fill-opacity stroke-opacity preserveAspectRatio refX refY markerWidth markerHeight orient markerUnits id marker-start marker-mid marker-end".split(" "));
   let budget=50000,serial=0;const token="past-expl-"+(++pastExplanationSequence)+"-";
   function build(x,ns="html",depth=0,svgScope=""){
     if(--budget<0||depth>64)throw new Error("review tree limit");

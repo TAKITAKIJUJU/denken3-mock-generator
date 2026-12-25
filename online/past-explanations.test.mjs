@@ -37,3 +37,9 @@ test("whole-major index missing or split hash cannot advertise or fetch any part
   assert.equal(await r.get(f.bank,record,plan,auth,v,k,null,"1.1"),null);
  }
 });
+test("preserve safe SVG tspan position offsets from exact source",()=>{
+ const safe=node("svg",{viewBox:"0 0 100 100"},[node("text",{},[node("tspan",{dx:"1",dy:"1.2em"},["日本語"])])]);
+ assert(validExplanationTabs([{label:"図",nodes:[safe]}]));
+ const unsafe=structuredClone(safe);unsafe.c[0].c[0].a.dy="url(https://invalid.test/)";
+ assert.equal(validExplanationTabs([{label:"図",nodes:[unsafe]}]),false);
+});

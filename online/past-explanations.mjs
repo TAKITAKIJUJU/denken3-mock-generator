@@ -10,7 +10,7 @@ const HTML=new Set("div section article aside p span h3 h4 h5 strong b em i sub 
 const MATH=new Set("math semantics annotation mi mn mo mtext mrow mfrac msqrt mroot msub msup msubsup mover munder munderover mspace mtable mtr mtd mstyle mfenced mpadded menclose".split(" "));
 const SVG=new Set("svg g path rect line circle ellipse polyline polygon text tspan defs marker title desc".split(" "));
 const MATTR=new Set("display stretchy mathvariant fence separator accent accentunder displaystyle scriptlevel form width height depth lspace rspace open close separators columnalign rowalign columnspacing rowspacing notation encoding linebreak".split(" "));
-const SATTR=new Set("border-radius background-color color viewBox width height x y x1 x2 y1 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin fill-rule font-size font-weight font-family text-anchor dominant-baseline opacity fill-opacity stroke-opacity preserveAspectRatio refX refY markerWidth markerHeight orient markerUnits id marker-start marker-mid marker-end".split(" "));
+const SATTR=new Set("border-radius background-color color viewBox width height x y dx dy x1 x2 y1 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin fill-rule font-size font-weight font-family text-anchor dominant-baseline opacity fill-opacity stroke-opacity preserveAspectRatio refX refY markerWidth markerHeight orient markerUnits id marker-start marker-mid marker-end".split(" "));
 const ns=(n,t)=>n==="html"?(t==="math"?"math":t==="svg"?"svg":"html"):n;
 const safeValue=(k,v,n)=>{
  if(!bounded(v,k==="src"?400000:32768)||/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/u.test(v))return false;
