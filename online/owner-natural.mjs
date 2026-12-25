@@ -249,7 +249,7 @@ export async function readOwnerNaturalV26Form({load,release,subject,rules,form})
     for(const [j,p] of row.parts.entries()){
       const kind=p.explanation2way?.kind;
       valid(["calculation","knowledge"].includes(kind)&&(slot.section!=="B"||kind==="calculation")&&
-        (subject!=="theory"||kind==="calculation")&&p.points===slot.points[j]&&
+        p.points===slot.points[j]&&
         p.formula===""&&Array.isArray(p.choices)&&p.choices.length===5&&
         p.choices.every(c=>nonempty(c.id)&&typeof c.text==="string"&&(nonempty(c.text)||p.columns?.length)&&c.math==="")&&
         new Set(p.choices.map(c=>c.id)).size===5&&Number.isSafeInteger(p.correct)&&
@@ -261,6 +261,12 @@ export async function readOwnerNaturalV26Form({load,release,subject,rules,form})
     requireDisplay(row,"original",{enforceDisplay:true});
   }
   valid(["id","family"].every(key=>new Set(rows.map(x=>x.meta[key])).size===rows.length));
+  if(subject==="theory"){
+    // Existing calculation-only sittings remain valid. CP27's reviewed
+    // blueprint allows exactly 4–5 A knowledge questions, never knowledge in B.
+    const count=rows.slice(0,14).filter(p=>p.row.parts[0].explanation2way.kind==="knowledge").length;
+    valid(count===0||count===4||count===5);
+  }
   if(subject==="law"){
     const a=rows.slice(0,10), n=a.filter(p=>p.meta.topic==="statutes").length;
     valid(n>=2&&n<=8&&a.filter(p=>p.meta.topic==="technical_standards").length===10-n);

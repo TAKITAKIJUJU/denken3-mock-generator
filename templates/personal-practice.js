@@ -327,7 +327,7 @@ function createDialog(title, style, fill, onClose) {
   return dialog;
 }
 
-const pastReviewNotice = "採点・正誤・正答の確認のみ（解説は非表示）";
+const pastReviewNotice = "採点・正誤・正答を確認。収録された詳細解説は提出後の復習画面で閲覧できます。";
 
 function startConfirmation(value, {question = null} = {}) {
   if (busy) return;
@@ -838,7 +838,7 @@ function openPastScoreHistory(options = "all") {
         for (const [k, v] of [
           ["受験回数", sittingEntries.length + "回"],
           ["最高点",pastScoreLabel(best.score,best.maximum)],
-          ["判定", passed ? "合格ライン" : "60点未満"],
+          ["判定", passed ? "合格ライン" : "合格ライン未満"],
         ]) {
           const box = element("div", undefined, summary);
           box.className = "past-history-stat";
@@ -2273,20 +2273,119 @@ function renderTwoWayView(v, target) {
   activate(0,false);
 }
 
-function renderReview(review, target, points) {
+// Imported past explanations are typed trees, never HTML passed to innerHTML.
+// The server has verified the exact admitted R2 payload hash; this renderer
+// independently closes element/attribute namespaces and all network sinks.
+function renderChoiceReasons(rationales, target) {
+  if (!Array.isArray(rationales) || !rationales.some(Boolean)) return;
+  element("h3", "選択肢の理由", target);
+  const list = element("ol", undefined, target);
+  list.className = "reason-list";
+  rationales.forEach((reason, i) => {
+    if (reason) element("li", reason, list).value = i + 1;
+  });
+}
+
+let pastExplanationSequence=0;
+function renderPastExplanationTabs(tabs,parent){
+  const html=new Set("div section article aside p span h3 h4 h5 strong b em i sub sup br pre ol ul li table thead tbody tr th td caption figure figcaption details summary img".split(" "));
+  const math=new Set("math semantics annotation mi mn mo mtext mrow mfrac msqrt mroot msub msup msubsup mover munder munderover mspace mtable mtr mtd mstyle mfenced mpadded menclose".split(" "));
+  const svg=new Set("svg g path rect line circle ellipse polyline polygon text tspan defs marker title desc".split(" "));
+  const ma=new Set("display stretchy mathvariant fence separator accent accentunder displaystyle scriptlevel form width height depth lspace rspace open close separators columnalign rowalign columnspacing rowspacing notation encoding linebreak".split(" "));
+  const sa=new Set("border-radius background-color color viewBox width height x y dx dy x1 x2 y1 y2 cx cy r rx ry d points transform fill stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin fill-rule font-size font-weight font-family text-anchor dominant-baseline opacity fill-opacity stroke-opacity preserveAspectRatio refX refY markerWidth markerHeight orient markerUnits id marker-start marker-mid marker-end".split(" "));
+  let budget=50000,serial=0;const token="past-expl-"+(++pastExplanationSequence)+"-";
+  function build(x,ns="html",depth=0,svgScope=""){
+    if(--budget<0||depth>64)throw new Error("review tree limit");
+    if(typeof x==="string")return document.createTextNode(x);
+    if(!x||typeof x.t!=="string"||!x.a||Array.isArray(x.a)||!Array.isArray(x.c))throw new Error("review tree");
+    const tag=x.t,now=ns==="html"?(tag==="math"?"math":tag==="svg"?"svg":"html"):ns;
+    if(!(now==="html"?html:now==="math"?math:svg).has(tag)||(ns==="math"&&tag==="math"))throw new Error("review tag");
+    if(tag==="svg")svgScope=token+(++serial)+"-";
+    const node=now==="html"?document.createElement(tag):document.createElementNS(now==="math"?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/2000/svg",tag);
+    for(const [k,v] of Object.entries(x.a)){
+      if(typeof v!=="string"||/[<>\u0000-\u0008]/u.test(v))throw new Error("review attribute");
+      if(now==="html"){
+        if(k==="src"&&tag==="img"&&/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u.test(v))node.setAttribute(k,v);
+        else if(k==="alt"&&tag==="img")node.setAttribute(k,v);
+        else if(["colspan","rowspan","start","value"].includes(k)&&/^\d{1,3}$/.test(v))node.setAttribute(k,v);
+        else if(k==="scope"&&/^(row|col|rowgroup|colgroup)$/.test(v))node.setAttribute(k,v);
+        else throw new Error("review HTML attribute");
+      }else if(now==="math"){
+        if(!ma.has(k)||/url\s*\(|javascript:|https?:|\\/iu.test(v))throw new Error("review math attribute");
+        node.setAttribute(k,v);
+      }else if(now==="svg"){
+        if(!sa.has(k))throw new Error("review SVG attribute");
+        if(k==="border-radius"){if(!/^\d{1,3}(?:\.\d{1,3})?(?:px|%)$/.test(v))throw new Error("review border radius");node.style.borderRadius=v;}
+        else if(k==="background-color"){if(!/^(?:none|currentColor|transparent|#[0-9a-fA-F]{3,8}|[A-Za-z]{1,24}|rgb\([0-9.,% ]+\))$/.test(v))throw new Error("review background");node.style.backgroundColor=v;}
+        else if(k==="id"){if(!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(v))throw new Error("review svg ID");node.setAttribute(k,svgScope+v);}
+        else if(["marker-start","marker-mid","marker-end"].includes(k)){
+          const m=/^url\(#([A-Za-z_][A-Za-z0-9_.-]{0,63})\)$/.exec(v);if(!m)throw new Error("review marker");node.setAttribute(k,"url(#"+svgScope+m[1]+")");
+        }else{
+          if(/url\s*\(|javascript:|https?:|\\/iu.test(v))throw new Error("review SVG URL");
+          node.setAttribute(k,v);
+        }
+      }
+    }
+    for(const c of x.c)node.append(build(c,now,depth+1,svgScope));
+    if(tag==="svg"||tag==="img"){node.style.maxWidth="100%";node.style.height="auto";}
+    return node;
+  }
+  if(!Array.isArray(tabs)||!tabs.length||tabs.length>3)throw new Error("review tabs");
+  const control=element("div",undefined,parent);control.className="actions";
+  const panel=element("section",undefined,parent);panel.className="past-imported-review";
+  panel.style.minWidth="0";panel.style.overflowX="auto";panel.style.overflowWrap="anywhere";
+  const pages=tabs.map(t=>{
+    if(typeof t.label!=="string"||!Array.isArray(t.nodes)) throw new Error("review tab");
+    const page=element("section");
+    for(const x of t.nodes) {
+      const child=build(x);
+      if(child.localName==="svg"||child.localName==="img")wrapMedia(child,page,"解説図");
+      else page.append(child);
+    }
+    // Tables and diagrams remain scrollable; diagram zoom uses the existing
+    // native zoom dialog, not a separate page or network fetch.
+    for(const table of page.querySelectorAll("table")){const box=element("div");box.style.overflowX="auto";table.replaceWith(box);box.append(table);}
+    for(const graphic of page.querySelectorAll("figure svg,figure img")){
+      if(graphic.parentElement?.closest("svg")||graphic.closest(".media-frame"))continue;
+      const box=element("div");graphic.replaceWith(box);wrapMedia(graphic,box,"解説図");
+    }
+    return {label:t.label,page};
+  });
+  const buttons=pages.map((v,i)=>button(control,v.label,()=>open(i)));
+  function open(i){panel.replaceChildren(pages[i].page);buttons.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));}
+  open(0);
+}
+function showPastExplanation(detail,slot){
+  const pane=element("section",undefined,detail);
+  const b=button(pane,"詳細解説を表示",async()=>{
+    if(!current?.result||b.disabled)return;
+    const attempt=current.id;b.disabled=true;
+    const status=element("p","解説を読み込み中…",pane);status.setAttribute("role","status");
+    try{
+      const data=await api("past-explanation",{id:attempt,slot});
+      if(!current?.result||current.id!==attempt||!pane.isConnected)return;
+      const rendered=element("div");renderPastExplanationTabs(data.tabs,rendered);
+      pane.replaceChildren(rendered);
+    }catch{
+      if(pane.isConnected){status.textContent="解説を読み込めませんでした。正答・採点結果は保持されています。";b.disabled=false;}
+    }
+  });
+}
+function renderReview(review, target, points, slot) {
   const details = element("details", undefined, target);
   details.className = "review-details";
   details.open = true;
   const chosen = review.chosen;
   const correct = reviewMatches(review);
-  element("summary", review.answerOnly ? "答え合わせ" : "解説", details);
+  element("summary", review.answerOnly ? (review.pastExplanationAvailable ? "答え合わせ・詳細解説" : "答え合わせ") : "解説", details);
   const verdict = element("p", (correct ? "正解" : chosen ? "不正解" : "未回答") +
     " · あなたの回答 " + (chosen || "なし") + " · 正答 " + (Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct) +
     " · " + (correct ? points : 0) + " / " + points + "点", details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
   if (review.answerOnly) {
-    element("p", pastReviewNotice, details).className = "secondary";
+    if(review.pastExplanationAvailable===true&&slot&&current?.result)showPastExplanation(details,slot);
+    else element("p", pastReviewNotice, details).className = "secondary";
     return;
   }
   if(review.legal){
@@ -2294,8 +2393,13 @@ function renderReview(review, target, points) {
   }
   // Never substitute an unvalidated legacy explanation for a held 2WAY payload.
   if (Object.hasOwn(review, "explanation2way")) {
-    if (validTwoWayView(review.explanation2way, review.correct)) renderTwoWayView(review.explanation2way, details);
-    else element("p", "この解説は確認中です。", details).dataset.explanationHold = "";
+    if (validTwoWayView(review.explanation2way, review.correct)) {
+      renderTwoWayView(review.explanation2way, details);
+      // Calculation 2WAY has no choices field. Keep the validated review's
+      // existing numbered reasons visible, without falling back to legacy text.
+      // Knowledge 2WAY already renders every choice in its detailed panel.
+      if (review.explanation2way.kind === "calculation") renderChoiceReasons(review.rationales, details);
+    } else element("p", "この解説は確認中です。", details).dataset.explanationHold = "";
     return;
   }
   const notes = review.teaching;
@@ -2307,14 +2411,7 @@ function renderReview(review, target, points) {
   if (!review.lines.length) element("p", "この問題の解説は未整備です。", details);
   safeMarkup(review.formula, details);
   safeMarkup(review.figure, details, "解説図");
-  if (review.rationales.some(Boolean)) {
-    element("h3", "選択肢の理由", details);
-    const list = element("ol", undefined, details);
-    list.className = "reason-list";
-    review.rationales.forEach((reason, i) => {
-      if (reason) element("li", reason, list).value = i + 1;
-    });
-  }
+  renderChoiceReasons(review.rationales, details);
   if (notes?.basis) {
     const context = element("section", undefined, details);
     context.className = "review-context";
@@ -2435,7 +2532,7 @@ function renderQuestion() {
       appendDisplayRuns(element("p",undefined,target),p.prompt,p.promptRuns);
     const comboTable = addTable(p, target);
     answerControls(p, target, !current.result && active(q), comboTable);
-    if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points);
+    if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points, p.slot);
   }
   fitWideMath(article);
   navigatorBar.prev.disabled = questionIndex === 0;

@@ -1,0 +1,26 @@
+# CP27 original mock technical candidate (not approved)
+Base: 265d39808545aabad57b432d74d895f5d40ec140. Scope only original mock generation; no production mutations.
+- AG supplied audit: 129 ledger rows = 89 ADOPT / 13 REVISE / 10 REJECT / 17 HOLD; 103 independent decisions exclude 9 previously rejected and 17 HOLD.
+- ADOPT is scoped to exactly audited input; implementation/reordering/revised content is not a release approval.
+- Explicit CP27 local solver mode supports theory A knowledge (4–5), per-form semantic coexistence bans, foundational basic-slot caps, separate feeder models, law interpretation 6–7 for new forms, unchanged sparse certificate rule. Original selection defaults are unchanged.
+- Knowledge registry accepts theoretical principles with known domain; unresolved candidates remain quarantined, no status promotion.
+- New power B unbalanced network and specific relay/scalar distractor explanations are candidate-only. Exact independent review required. No production publication path.
+- CP27 artifacts and actual solver results saved separately. Formal STEP5B independent audit required.
+
+## Checkpoint 2 — isolated technical reassembly
+- CP-SAT ran for three sittings each of theory, power and law; the candidate-only forms are not admission artifacts. 144 majors / 174 displayed fields, with each actual scoring route 100 points. All candidates remain independent-audit pending; retained live data unchanged.
+- Theory NEW03 versioned module adds a separately checked two-layer dielectric B candidate; no change to default route. Parallel-RLC candidate omitted from CP27 reassembly to reduce near-template overlap; series RL/RC still requires judgment.
+- Law CP27 SVG version rejects the exact prior load curve colliding with prior power Q14. Scope-corrected knowledge and unchanged live A source items can seed entirely new candidate sittings, never overwrite retained forms.
+- Power eliminates direct daily-load and equivalent short-circuit A candidates from joint reassembly. An isolated figure projection of an existing auxiliary-power-ratio item fills the resulting three-form figure shortage; read-back Decimal calculation verified; changed display remains HOLD. Retaining transformer copper-loss/average-loss vs law daily average active load requires explicit semantic review.
+- Input audit is pinned to Drive file 15MbJHsGOjCdrxIukoiNWtC5ntEMzT5Sd, SHA-256 72f65b9232a4a0a35efd849baf4831d562606ccea4580cd0349312c72bbe83bb. Same-name later files are not authoritative without owner selection.
+- All 105 published past sittings / 1,479 majors screened using recorded SHA and normalized text/figure matches. This is not semantic certification or STEP5B.
+- Code does not create an admission, upload any artifact to R2, change production bindings or merge candidate branches. Detailed exact forms, audit evidence and reproduction scripts are retained exclusively in the private Drive evidence package.
+
+## Final candidate revision — remove known unsuitable law loss item
+- AG considers legacy direct-current line loss inappropriate as a primary law B item. The first nine-form technical witness therefore does not constitute a valid release candidate. In the latest isolated 9-form witness, loss is excluded and NEW11 (sag/length with supplied wind/self loads) substitutes on HOLD. 120 unused seeds / 240 fields independently checked with Fraction, SVG readback and rounded chain; no asserted legal load values and no new independent approval. Same-form bans prevent wind-load and stay-wire near-topic collisions.
+- Every candidate field runs through the pinned real JavaScript grading and explanation contracts: 174 field checks, 12 scoring routes, 276 grading/invalid-key cases; actual Chromium renderer 522 tab checks and 50 figures. This is a local isolated component harness, distinct from production admission. The synthetic full Worker browser flow passed. There are 13 candidate fields which remain ineligible for the existing publication projection gate, and no production admission has been created.
+- The calculated 4 distractor reasons are present in candidate material but the unchanged production renderReview returns after 2WAY rendering and does not expose calculation rationales in the UI. Route display issue to CP26/Codex; don't modify common UI from this branch.
+- 20 final selected candidates have conflicting alternate audit verdicts. Exact named ID remains authoritative; independent reviewer receives selected SHA join. Lexical/figure screening found no exact repetitions but 12 near-stem flags require semantic judgment. Full regression remains HOLD unless all outstanding tests and independent review pass.
+
+## Regression correction
+Full suite exposed a CP27 scalar explanation regression: the reviewed eight foundational recipes used a map keyed by family, but other existing Recipe callers use different families and numbers of givens. Guard the enhanced rationales to the eight reviewed families; preserve original explanations for other recipes. Existing calculation math and two-way extension tests pass on recheck, Node calculation-owner case passes on recheck; unrelated filesystem-bound pack tests remain blocked where the sandbox exposes .git in every writable root. Final selected foundational candidate values, options, keys and explanations unchanged.

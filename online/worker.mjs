@@ -315,7 +315,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const personal=extension?.personal && env.ISOLATED==="yes";
   const read = request.method === "GET" && (reads.includes(path) || (jobs && path === "/api/jobs") || (study && path === "/api/mistakes"));
   const life=extension?.personal && env.ISOLATED==="yes" ? extension.life : null;
-  const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && path === "/api/instant") || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
+  const write = request.method === "POST" && (writes.includes(path) || (life && path==="/api/material-life") || (personal && (path === "/api/instant" || (path === "/api/past-explanation" && extension?.release?.pastExplanation))) || (jobs && path === "/api/jobs") || (study && ["/api/reinforce","/api/activity"].includes(path)));
   const release=extension?.release;
   const integrated=Boolean(release&&personal&&extension.integratedOwner);
   const retireTopic=release?.retireTopic===true;
@@ -326,7 +326,7 @@ async function api(request, env, path, extension, verifyRelease) {
   const formLoad=formReader("cbt/route1-owner/v1/"), v26Load=formReader("cbt/v26-owner/v1/");
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
-  if(release && ![...reads,...writes,...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms||personalPractice?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
+  if(release && ![...reads,...writes,...(personal&&release.pastExplanation?["/api/past-explanation"]:[]),...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms||personalPractice?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
   if(path==="/api/discard" && (!extension?.ownerAttemptActions||!personal))return reply(401,{error:"本人認証が必要です。"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
@@ -740,6 +740,18 @@ async function api(request, env, path, extension, verifyRelease) {
   const retiredScoring=Boolean(plan.archive && auth?.papers?.get(plan.archive)?.scoringRetired===true);
   if(retiredScoring && !row.result)
     return reply(409,{error:"この版は採点を訂正しました。最新の回を開いてください。"});
+  // Read-only owner-scoped detail lookup. Never fetch explanation assets
+  // for an unsubmitted attempt (including a timeout not yet committed).
+  if(path==="/api/past-explanation"){
+    if(!personal||!auth?.ok||auth.mode!=="owner-personal"||!release?.pastExplanation||
+       !row.result||!Number.isSafeInteger(JSON.parse(row.result)?.maximum)||retiredScoring||Object.keys(doc).length!==2||
+       typeof doc.slot!=="string"||!/^\d{1,2}\.\d{1,2}$/.test(doc.slot))
+      return reply(404,{error:"この解説は利用できません。"});
+    const {view,keys}=await load(plan,true);
+    const data=await release.pastExplanation(env,plan,auth,view,keys,row.selected,doc.slot);
+    if(checkAdmission)await checkAdmission();
+    return data?reply(200,data):reply(404,{error:"この解説は利用できません。"});
+  }
   if (path === "/api/viewed") {
     if (checkAdmission) await checkAdmission();
     await viewed(db,row,doc,nowSeconds());
@@ -805,7 +817,14 @@ async function api(request, env, path, extension, verifyRelease) {
     response.empirical=extension.instant.empiricalSummary(plan.generated.empirical,selected);
   if(result&&["theory","power","law"].includes(plan.edition?.rules?.profile?.subject))
     response.analysisSubject=plan.edition.rules.profile.subject;
-  if (result) response.review=completedReview(plan,active(view,selected),keys,answers);
+  if (result) {
+    response.review=completedReview(plan,active(view,selected),keys,answers);
+    if(personal&&release?.pastExplanationSlots&&!retiredScoring){
+      const slots=await release.pastExplanationSlots(env,plan,auth,view,keys,selected);
+      if(checkAdmission)await checkAdmission();
+      for(const slot of slots)if(response.review[slot]?.answerOnly===true)response.review[slot].pastExplanationAvailable=true;
+    }
+  }
   return reply(200,response);
 }
 

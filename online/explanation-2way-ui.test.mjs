@@ -83,3 +83,33 @@ test("absent contract keeps old renderer; answer-only shows no structured explan
   assert.equal(role(suppressed,"tab").length,0);
   assert(suppressed.all().some(n=>n.textContent==="notice"));
 });
+
+test("calculation 2WAY keeps original indexed reasons visible in either panel",()=>{
+  const rationales=["first reason","second reason","","fourth reason","fifth reason"];
+  const ui=surface(), host=ui.show(calculation(),3,{rationales});
+  const list=host.all().find(n=>n.className==="reason-list");
+  assert(list);
+  assert.deepEqual(list.children.map(n=>[n.value,n.textContent]),[[1,rationales[0]],[2,rationales[1]],[4,rationales[3]],[5,rationales[4]]]);
+  assert(!host.all().some(n=>n.textContent==="old-line"));
+  role(host,"tab")[1].events.click();
+  assert(!role(host,"tabpanel")[1].hidden);
+  assert(!role(host,"tabpanel").some(p=>p.all().includes(list)));
+  assert(!ui.show(calculation(),3,{rationales:[]}).all().some(n=>n.className==="reason-list"));
+});
+
+test("knowledge uses typed choice explanations, held and answer-only reviews reveal no legacy reasons",()=>{
+  const rationales=["do not duplicate", "unused reason", "", "unused reason", "unused reason"];
+  const ui=surface();
+  for (const select of ["true","false"]) {
+    const v=knowledge(select), host=ui.show(v,3,{rationales});
+    assert(!host.all().some(n=>n.className==="reason-list" || n.textContent===rationales[0]));
+    const detail=role(host,"tabpanel")[1];
+    for (const choice of v.choices) assert(detail.all().some(n=>n.textContent===choice.reason));
+  }
+  for(const v of [ui.show(null,3,{rationales}),ui.show(calculation(),3,{rationales,answerOnly:true})]) {
+    assert(!v.all().some(n=>n.className==="reason-list" || n.textContent===rationales[0]));
+  }
+  const legacy=ui.show(undefined,3,{rationales});
+  assert(legacy.all().some(n=>n.className==="reason-list"));
+  assert(legacy.all().some(n=>n.textContent===rationales[0]));
+});
