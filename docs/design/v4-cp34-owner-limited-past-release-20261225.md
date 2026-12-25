@@ -1,0 +1,5 @@
+# CP34限定・過去問追加解説の先行反映（2026-12-25）
+オーナー明示許可（2026-12-25 22:01 JST）によりCP33固定 `6b9ea9c225e10c5325dd1acd8905c2307c236584` の過去問389大問515採点欄のみ、正式STEP5B前の先行本番反映を許可。新規模試9回、CP29模試UI、CP30/32模試関連、CP31完全対象外。正式STEP5B、実Android、Python既知環境HOLD5件は未完了。
+通常の `independent-approved` チェックは不変。CP34専用の完全固定 owner-limited grant pin `8c3f691b8aa7f68ff93660fbf2d905461ae21f91453270779f2cdfc54a01dbaf` に一致し、grantの完全同一性を確認した場合だけ、CP33正本 draft index `09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51` と389 payloadの**元のcandidate-not-admittedバイト**をowner-personalの採点完了後に読み出す。生draft pin単独／任意の他grant／不正hash／他モード／未提出／未選択B／不正認証は拒否。独立承認データは生成しない。今後の増刷や別payloadの例外を許可しない。CP34専用の厳密な固定grantのみ。正式監査後は通常独立承認pinに差し替え、この分岐を撤去する。
+CP33の実389大問515欄全部を、CP30専門ADOPT、CP32/CP33直接検証とSHA/正答照合、実隔離APIで新たに全389/515を取得した証拠に基づき選択。CP33のB級PDF補図の軽微な端切れのみ記録。ユーザーが承認した正式STEP5B前の先行反映の限定範囲。
+標準ビルドのCP33テンプレート/worker/publication/既存103Track A・現役模試・全105回のarchive・presentation pin・履歴認証は不変。CP34独自ソース変更はpast-explanations.mjs、対象テスト1本、当文書。R2は固定389 payload＋draft index＋grantの計391個追記のみ、D1書込み0/スキーマ変更0、23 bindings継承、切戻しCP28 Worker c701e557-3b69-4134-939b-0c781204f2d8。反映前に最新バックアップ・テスト・R2実バイトSHA、反映後に安全スモークと保全を確認。正式STEPSの恒久緩和なし。

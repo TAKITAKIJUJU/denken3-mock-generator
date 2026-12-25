@@ -1,5 +1,11 @@
 // Content-addressed, read-only post-submission explanations. An independent
 // release admission must supply the pin; a draft cannot activate this path.
+// CP34 only: an exact owner-authorized grant may refer to the immutable CP33
+// draft index without representing it as independent-approved. No generic draft
+// bypass: the ordinary pin path and approval check remain unchanged.
+const CP34_OWNER_GRANT_PIN="8c3f691b8aa7f68ff93660fbf2d905461ae21f91453270779f2cdfc54a01dbaf";
+const CP34_DRAFT_PIN="09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51";
+const CP34_EXPECTED_GRANT={"schema":"past-explanations-owner-limited-release/v1","admission":"owner-limited-cp34","draft_index_sha256":"09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51","source_commit":"6b9ea9c225e10c5325dd1acd8905c2307c236584","majors":389,"slots":515,"independent_STEP5B":"HOLD","validity":"CP34-only-20261225"};
 const digest=/^[a-f0-9]{64}$/;
 const prefix="cbt/private-past-explanations/v1/";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -74,11 +80,17 @@ const allowedEntry=(e,q,p,k)=>exact(e,["slot","number","part","points","ordinals
 export function pastExplanationReader(pin){
  if(pin===null||pin===undefined)return null;
  if(!digest.test(pin))throw new RangeError("past-explanation pin");
+ const ownerLimitedCP34=pin===CP34_OWNER_GRANT_PIN;
+ const admission=ownerLimitedCP34?"candidate-not-admitted":"independent-approved";
  let remembered=null;
  async function index(bank){
   if(remembered?.bank===bank)return remembered.value;
-  const d=await read(bank,pin,262144);
-  if(!exact(d,["schema","admission","papers"])||d.schema!=="past-explanations-index/v1"||d.admission!=="independent-approved"||!Array.isArray(d.papers)||d.papers.length>105)return null;
+  if(ownerLimitedCP34){
+   const grant=await read(bank,pin,4096);
+   if(!same(grant,CP34_EXPECTED_GRANT))return null;
+  }
+  const d=await read(bank,ownerLimitedCP34?CP34_DRAFT_PIN:pin,262144);
+  if(!exact(d,["schema","admission","papers"])||d.schema!=="past-explanations-index/v1"||d.admission!==admission||!Array.isArray(d.papers)||d.papers.length>105)return null;
   if(d.papers.some(p=>!exact(p,["identity","subject","year","term","slots"])||!["theory","power","law"].includes(p.subject)||!positive(p.year)||!bounded(p.term,12)||!Array.isArray(p.slots)||p.slots.length>30||new Set(p.slots.map(s=>s.slot)).size!==p.slots.length))return null;
   if(new Set(d.papers.map(p=>JSON.stringify([p.subject,p.year,p.term]))).size!==d.papers.length)return null;
   remembered={bank,value:d};return d;
@@ -106,7 +118,7 @@ export function pastExplanationReader(pin){
    try{
     const hit=(await entries(bank,record,plan,auth,view,keys,selected)).find(e=>e.slot===slot);if(!hit)return null;
     const d=await read(bank,hit.sha256,1048576);
-    if(!exact(d,["schema","admission","identity","subject","year","term","number","sourceId","parts","tabs"])||d.schema!=="past-explanation/v1"||d.admission!=="independent-approved"||!same(d.identity,recordIdentity(record))||d.subject!==record.subject||d.year!==record.year||d.term!==record.term||d.number!==hit.number||!bounded(d.sourceId,160)||!Array.isArray(d.parts)||!d.parts.some(p=>exact(p,["part","points","ordinals"])&&p.part===hit.part&&p.points===hit.points&&same(p.ordinals,hit.ordinals))||!validExplanationTabs(d.tabs))return null;
+    if(!exact(d,["schema","admission","identity","subject","year","term","number","sourceId","parts","tabs"])||d.schema!=="past-explanation/v1"||d.admission!==admission||!same(d.identity,recordIdentity(record))||d.subject!==record.subject||d.year!==record.year||d.term!==record.term||d.number!==hit.number||!bounded(d.sourceId,160)||!Array.isArray(d.parts)||!d.parts.some(p=>exact(p,["part","points","ordinals"])&&p.part===hit.part&&p.points===hit.points&&same(p.ordinals,hit.ordinals))||!validExplanationTabs(d.tabs))return null;
     // Whole-major resources must match every included part in this immutable view.
     const q=view.questions.find(q=>q.number===hit.number);
     if(!q||d.parts.length!==q.parts.length||!q.parts.every(p=>d.parts.some(b=>exact(b,["part","points","ordinals"])&&b.part===p.number&&b.points===p.points&&same(b.ordinals,ordinals(keys[p.slot])))))return null;
