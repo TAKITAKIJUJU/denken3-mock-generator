@@ -121,6 +121,25 @@ async function readPinned(bank,pin,limit) {
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",raw)),x=>x.toString(16).padStart(2,"0")).join("");
   check(digest===pin);return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
 }
+function tableSpec(t,expectedRows=null) {
+  const hasCaption=obj(t)&&Object.hasOwn(t,"caption");
+  check(exact(t,hasCaption?["caption","columns","rows"]:["columns","rows"])&&
+    (!hasCaption||(prose(t.caption,256)&&t.caption.trim()))&&
+    arr(t.columns,14,2)&&arr(t.rows,expectedRows??30,expectedRows??1));
+  const cols=t.columns.map(rs=>field(rs,false,false));
+  const rows=t.rows.map(r=>{
+    check(arr(r,cols.length,cols.length));
+    return r.map(rs=>field(rs,true,false));
+  });
+  if(expectedRows===5){
+    check(new Set(rows.map(r=>JSON.stringify(r.map(c=>c.plain.normalize("NFKC").trim())))).size===5);
+  }
+  return {
+    ...(hasCaption?{caption:t.caption}:{}),
+    columns:cols.map(c=>c.plain),columnRuns:cols.map(c=>c.rich),
+    rows:rows.map(r=>r.map(c=>c.plain)),rowRuns:rows.map(r=>r.map(c=>c.rich))
+  };
+}
 async function overlay(bank,pin,record,plan,rows) {
   check(record?.kind==="past"&&plan.authorization==="owner-personal"&&plan.edition.mode==="A"&&
     !plan.generated&&!plan.assembly&&plan.catalog===record.catalog&&rows.length===plan.entries.length);
@@ -141,7 +160,8 @@ async function overlay(bank,pin,record,plan,rows) {
     token(identity(data.identity))===token(ident)&&arr(data.questions,rows.length,1));
   const changed=rows.slice(),seen=new Set();
   for(const q of data.questions){
-    check(exact(q,["position","number","member","object","stem","figure","parts"])&&
+    const hasTables=obj(q)&&Object.hasOwn(q,"tables");
+    check(exact(q,["position","number","member","object","stem","figure","parts",...(hasTables?["tables"]:[])])&&
       Number.isSafeInteger(q.position)&&q.position>0&&q.position<=rows.length&&!seen.has(q.position));
     seen.add(q.position);const i=q.position-1,src=rows[i],entry=plan.entries[i];
     check(typeof q.number==="string"&&/^[1-9][0-9]?$/.test(q.number)&&q.number===src.number&&q.number===entry.binding.slot);
@@ -152,10 +172,12 @@ async function overlay(bank,pin,record,plan,rows) {
       q.object===entry.binding.object&&await fingerprint(entry.binding)===q.member&&await fingerprint(src)===q.object);
     check(arr(q.parts,4,1)&&q.parts.length===src.parts.length&&q.parts.length===entry.order.length);
     const stem=field(q.stem);
+    const stemTables=hasTables?(check(arr(q.tables,4,1)),q.tables.map(t=>tableSpec(t))):null;
     const parts=q.parts.map((p,j)=>{
       const old=src.parts[j];
       const answerSet=Object.hasOwn(old,"accepted_ordinals");
-      check(exact(p,["number","correct","order","sourceIds","prompt","choices",...(answerSet?["accepted_ordinals"]:[])])&&
+      const hasTable=obj(p)&&Object.hasOwn(p,"table");
+      check(exact(p,["number","correct","order","sourceIds","prompt","choices",...(answerSet?["accepted_ordinals"]:[]),...(hasTable?["table"]:[])])&&
         validPastAcceptedOrdinals(plan,{...src,optional:plan.choices?.includes(i)??false},old)&&
         (!answerSet||same(p.accepted_ordinals,old.accepted_ordinals))&&old.number===p.number&&
         Number.isInteger(p.correct)&&p.correct>=1&&p.correct<=5&&p.correct===old.correct&&
@@ -164,15 +186,19 @@ async function overlay(bank,pin,record,plan,rows) {
         (p.sourceIds.every(id)&&new Set(p.sourceIds).size===5 || archive&&p.sourceIds.every(id=>id===null))&&
         (archive?same(p.order,["1","2","3","4","5"]):same(p.order,p.sourceIds))&&arr(p.choices,5,5));
       const prompt=field(p.prompt,true);
+      const table=hasTable?tableSpec(p.table,5):null;
       const choices=p.choices.map((rs,k)=>{
         const f=field(rs,false,true);
-        return {...old.choices[k],text:f.plain,textRuns:f.rich,math:f.diagram,cells:[]};
+        return {...old.choices[k],text:f.plain,textRuns:f.rich,math:f.diagram,
+          cells:table?table.rows[k]:[],...(table?{cellRuns:table.rowRuns[k]}:{})};
       });
       check(new Set(choices.map(c=>c.text.normalize("NFKC").trim())).size===5);
       const diagrams=choices.map(c=>c.math).filter(Boolean);check(new Set(diagrams).size===diagrams.length);
-      return {...old,prompt:prompt.plain,promptRuns:prompt.rich,columns:[],choices};
+      return {...old,prompt:prompt.plain,promptRuns:prompt.rich,
+        columns:table?table.columns:[],...(table?{columnRuns:table.columnRuns}:{}),choices};
     });
-    changed[i]={...src,stem:stem.plain,stemRuns:stem.rich,figure:svgTree(q.figure),parts};
+    changed[i]={...src,stem:stem.plain,stemRuns:stem.rich,figure:svgTree(q.figure),
+      ...(stemTables?{stemTables}:{}),parts};
   }
   return changed;
 }
