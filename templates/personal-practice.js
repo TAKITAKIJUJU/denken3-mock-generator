@@ -29,11 +29,112 @@ let timer = null;
 let busy = false;
 let pending = Promise.resolve();
 let saveError = false;
+let authExpired = false;
 let saving = false;
 let startRequest = null;
 let study = false;
 let personalMode = false;
+let lastHomeLoadedAt = 0;
+let lastSyncStatus = null;
+let syncQueueFlushing = false;
+const syncQueueKey = "denken3.cbt.syncQueue.v1";
 const studyNav = document.querySelector("#study-nav");
+
+function canUseOnlineSyncQueue() {
+  return !offline && document.documentElement.dataset.cbtChannel !== "guest";
+}
+
+function readSyncQueue() {
+  if (!canUseOnlineSyncQueue()) return {};
+  try {
+    const raw = localStorage.getItem(syncQueueKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSyncQueue(map) {
+  if (!canUseOnlineSyncQueue()) return false;
+  try {
+    const entries = Object.entries(map || {});
+    if (!entries.length) localStorage.removeItem(syncQueueKey);
+    else localStorage.setItem(syncQueueKey, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function makeClientOpId() {
+  return (typeof crypto !== "undefined" && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : "op-" + Date.now() + "-" + Math.random().toString(16).slice(2, 10);
+}
+
+function stagePendingOp(s, action) {
+  if (!canUseOnlineSyncQueue() || !s || !s.id) return null;
+  const opId = makeClientOpId();
+  const q = readSyncQueue();
+  q[s.id] = {
+    id: s.id,
+    label: s.view?.label || "",
+    action,
+    answers: {...(s.answers || {})},
+    selected: s.selected ?? null,
+    flags: [...(s.flags || [])],
+    write_version: s.write_version,
+    clientOpId: opId,
+    updatedAt: Date.now(),
+    status: "pending",
+    error: "",
+  };
+  writeSyncQueue(q);
+  return opId;
+}
+
+function clearPendingOp(id, clientOpId) {
+  if (!canUseOnlineSyncQueue() || !id) return;
+  const q = readSyncQueue();
+  if (!q[id]) return;
+  if (clientOpId && q[id].clientOpId !== clientOpId) return;
+  delete q[id];
+  writeSyncQueue(q);
+}
+
+function markPendingOp(id, clientOpId, status, errorMsg = "") {
+  if (!canUseOnlineSyncQueue() || !id) return;
+  const q = readSyncQueue();
+  if (!q[id]) return;
+  if (clientOpId && q[id].clientOpId !== clientOpId) return;
+  q[id] = {...q[id], status, error: errorMsg, updatedAt: Date.now()};
+  writeSyncQueue(q);
+}
+
+function downloadJsonFile(filename, payload) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function detectOwnerAuthExpired(error) {
+  if (error?.status === 401) return true;
+  if (!personalMode || error?.status !== 404) return false;
+  try {
+    const res = await fetch("/api/sync-status", {cache: "no-store"});
+    return res.status === 401;
+  } catch {
+    return false;
+  }
+}
 
 function element(tag, text, parent) {
   const node = document.createElement(tag);
@@ -131,7 +232,7 @@ function focusHeading(heading) {
   heading.focus({preventScroll: true});
 }
 
-async function api(route, payload) {
+async function api(route, payload, {timeoutMs} = {}) {
   if (entryScopeLost) throw new Error("view scope changed");
   if (formalModes) ({route,payload}=formalRequest(route,payload));
   const settings = payload === undefined ? {} : {
@@ -139,7 +240,18 @@ async function api(route, payload) {
   };
   if (unifiedEntry && entryScope) settings.headers = {...settings.headers, "X-CBT-View-Scope":entryScope};
   if (formalModes) settings.headers = {...settings.headers,"X-CBT-Mode-Version":"2"};
-  const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const limitMs = timeoutMs ?? (payload === undefined ? 20000 : 15000);
+  const timerId = controller ? setTimeout(() => controller.abort(), limitMs) : null;
+  let response;
+  try {
+    response = await fetch("/api/" + route, {...settings, cache: "no-store", ...(controller ? {signal: controller.signal} : {})});
+  } catch (err) {
+    if (err && err.name === "AbortError") throw Object.assign(new Error("request timeout"), {timeout: true});
+    throw err;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
   if (entryScopeLost) throw new Error("view scope changed");
   if (unifiedEntry) {
     const nextScope = response.headers.get("X-CBT-View-Scope");
@@ -1053,6 +1165,186 @@ function historyRows(parent, rows, title) {
   }
 }
 
+function stableStateJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStateJson).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + stableStateJson(value[k])).join(",") + "}";
+}
+
+function sameQueuedState(remote, item) {
+  return (remote.selected ?? null) === (item.selected ?? null)
+    && stableStateJson(remote.answers || {}) === stableStateJson(item.answers || {})
+    && stableStateJson(remote.flags || []) === stableStateJson(item.flags || []);
+}
+
+async function flushSyncQueue({silent = false} = {}) {
+  if (!canUseOnlineSyncQueue() || syncQueueFlushing || entryScopeLost) return {synced: 0, remaining: 0, conflicts: 0, authRequired: false};
+  const initial = readSyncQueue();
+  const entries = Object.values(initial).filter(item => item && item.status !== "conflict");
+  if (!entries.length) return {synced: 0, remaining: 0, conflicts: Object.values(initial).filter(x => x?.status === "conflict").length, authRequired: false};
+  syncQueueFlushing = true;
+  let synced = 0;
+  let authRequired = false;
+  try {
+    entries.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+    for (const item of entries) {
+      try {
+        const remote = await api("session", {id: item.id});
+        if (remote.result) {
+          if (sameQueuedState(remote, item)) {
+            clearPendingOp(item.id, item.clientOpId);
+            synced++;
+          } else {
+            markPendingOp(item.id, item.clientOpId, "conflict", "サーバー側で既に確定済みの結果と内容が異なります。");
+          }
+          continue;
+        }
+        let targetVersion = item.write_version;
+        if (remote.write_version !== item.write_version) {
+          if (remote.write_version === item.write_version + 1 && sameQueuedState(remote, item)) {
+            targetVersion = remote.write_version;
+            if (item.action === "save") {
+              clearPendingOp(item.id, item.clientOpId);
+              synced++;
+              continue;
+            }
+          } else {
+            markPendingOp(item.id, item.clientOpId, "conflict", "別端末または別タブで先に更新されています。上書きせず保持しています。");
+            continue;
+          }
+        }
+        const payload = {
+          id: item.id,
+          answers: {...(item.answers || {})},
+          selected: item.selected ?? null,
+          flags: [...(item.flags || [])],
+          write_version: targetVersion,
+        };
+        const endpoint = item.action === "submit" ? "submit" : "save";
+        const res = await api(endpoint, payload);
+        if (endpoint === "save" || res.result) {
+          clearPendingOp(item.id, item.clientOpId);
+          synced++;
+        }
+      } catch (error) {
+        if (await detectOwnerAuthExpired(error)) {
+          authExpired = true;
+          authRequired = true;
+          markPendingOp(item.id, item.clientOpId, "auth_expired", "ログイン期限切れのため送信待機中です。");
+          break;
+        }
+        if (error?.status === 409) {
+          markPendingOp(item.id, item.clientOpId, "conflict", "サーバー状態と競合したため上書きせず保持しています。");
+        } else {
+          markPendingOp(item.id, item.clientOpId, "pending", "通信エラーのため送信待機中です。");
+          break;
+        }
+      }
+    }
+  } finally {
+    syncQueueFlushing = false;
+  }
+  const after = Object.values(readSyncQueue());
+  const conflicts = after.filter(x => x?.status === "conflict").length;
+  const remaining = after.length;
+  if (!silent && synced > 0 && remaining === 0) showMessage("未送信だった " + synced + " 件の受験データをサーバーへ同期しました。");
+  return {synced, remaining, conflicts, authRequired};
+}
+
+async function exportCurrentPartitionBackup(statusEl = null) {
+  try {
+    if (statusEl) statusEl.textContent = "バックアップを取得しています…";
+    const data = await api("history-export");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    downloadJsonFile("denken3-history-backup-" + (data.ownerPrefix || "owner") + "-" + stamp + ".json", data);
+    if (statusEl) statusEl.textContent = "バックアップJSONを保存しました（" + (data.summary?.total ?? 0) + "件）。";
+    else showMessage("履歴バックアップJSONを保存しました（" + (data.summary?.total ?? 0) + "件）。");
+  } catch {
+    if (statusEl) statusEl.textContent = "バックアップの取得に失敗しました。通信状態とログインを確認してください。";
+    else showMessage("履歴バックアップの取得に失敗しました。");
+  }
+}
+
+function openSyncAlignDialog(status) {
+  createDialog("共有履歴へ切り替え", "sheet", (inner, dialog) => {
+    element("p", "この端末は共有履歴（" + status.sharedOwnerPrefix + "…）とは別の保存枠（" + status.currentOwnerPrefix + "…）を表示しています。", inner);
+    element("p", "この端末枠: " + status.current.total + "件（採点済 " + status.current.graded + "件） / 共有履歴: " + status.shared.total + "件（採点済 " + status.shared.graded + "件）。", inner);
+    element("p", "切り替えても既存のサーバーデータは削除されません。念のため先にJSONバックアップを保存することをおすすめします。", inner);
+    const note = element("p", "", inner);
+    note.setAttribute("role", "status");
+    const actions = element("div", undefined, inner);
+    actions.className = "sync-banner-actions";
+    button(actions, "先にJSONバックアップを保存", () => exportCurrentPartitionBackup(note));
+    const apply = button(actions, "共有履歴に切り替える", async () => {
+      apply.disabled = true;
+      note.textContent = "共有履歴へ切り替えています…";
+      try {
+        await api("sync-align", {confirm: true});
+        dialog.close();
+        lastSyncStatus = null;
+        await home();
+        showMessage("共有履歴へ切り替えました。");
+      } catch {
+        note.textContent = "切り替えに失敗しました。通信状態とログインを確認してください。";
+        apply.disabled = false;
+      }
+    }, true);
+  });
+}
+
+function renderSyncBanners(container) {
+  if (!container || !canUseOnlineSyncQueue()) return;
+  container.replaceChildren();
+  const queued = Object.values(readSyncQueue());
+  if (queued.length) {
+    const conflicts = queued.filter(x => x.status === "conflict");
+    const authWait = queued.some(x => x.status === "auth_expired") || authExpired;
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = conflicts.length || authWait ? "error" : "warn";
+    banner.dataset.syncBanner = "queue";
+    element("p", authWait
+      ? "ログイン期限切れ：未送信データ " + queued.length + "件を端末に保持中"
+      : conflicts.length
+        ? "同期競合あり：未送信データ " + queued.length + "件（競合 " + conflicts.length + "件）を保持中"
+        : "未同期の受験データが " + queued.length + "件あります", banner).className = "sync-banner-title";
+    element("p", authWait
+      ? "再ログインすると未送信データをそのまま同期できます。ブラウザーのデータ消去は行わないでください。"
+      : conflicts.length
+        ? "別端末での更新と競合した記録は自動上書きせず保持しています。バックアップJSONを保存して確認してください。"
+        : "サーバー確定前の回答・提出を端末に一時保存しています。通信確認後に同期してください。", banner).className = "sync-banner-meta";
+    const acts = element("div", undefined, banner);
+    acts.className = "sync-banner-actions";
+    if (authWait) {
+      const link = element("a", "再ログインする", acts);
+      link.href = "/private-login";
+      link.className = "sync-link-btn";
+    } else {
+      button(acts, "今すぐ同期を再試行", async () => {
+        const res = await flushSyncQueue();
+        if (res.synced > 0) await home({keepMessage: true});
+        else renderSyncBanners(container);
+      }, true);
+    }
+    button(acts, "未同期データをJSON保存", () => {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      downloadJsonFile("denken3-pending-queue-" + stamp + ".json", {schema: "denken3-pending-queue-v1", exportedAt: Math.floor(Date.now() / 1000), items: queued});
+    });
+  }
+  if (lastSyncStatus && lastSyncStatus.syncedToSharedOwner === false) {
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = "warn";
+    banner.dataset.syncBanner = "detached";
+    element("p", "この端末は共有履歴と別の保存枠を表示しています", banner).className = "sync-banner-title";
+    element("p", "この端末枠: " + lastSyncStatus.current.total + "件（採点済 " + lastSyncStatus.current.graded + "件） / 共有履歴: " + lastSyncStatus.shared.total + "件（採点済 " + lastSyncStatus.shared.graded + "件）。既存データは消去せず切り替えできます。", banner).className = "sync-banner-meta";
+    const acts = element("div", undefined, banner);
+    acts.className = "sync-banner-actions";
+    button(acts, "端末枠の履歴をJSON保存", () => exportCurrentPartitionBackup());
+    button(acts, "共有履歴に切り替える", () => openSyncAlignDialog(lastSyncStatus), true);
+  }
+}
+
 async function home({syncRoute = true, keepMessage = false} = {}) {
   const leavingExam = Boolean(current);
   resetPastScoreCache();
@@ -1065,6 +1357,8 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   showScreen(false);
   app.replaceChildren();
   window.scrollTo(0, 0);
+  const bannerHost = element("div", undefined, app);
+  bannerHost.id = "sync-banners";
   try {
     let loaded;
     let history;
@@ -1080,7 +1374,12 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       });
       subjects = offline.assembly?.subjects;
     } else {
+      if (canUseOnlineSyncQueue() && Object.keys(readSyncQueue()).length) {
+        await flushSyncQueue({silent: false});
+      }
       loaded = await api("courses");
+      authExpired = false;
+      lastHomeLoadedAt = Date.now();
       study = Boolean(studyNav && loaded.study);
       personalMode = loaded.personal === true;
       // Cross-site launches can omit a Strict cookie on the document request.
@@ -1093,6 +1392,19 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       subjects = loaded.assembly;
       before = loaded.before;
     }
+    if (!offline && personalMode && document.documentElement.dataset.cbtChannel !== "guest") {
+      renderSyncBanners(bannerHost);
+      api("sync-status").then(status => {
+        lastSyncStatus = status;
+        if (bannerHost.isConnected) renderSyncBanners(bannerHost);
+        const line = document.querySelector("#sync-status-line");
+        if (line && status) {
+          line.textContent = status.syncedToSharedOwner
+            ? "端末間同期: 共有履歴に接続済（" + status.sharedOwnerPrefix + "… / 採点済 " + status.shared.graded + "件）"
+            : "端末間同期: 別保存枠を表示中（" + status.currentOwnerPrefix + "…）";
+        }
+      }).catch(() => {});
+    }
     if (study) {
       await renderStudy(loaded);
     } else {
@@ -1102,9 +1414,19 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       historyPanel(history, before);
     }
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
-  } catch {
-    showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
-    if (!offline) button(app, "一覧を再取得", () => home());
+  } catch (error) {
+    renderSyncBanners(bannerHost);
+    if (await detectOwnerAuthExpired(error)) {
+      authExpired = true;
+      renderSyncBanners(bannerHost);
+      showMessage("ログイン期限が切れました。再ログインしてください（未送信データがあれば端末に保持されています）。");
+      const link = element("a", "ログイン画面へ", app);
+      link.href = "/private-login";
+      link.className = "sync-link-btn";
+    } else {
+      showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
+      if (!offline) button(app, "一覧を再取得", () => home());
+    }
   }
 }
 
@@ -1378,6 +1700,7 @@ function historyRecovery() {
   if (personalMode) {
     const pkBtn = button(actions, "パスキー管理", () => openPasskeyDialog());
     pkBtn.className = "passkey-open";
+    button(actions, "履歴バックアップをJSON保存", () => exportCurrentPartitionBackup());
   }
   button(actions, "履歴の復旧コード", () => createDialog("履歴の復旧コード", "sheet", (inner) => {
     element("p", "ブラウザーのデータを消す前にコードを安全な場所へ控えてください。コードを知っている人は答案と履歴を開けます。", inner);
@@ -1406,6 +1729,7 @@ function historyRecovery() {
       try {
         await api("recover", {code: input.value.trim()});
         dialog.close();
+        lastSyncStatus = null;
         await home();
       } catch {
         status.textContent = "履歴を開けません。コードと通信状態を確認してください。";
@@ -1413,6 +1737,15 @@ function historyRecovery() {
       }
     }, true);
   }));
+  if (personalMode) {
+    const line = element("p", lastSyncStatus
+      ? (lastSyncStatus.syncedToSharedOwner
+        ? "端末間同期: 共有履歴に接続済（" + lastSyncStatus.sharedOwnerPrefix + "… / 採点済 " + lastSyncStatus.shared.graded + "件）"
+        : "端末間同期: 別保存枠を表示中（" + lastSyncStatus.currentOwnerPrefix + "…）")
+      : "", app);
+    line.id = "sync-status-line";
+    line.className = "sync-meta-line";
+  }
 }
 
 function assemblyPanel(parent, subjects) {
@@ -1561,12 +1894,12 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
 function refreshSaveStatus() {
   const status = document.querySelector("#save-status");
   if (status) {
-    status.textContent = expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
-    status.dataset.error = String(saveError || expiryBlocked);
+    status.textContent = authExpired ? "再ログイン要" : expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
+    status.dataset.error = String(saveError || expiryBlocked || authExpired);
   }
   const retry = document.querySelector("#retry-save");
   if (retry) {
-    retry.hidden = !saveError && !expiryBlocked;
+    retry.hidden = !saveError && !expiryBlocked && !authExpired;
     retry.disabled = saving;
     if (retry.closest(".cbt-head")) retry.setAttribute("aria-label", expiryBlocked ? "結果を再取得" : "保存を再試行");
   }
@@ -1610,6 +1943,7 @@ function queueSave({finalizing = false} = {}) {
   }
   if (s.result || Date.now() >= s.deadline) return;
   const payload = snapshot(s);
+  const opId = stagePendingOp(s, "save");
   saving = true;
   refreshSaveStatus();
   const task = pending.then(async () => {
@@ -1621,14 +1955,25 @@ function queueSave({finalizing = false} = {}) {
       const saved = await api("save", payload);
       delete s.unconfirmed;
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
+      clearPendingOp(s.id, opId);
+      authExpired = false;
       if (saveError && (message.textContent.startsWith("回答の保存に失敗") ||
-          message.textContent.startsWith("未保存の回答"))) showMessage();
+          message.textContent.startsWith("未保存の回答") ||
+          message.textContent.startsWith("ログイン期限"))) showMessage();
       saveError = false;
     } catch (error) {
       saveError = true;
-      showMessage(error.status === 409
-        ? "回答の保存に失敗しました。別タブの更新や受験状態を確認し、未保存の回答を控えてから再読み込みしてください。"
-        : "回答の保存に失敗しました。通信が戻ったら「再試行」を押してください。");
+      if (await detectOwnerAuthExpired(error)) {
+        authExpired = true;
+        markPendingOp(s.id, opId, "auth_expired", "ログイン期限切れのため端末に保持しています。");
+        showMessage("ログイン期限が切れました。未送信の回答は端末に保持しています。再ログイン後に同期できます。");
+      } else if (error.status === 409) {
+        markPendingOp(s.id, opId, "conflict", "別端末または別タブと競合したため保持しています。");
+        showMessage("回答の保存に失敗しました。別タブの更新や受験状態を確認し、未保存の回答を控えてから再読み込みしてください。");
+      } else {
+        markPendingOp(s.id, opId, "pending", "通信エラーのため端末に保持しています。");
+        showMessage("回答の保存に失敗しました。未送信の回答は端末に保持しています。通信が戻ったら「再試行」を押してください。");
+      }
     }
   });
   pending = task;
@@ -1692,6 +2037,7 @@ async function finish(expired) {
   busy = true;
   if (modal?.open) modal.close();
   showMessage();
+  let submitOpId = null;
   try {
     await pending;
     const s = current;
@@ -1703,6 +2049,7 @@ async function finish(expired) {
       queueSave({finalizing:true});
       current = localSession(s.id);
     } else {
+      if (!expired) submitOpId = stagePendingOp(s, "submit");
       const since = Date.now();
       let state;
       try {
@@ -1712,10 +2059,16 @@ async function finish(expired) {
         }
         state = await api(expired ? "session" : "submit", expired ? {id:s.id} : snapshot(s));
       } catch (error) {
-        state = await api("session", {id:s.id});
-        if (!state.result) throw error;
+        try {
+          state = await api("session", {id:s.id});
+          if (!state.result) throw error;
+        } catch {
+          throw error;
+        }
       }
       if (state.result) {
+        clearPendingOp(s.id, submitOpId);
+        authExpired = false;
         if (saveError && expired) showMessage("締切までにサーバーに保存された回答で採点しました。");
         saveError = false;
       }
@@ -1723,11 +2076,23 @@ async function finish(expired) {
     }
     if (current.result) renderFrame("result");
     else showMessage("サーバーの締切前です。残り時間を同期しました。");
-  } catch {
+  } catch (error) {
     expiryBlocked = expired;
+    if (current && submitOpId) {
+      if (await detectOwnerAuthExpired(error)) {
+        authExpired = true;
+        markPendingOp(current.id, submitOpId, "auth_expired", "ログイン期限切れのため提出データを端末に保持しています。");
+      } else if (error?.status === 409) {
+        markPendingOp(current.id, submitOpId, "conflict", "サーバー状態と競合したため提出データを保持しています。");
+      } else {
+        markPendingOp(current.id, submitOpId, "pending", "通信エラーのため提出データを端末に保持しています。");
+      }
+    }
     refreshSaveStatus();
-    showMessage(expired ? "締切後の結果を取得できません。通信確認後に結果を再取得してください。" :
-      "提出結果を確認できません。通信確認後に再試行してください。");
+    showMessage(authExpired
+      ? "ログイン期限が切れました。提出データは端末に保持しています。再ログイン後に同期できます。"
+      : expired ? "締切後の結果を取得できません。通信確認後に結果を再取得してください。"
+      : "提出結果を確認できません。提出データは端末に保持しています。通信確認後に再試行してください。");
   } finally {
     busy = false;
   }
@@ -2656,7 +3021,23 @@ window.addEventListener("popstate", event => {
   } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true});
   else if (study) home({syncRoute:false});
 });
-document.addEventListener("visibilitychange", () => {if (!document.hidden) updateCountdown();});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || offline || entryScopeLost) return;
+  if (current) {
+    updateCountdown();
+    if (!current.result && saveError && !saving && !authExpired && navigator.onLine !== false) queueSave();
+  } else if (!busy && !modal?.open && Date.now() - lastHomeLoadedAt >= 5000 && navigator.onLine !== false) {
+    home({syncRoute: false, keepMessage: true});
+  }
+});
+window.addEventListener("online", () => {
+  if (offline || entryScopeLost) return;
+  if (current && !current.result && saveError && !saving && !authExpired) {
+    queueSave();
+  } else if (!current && !busy && !modal?.open) {
+    home({syncRoute: false, keepMessage: true});
+  }
+});
 if (unifiedEntry) {
   // Browser Back/Forward may restore the previous DOM without requesting HTML.
   // Keep it hidden until the lightweight, uncached scope check succeeds.

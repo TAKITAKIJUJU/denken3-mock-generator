@@ -23,15 +23,25 @@ test("owner PIN reserves five attempts globally, expires, and only issues separa
   assert.equal(locked.headers.get("retry-after"),String(pinLockSeconds));
   assert(!locked.headers.has("set-cookie"));
   assert.equal((await app.request("/api/past-history",null,{cookie:""})).status,401);
+  assert.equal((await app.request("/api/sync-status",null,{cookie:""})).status,401);
+  assert.equal((await app.request("/api/history-export",null,{cookie:""})).status,401);
+  assert.equal((await app.request("/api/sync-align",{confirm:true},{cookie:""})).status,401);
 
   await authDb.prepare("UPDATE owner_pin_limit SET retry_at = unixepoch() - 1").run();
   assert.equal((await post({key:app.loginPin})).status,401);
   const first=await post(right), second=await post(right);
   assert.equal(first.status,303);
   assert.equal(second.status,303);
-  const header=first.headers.get("set-cookie");
-  assert(/^__Host-cbt_private=\d+\.[a-f0-9]{64}\.[a-f0-9]{64}; Path=\/; Max-Age=\d+; Secure; HttpOnly; SameSite=Strict$/.test(header));
-  assert(header!==second.headers.get("set-cookie"));
+  const firstCookies=first.headers.getSetCookie();
+  const secondCookies=second.headers.getSetCookie();
+  const priv1=firstCookies.find(c=>c.startsWith("__Host-cbt_private="));
+  const priv2=secondCookies.find(c=>c.startsWith("__Host-cbt_private="));
+  const sess1=firstCookies.find(c=>c.startsWith("__Host-cbt_session="));
+  const sess2=secondCookies.find(c=>c.startsWith("__Host-cbt_session="));
+  assert(/^__Host-cbt_private=\d+\.[a-f0-9]{64}\.[a-f0-9]{64}; Path=\/; Max-Age=\d+; Secure; HttpOnly; SameSite=Strict$/.test(priv1));
+  assert(priv1!==priv2);
+  assert.equal(sess1,`__Host-cbt_session=${app.history}; Path=/; Max-Age=34560000; Secure; HttpOnly; SameSite=Strict`);
+  assert.equal(sess2,sess1);
   assert.equal((await authDb.prepare("SELECT attempts FROM owner_pin_limit").first()).attempts,0);
 });
 

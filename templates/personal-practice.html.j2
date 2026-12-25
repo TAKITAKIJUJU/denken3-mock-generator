@@ -396,6 +396,14 @@ main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom
 .passkey-row-title { font-weight: 750; font-size: .92rem; color: #102d49; margin: 0 }
 .passkey-row-sub { font-size: .76rem; color: #465e73; margin: 2px 0 0; font-variant-numeric: tabular-nums }
 .passkey-row button { flex: 0 0 auto; min-height: 44px; padding: 6px 12px; background: #fff; color: #8c2414; border: 1px solid #c95440 }
+.sync-banner { margin: 0 0 12px; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #8296a8; border-left: 4px solid #155598; color: #142b43; font-size: .9rem }
+.sync-banner[data-state="warn"] { background: #fffaf0; border-color: #c27829; border-left-color: #c27829; color: #5c2d00 }
+.sync-banner[data-state="error"] { background: #fff0ec; border-color: #c95440; border-left-color: #c95440; color: #8c2414 }
+.sync-banner-title { font-weight: 800; margin: 0 0 4px; font-size: .95rem }
+.sync-banner-meta { margin: 0 0 8px; font-size: .84rem; line-height: 1.45 }
+.sync-banner-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.sync-banner-actions a.sync-link-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 14px; border-radius: 10px; background: #155598; color: #fff; text-decoration: none; font-weight: 700 }
+.sync-meta-line { font-size: .82rem; color: #364d63; margin: 6px 0 0 }
 </style>
 <main{% if unified_entry %} data-cbt-unified{% endif %}{% if formal_modes %} data-cbt-formal-modes{% endif %}>
 <header class="site-head">

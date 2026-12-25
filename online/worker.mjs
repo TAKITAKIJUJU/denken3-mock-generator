@@ -762,8 +762,12 @@ async function api(request, env, path, extension, verifyRelease) {
   if (change && Object.keys(doc).length!==5) throw new RangeError();
   const same = change && selected === doc.selected && JSON.stringify(answers) === JSON.stringify(doc.answers)
     && JSON.stringify(flags) === JSON.stringify(doc.flags);
-  const replay = same && (doc.write_version === row.version - 1) && (path === "/api/save" || result !== null);
-  if (change && !replay) edited(doc,row,view);
+  const replay = same && (
+    (doc.write_version === row.version - 1 && (path === "/api/save" || result !== null)) ||
+    (doc.write_version === row.version - 2 && path === "/api/submit" && result !== null)
+  );
+  const lostSaveThenSubmit = same && (doc.write_version === row.version - 1) && result === null && path === "/api/submit";
+  if (change && !replay && !lostSaveThenSubmit) edited(doc,row,view);
   if (!result && (now >= row.deadline || (!replay && (path === "/api/submit" || (change && !same))))) {
     if (change && now < row.deadline) ({answers,flags,selected} = doc);
     if (path === "/api/submit" && now < row.deadline && selected === null && view.questions.some(q => q.optional))
