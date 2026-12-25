@@ -185,3 +185,18 @@ DENKEN_PAST_COMPAT_FIXTURE="$PRIVATE_FIXTURE" node --test online/past-archive-co
 ```
 
 オプションの実データ試験は、私有環境に `compat-active.json`、`compat-resume.json`、`live-old-archives.json`、`live-bank.json`、`frozen-live/<SHA>.gz`、`import/owner/<SHA>.gz`、`runtime-law-math.gz` を配置した時だけ実行。コミット対象外。次回切替時は直前の本番バージョンと索引を改めて照合し、それまでの再開専用版も失効の承認がない限り保持すること。旧版R2を削除・上書きしない。ここでは本番D1/R2/Workerへの書き込み、正式切替、Android実機操作は行っていない。
+
+## CP37 教材品質一括改善・本番100%反映（基準 CP36 `63277e783372d4f5005dc4de801d8c111be43c85`）
+- オーナー明示承認に基づき、Gemini統合品質監査v2.1（全1,479問: S=18/A=132/B=126/PASS=1,203）の修正パッチ適用・未修正S図版13問のベクターSVG清書・共通CSS/JS改善・通常文字純黒化（`#000000`）・オフライン教材`presentationPin`版管理を本番100%反映済み。
+- 本番反映: Worker Version `2868b881-a9ac-40a9-bbfb-f12dbd52cdfd`（Deployment `6d6e4af4-760b-406b-ab28-bdfc95a7d754`, 100%）、Presentation Pin `eaf220a038cb5517ebba4832f27768aed9821bd4e983410ede68669d7b551242`（R2 44シャード更新・旧版非破壊保全）、23 bindings維持。切戻し先: CP36 `c6f2a0f8-0fd8-4992-aa66-80916068ddba`（旧Presentation Pin `57cd2c52faaba9da8a08775003defc08de7479df70b221a51824a7f37109c911`）。
+- 改善結果: S 18/18修正（残0）、A 118/132修正（データ113+共通CSS/JS 5、残14）、B 68/126修正（データ14+共通CSS/JS 54、残58）。検証: Node回帰43/43 PASS、Python CBT 8/8 PASS、Chromium 360×780白背景確認PASS、本番スモーク16/16 PASS、D1履歴読取確認（30行不変: 共有14・分離16、改変・削除なし）。
+- 未完了項目の維持: 正式STEP5B完了、Codex独立監査、Dot再統合、Android実機確認、既知Python環境HOLD5件、分離履歴のオーナー実機救済はいずれも未完了のまま維持。
+
+
+
+## CP38 最新本番（2026-12-26 JST）
+- Worker 5683f4a1-52cd-427d-9dbd-07beb3be6f0b 100%、deployment d9b14f4b-6f89-4025-8836-d0aab3581940、実コード eee8abb5626c8e624c4dd9d5dd11a5b791d1f171、切戻し AG CP37 2868b881-a9ac-40a9-bbfb-f12dbd52cdfd。
+- AG CP37新presentation pin eaf220a038cb5517ebba4832f27768aed9821bd4e983410ede68669d7b551242・44/44 shard SHA、23 bindings・250ms runtime・28 module実一致。D1 3DB 事前事後完全一致、R2書込み0。CP34/35/36保全、オフライン受験/取得は廃止（旧未同期のみ救済）。
+- 過去問専用成績分析・折畳ホーム・受験/設問CSV、Node31 PASS/1SKIP、Python25 PASS、Chromium 360/393/412 ダッシュボード15/15・同期6/6・退役4/4、本番未認証19スモーク合格。実Android・正式STEP5B・独立承認・Python既知環境HOLD5・旧履歴統合は未完了。
+- 非公開最終ZIP https://drive.google.com/file/d/1_CbbYEtYzRyDQ1-lWm3ddnEHfhe1GBlx/view SHA-256 23bf17048b3ab2f3a764646f4991d73e8a311809b33fdcf59367b24f6c353bcd 読戻し完全一致。事前/事後暗号化バックアップ・実画面・検証・CSV定義・復旧手順同梱。
+- 次作業はCP38専用枝最新HEAD起点。AG CP37・オンライン専用・既存画面と成績集計を消失させない。未承認候補の混入禁止。
