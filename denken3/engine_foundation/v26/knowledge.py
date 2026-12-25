@@ -52,7 +52,7 @@ class Fact(Strict):
 
 class Card(Strict):
     id: Key
-    subject: Literal["power", "law"]
+    subject: Literal["power", "law", "theory"]
     domain: Key
     topic: Key
     mode: Literal["correct", "incorrect", "fill"]
@@ -68,6 +68,10 @@ class Card(Strict):
             required = {"statutes": "statute", "technical_standards": "interpretation"}
             if required.get(self.domain) != self.source.kind:
                 raise ValueError("law source mismatch")
+        elif self.subject == "theory":
+            if self.source.kind != "principle" or self.domain not in {
+                    "electrostatics", "magnetism", "dc", "ac", "three_phase", "electronics", "measurement"}:
+                raise ValueError("theory principle required")
         elif (self.source.kind != "principle" or self.domain not in {
                 "hydro", "thermal", "substation", "transmission", "distribution", "protection"}):
             raise ValueError("power principle required")

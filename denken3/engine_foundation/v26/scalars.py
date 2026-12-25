@@ -13,6 +13,49 @@ a, b, c, d, x = sp.symbols("a b c d x", positive=True)
 inputs = (a, b, c, d)
 
 
+def _review_rationales(recipe, view, result):
+    """Name the condition violated by each printed value; never infer the learner's mistake.
+
+    Preserve the existing five values and their answer positions. The inversion
+    evaluates the value represented by a distractor against the actual givens,
+    so a ratio-based alternative has a concrete, family-specific rejection.
+    """
+    a0, b0 = map(sp.Rational, recipe.givens)
+    rules = {
+        "dc_work": ("電圧", "V", b0, lambda t: t / a0,
+                    f"仕事÷電荷（{a0} C）"),
+        "wire_density": ("電流", "A", b0, lambda t: a0*t,
+                         f"電流密度×断面積（{a0} mm²）"),
+        "scope_period": ("時間軸の一目盛", "ms", b0, lambda t: t/a0,
+                         f"周期÷{a0} 目盛"),
+        "meter_absolute": ("最大目盛値に対する誤差率", "%", b0, lambda t: 100*t/a0,
+                            f"許容誤差÷最大目盛値（{a0} V）×100"),
+        "uniform_flux": ("磁束密度", "mT", b0, lambda t: t/a0,
+                         f"磁束÷面積（{a0} m²）"),
+        "field_force": ("電界", "V/m", b0, lambda t: t/a0,
+                        f"力÷電荷（{a0} μC）"),
+        "wave_frequency": ("観測中の周期数", "周期", b0, lambda t: t*a0,
+                           f"周波数×観測時間（{a0} s）"),
+        "phase_total": ("一相の有効電力", "kW", a0, lambda t: t/b0,
+                        f"全電力÷{b0} 相"),
+    }
+    name, unit, given, invert, relation = rules[recipe.family]
+    reasons = []
+    for i, ch in enumerate(view["choices"]):
+        value = sp.Rational(ch["text"])
+        if i == view["answer_index"]:
+            reason = f"問題の二量を関係式に代入した {display(result)} {recipe.unit} が最も近い。"
+        else:
+            restored = invert(value)
+            reason = (f"{ch['text']} {recipe.unit} だと、{relation} から{ name }は"
+                      f"約 {display(restored)} {unit} となり、問題条件の {given} {unit} と一致しない。")
+        reasons.append(reason)
+    view["rationales"] = reasons
+    view["distractor_reasons"] = {ch["id"]: reasons[i]
+        for i, ch in enumerate(view["choices"]) if i != view["answer_index"]}
+    return view
+
+
 @dataclass(frozen=True)
 class Recipe:
     family: str
@@ -52,6 +95,7 @@ class Recipe:
             working=[("関係式を求める量について整理する。", f"X = {expression}"),
                      ("条件を代入し、最後に表示桁にそろえる。",
                       f"X = {substitution} ≈ {display(result)} {self.unit}")])
+        view = _review_rationales(self, view, result)
         return dict(view, status="candidate", gates_passed=True, kind=self.family, domain=self.domain,
                     id=digest([self.family, self.givens]), target=self.target)
 
