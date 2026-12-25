@@ -12,7 +12,16 @@ ORIGINAL={k:baseline.ORIGINAL[k] for k in ("transformer","loss")}
 FORMULAS={**ORIGINAL,**{k:r.formula for k,r in law.RULES.items()}}
 
 def svg(kind,seed):
-    if kind in ORIGINAL:return baseline.svg(kind,seed)
+    if kind in ORIGINAL:
+        # CP24 confirmed live power Q14 and law Q11 literally share this
+        # 90/20 kW, 9 h load curve. Avoid the exact conditions; semantic
+        # similarity remains an independent-adoption HOLD.
+        for n in range(32):
+            image=baseline.svg(kind,seed+n)
+            v=baseline._values(image)
+            if kind!="transformer" or (v["high"],v["low"],v["h"])!=(90,20,9):
+                return image
+        raise ValueError("CP27 no noncolliding transformer variant")
     if kind not in law.RULES:raise ValueError("CP27 excluded facility family")
     k=Random(seed).randint(2,8)
     rows=law.RULES[kind].inputs;values=law.inputs(kind,k)
