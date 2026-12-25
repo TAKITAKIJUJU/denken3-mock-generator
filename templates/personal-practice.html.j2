@@ -411,6 +411,26 @@ main.study:not(.is-cbt) { padding-bottom: calc(6rem + env(safe-area-inset-bottom
 .passkey-row-title { font-weight: 750; font-size: .92rem; color: #102d49; margin: 0 }
 .passkey-row-sub { font-size: .76rem; color: #465e73; margin: 2px 0 0; font-variant-numeric: tabular-nums }
 .passkey-row button { flex: 0 0 auto; min-height: 44px; padding: 6px 12px; background: #fff; color: #8c2414; border: 1px solid #c95440 }
+.sync-banner { margin: 0 0 12px; padding: 12px; border-radius: 12px; background: #fff; border: 1px solid #8296a8; border-left: 4px solid #155598; color: #142b43; font-size: .9rem }
+.sync-banner[data-state="warn"] { background: #fffaf0; border-color: #c27829; border-left-color: #c27829; color: #5c2d00 }
+.sync-banner[data-state="error"] { background: #fff0ec; border-color: #c95440; border-left-color: #c95440; color: #8c2414 }
+.sync-banner-title { font-weight: 800; margin: 0 0 4px; font-size: .95rem }
+.sync-banner-meta { margin: 0 0 8px; font-size: .84rem; line-height: 1.45 }
+.sync-banner-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.sync-banner-actions a.sync-link-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 14px; border-radius: 10px; background: #155598; color: #fff; text-decoration: none; font-weight: 700 }
+.sync-meta-line { font-size: .82rem; color: #364d63; margin: 6px 0 0 }
+.offline-bar { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: #f8fbff; border: 1px solid #c9d9e9; color: #102d49; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: .86rem }
+.offline-bar[data-offline-mode="true"] { background: #fffaf0; border-color: #c27829; color: #5c2d00 }
+.offline-bar-info { min-width: 0; font-weight: 700 }
+.offline-bar-actions { display: flex; flex-wrap: wrap; gap: 6px }
+.offline-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; max-height: 52vh; overflow-y: auto }
+.offline-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid #d5e1ec; border-radius: 10px; background: #fff; min-width: 0 }
+.offline-item-meta { min-width: 0; font-size: .84rem }
+.offline-item-meta strong { display: block; color: #102d49; overflow-wrap: anywhere }
+.offline-badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: .72rem; font-weight: 700; background: #e8f1fb; color: #103a60; margin-left: 4px }
+.offline-badge[data-state="ready"] { background: #e7f6ef; color: #075d42 }
+.offline-badge[data-state="update"] { background: #fff4df; color: #7a4500 }
+.offline-badge[data-state="missing"] { background: #f1f5f9; color: #475569 }
 </style>
 <main{% if unified_entry %} data-cbt-unified{% endif %}{% if formal_modes %} data-cbt-formal-modes{% endif %}>
 <header class="site-head">

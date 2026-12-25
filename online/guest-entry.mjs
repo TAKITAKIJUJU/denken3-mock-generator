@@ -50,8 +50,9 @@ export function guestHandler(page,csp,{retireSource=true,retireAuthored=true,rel
     const u=new URL(req.url);
     if(u.pathname==="/private-login"||u.pathname.startsWith("/passkey/")||await hasPrivateSession(req,env))return owner.fetch(req,env);
     if(u.origin==="https://"+env.HOST&&isTrackAPath(u.pathname))return u.pathname==="/api/track-a"?trackAUnauthorized():retiredTrackA(req);
-    if(u.origin==="https://"+env.HOST&&["/api/past-history","/api/discard"].includes(u.pathname))
-      return new Response(JSON.stringify({error:"本人認証が必要です。"}),{status:401,
+    if(u.origin==="https://"+env.HOST&&u.pathname==="/cp31-sw.js")return denied();
+    if(u.origin==="https://"+env.HOST&&["/api/past-history","/api/discard","/api/sync-status","/api/history-export","/api/sync-align","/api/offline-past/manifest","/api/offline-past/pack","/api/offline-past/sync"].includes(u.pathname))
+      return new Response(JSON.stringify({error:"本人認証が必要です。",reasonCode:"auth_required"}),{status:401,
         headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"private, no-store",
           "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY",
           "X-Robots-Tag":"noindex, nofollow, noarchive"}});

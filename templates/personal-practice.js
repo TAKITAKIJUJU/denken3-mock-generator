@@ -29,11 +29,111 @@ let timer = null;
 let busy = false;
 let pending = Promise.resolve();
 let saveError = false;
+let authExpired = false;
 let saving = false;
 let startRequest = null;
 let study = false;
 let personalMode = false;
+let lastHomeLoadedAt = 0;
+let lastSyncStatus = null;
+let syncQueueFlushing = false;
+const syncQueueKey = "denken3.cbt.syncQueue.v1";
 const studyNav = document.querySelector("#study-nav");
+
+function canUseOnlineSyncQueue() {
+  return !offline && document.documentElement.dataset.cbtChannel !== "guest";
+}
+
+function readSyncQueue() {
+  if (!canUseOnlineSyncQueue()) return {};
+  try {
+    const raw = localStorage.getItem(syncQueueKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSyncQueue(map) {
+  if (!canUseOnlineSyncQueue()) return false;
+  try {
+    const entries = Object.entries(map || {});
+    if (!entries.length) localStorage.removeItem(syncQueueKey);
+    else localStorage.setItem(syncQueueKey, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function makeClientOpId() {
+  return (typeof crypto !== "undefined" && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : "op-" + Date.now() + "-" + Math.random().toString(16).slice(2, 10);
+}
+
+function stagePendingOp(s, action) {
+  if (!canUseOnlineSyncQueue() || !s || !s.id) return null;
+  const opId = makeClientOpId();
+  const q = readSyncQueue();
+  q[s.id] = {
+    id: s.id,
+    label: s.view?.label || "",
+    action,
+    answers: {...(s.answers || {})},
+    selected: s.selected ?? null,
+    flags: [...(s.flags || [])],
+    write_version: s.write_version,
+    clientOpId: opId,
+    updatedAt: Date.now(),
+    status: "pending",
+    error: "",
+  };
+  return writeSyncQueue(q) ? opId : null;
+}
+
+function clearPendingOp(id, clientOpId) {
+  if (!canUseOnlineSyncQueue() || !id) return;
+  const q = readSyncQueue();
+  if (!q[id]) return;
+  if (clientOpId && q[id].clientOpId !== clientOpId) return;
+  delete q[id];
+  writeSyncQueue(q);
+}
+
+function markPendingOp(id, clientOpId, status, errorMsg = "") {
+  if (!canUseOnlineSyncQueue() || !id) return;
+  const q = readSyncQueue();
+  if (!q[id]) return;
+  if (clientOpId && q[id].clientOpId !== clientOpId) return;
+  q[id] = {...q[id], status, error: errorMsg, updatedAt: Date.now()};
+  writeSyncQueue(q);
+}
+
+function downloadJsonFile(filename, payload) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type: "application/json;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function detectOwnerAuthExpired(error) {
+  if (error?.status === 401) return true;
+  if (!personalMode || error?.status !== 404) return false;
+  try {
+    const res = await fetch("/api/sync-status", {cache: "no-store"});
+    return res.status === 401;
+  } catch {
+    return false;
+  }
+}
 
 function element(tag, text, parent) {
   const node = document.createElement(tag);
@@ -131,7 +231,7 @@ function focusHeading(heading) {
   heading.focus({preventScroll: true});
 }
 
-async function api(route, payload) {
+async function api(route, payload, {timeoutMs} = {}) {
   if (entryScopeLost) throw new Error("view scope changed");
   if (formalModes) ({route,payload}=formalRequest(route,payload));
   const settings = payload === undefined ? {} : {
@@ -139,7 +239,18 @@ async function api(route, payload) {
   };
   if (unifiedEntry && entryScope) settings.headers = {...settings.headers, "X-CBT-View-Scope":entryScope};
   if (formalModes) settings.headers = {...settings.headers,"X-CBT-Mode-Version":"2"};
-  const response = await fetch("/api/" + route, {...settings, cache: "no-store"});
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const limitMs = timeoutMs ?? (payload === undefined ? 20000 : 15000);
+  const timerId = controller ? setTimeout(() => controller.abort(), limitMs) : null;
+  let response;
+  try {
+    response = await fetch("/api/" + route, {...settings, cache: "no-store", ...(controller ? {signal: controller.signal} : {})});
+  } catch (err) {
+    if (err && err.name === "AbortError") throw Object.assign(new Error("request timeout"), {timeout: true});
+    throw err;
+  } finally {
+    if (timerId !== null) clearTimeout(timerId);
+  }
   if (entryScopeLost) throw new Error("view scope changed");
   if (unifiedEntry) {
     const nextScope = response.headers.get("X-CBT-View-Scope");
@@ -1053,6 +1164,743 @@ function historyRows(parent, rows, title) {
   }
 }
 
+function stableStateJson(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStateJson).join(",") + "]";
+  return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + stableStateJson(value[k])).join(",") + "}";
+}
+
+function sameQueuedState(remote, item) {
+  return (remote.selected ?? null) === (item.selected ?? null)
+    && stableStateJson(remote.answers || {}) === stableStateJson(item.answers || {})
+    && stableStateJson(remote.flags || []) === stableStateJson(item.flags || []);
+}
+
+async function flushSyncQueue({silent = false} = {}) {
+  if (!canUseOnlineSyncQueue() || syncQueueFlushing || entryScopeLost) return {synced: 0, remaining: 0, conflicts: 0, authRequired: false};
+  const initial = readSyncQueue();
+  const entries = Object.values(initial).filter(item => item && item.status !== "conflict");
+  if (!entries.length) return {synced: 0, remaining: 0, conflicts: Object.values(initial).filter(x => x?.status === "conflict").length, authRequired: false};
+  syncQueueFlushing = true;
+  let synced = 0;
+  let authRequired = false;
+  try {
+    entries.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+    for (const item of entries) {
+      try {
+        const remote = await api("session", {id: item.id});
+        if (remote.result) {
+          if (sameQueuedState(remote, item)) {
+            clearPendingOp(item.id, item.clientOpId);
+            synced++;
+          } else {
+            markPendingOp(item.id, item.clientOpId, "conflict", "サーバー側で既に確定済みの結果と内容が異なります。");
+          }
+          continue;
+        }
+        let targetVersion = item.write_version;
+        if (remote.write_version !== item.write_version) {
+          if (remote.write_version === item.write_version + 1 && sameQueuedState(remote, item)) {
+            targetVersion = remote.write_version;
+            if (item.action === "save") {
+              clearPendingOp(item.id, item.clientOpId);
+              synced++;
+              continue;
+            }
+          } else {
+            markPendingOp(item.id, item.clientOpId, "conflict", "別端末または別タブで先に更新されています。上書きせず保持しています。");
+            continue;
+          }
+        }
+        const payload = {
+          id: item.id,
+          answers: {...(item.answers || {})},
+          selected: item.selected ?? null,
+          flags: [...(item.flags || [])],
+          write_version: targetVersion,
+        };
+        const endpoint = item.action === "submit" ? "submit" : "save";
+        const res = await api(endpoint, payload);
+        if (endpoint === "save" || res.result) {
+          clearPendingOp(item.id, item.clientOpId);
+          synced++;
+        }
+      } catch (error) {
+        if (await detectOwnerAuthExpired(error)) {
+          authExpired = true;
+          authRequired = true;
+          markPendingOp(item.id, item.clientOpId, "auth_expired", "ログイン期限切れのため送信待機中です。");
+          break;
+        }
+        if (error?.status === 409) {
+          markPendingOp(item.id, item.clientOpId, "conflict", "サーバー状態と競合したため上書きせず保持しています。");
+        } else {
+          markPendingOp(item.id, item.clientOpId, "pending", "通信エラーのため送信待機中です。");
+          break;
+        }
+      }
+    }
+  } finally {
+    syncQueueFlushing = false;
+  }
+  const after = Object.values(readSyncQueue());
+  const conflicts = after.filter(x => x?.status === "conflict").length;
+  const remaining = after.length;
+  if (!silent && synced > 0 && remaining === 0) showMessage("未送信だった " + synced + " 件の受験データをサーバーへ同期しました。");
+  return {synced, remaining, conflicts, authRequired};
+}
+
+async function exportCurrentPartitionBackup(statusEl = null) {
+  try {
+    if (statusEl) statusEl.textContent = "バックアップを取得しています…";
+    const data = await api("history-export");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    downloadJsonFile("denken3-history-backup-" + (data.ownerPrefix || "owner") + "-" + stamp + ".json", data);
+    if (statusEl) statusEl.textContent = "バックアップJSONを保存しました（" + (data.summary?.total ?? 0) + "件）。";
+    else showMessage("履歴バックアップJSONを保存しました（" + (data.summary?.total ?? 0) + "件）。");
+  } catch {
+    if (statusEl) statusEl.textContent = "バックアップの取得に失敗しました。通信状態とログインを確認してください。";
+    else showMessage("履歴バックアップの取得に失敗しました。");
+  }
+}
+
+function openSyncAlignDialog(status) {
+  createDialog("共有履歴へ切り替え", "sheet", (inner, dialog) => {
+    element("p", "この端末は共有履歴（" + status.sharedOwnerPrefix + "…）とは別の保存枠（" + status.currentOwnerPrefix + "…）を表示しています。", inner);
+    element("p", "この端末枠: " + status.current.total + "件（採点済 " + status.current.graded + "件） / 共有履歴: " + status.shared.total + "件（採点済 " + status.shared.graded + "件）。", inner);
+    element("p", "切り替えても既存のサーバーデータは削除されません。念のため先にJSONバックアップを保存することをおすすめします。", inner);
+    const note = element("p", "", inner);
+    note.setAttribute("role", "status");
+    const actions = element("div", undefined, inner);
+    actions.className = "sync-banner-actions";
+    button(actions, "先にJSONバックアップを保存", () => exportCurrentPartitionBackup(note));
+    const apply = button(actions, "共有履歴に切り替える", async () => {
+      apply.disabled = true;
+      note.textContent = "共有履歴へ切り替えています…";
+      try {
+        await api("sync-align", {confirm: true});
+        dialog.close();
+        lastSyncStatus = null;
+        await home();
+        showMessage("共有履歴へ切り替えました。");
+      } catch {
+        note.textContent = "切り替えに失敗しました。通信状態とログインを確認してください。";
+        apply.disabled = false;
+      }
+    }, true);
+  });
+}
+
+// --- CP31 STEP 4/5: Owner-Scoped Offline Past-Exam Cache & Reconnect Sync ---
+const OFFLINE_IDB_NAME = "denken3-offline-past-v1";
+const OFFLINE_PENDING_KEY = "denken3.cbt.offlinePending.v1";
+const OFFLINE_META_KEY = "denken3.cbt.offlineMeta.v1";
+const OFFLINE_DRAFT_KEY = "denken3.cbt.offlineDraft.v1";
+let offlineManifest = null;
+let offlineCachedIndexMap = new Map();
+let offlineSwRegistered = false;
+let offlineSyncInFlight = false;
+
+function canUseOfflinePast() {
+  return !offline && document.documentElement.dataset.cbtChannel !== "guest";
+}
+
+function openOfflineDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") { resolve(null); return; }
+    const req = indexedDB.open(OFFLINE_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("packs")) db.createObjectStore("packs", {keyPath: "index"});
+      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta", {keyPath: "key"});
+      if (!db.objectStoreNames.contains("pending")) db.createObjectStore("pending", {keyPath: "offlineAttemptId"});
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error("IndexedDB unavailable"));
+  });
+}
+
+async function idbOp(storeName, mode, fn) {
+  const db = await openOfflineDb();
+  if (!db) return null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
+      const res = fn(store);
+      tx.oncomplete = () => resolve(res?.result);
+      tx.onerror = () => reject(tx.error || res?.error || new Error("IndexedDB transaction failed"));
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transaction aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function readOfflinePendingMirror() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_PENDING_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeOfflinePendingMirror(map) {
+  try {
+    if (!map || !Object.keys(map).length) localStorage.removeItem(OFFLINE_PENDING_KEY);
+    else localStorage.setItem(OFFLINE_PENDING_KEY, JSON.stringify(map));
+    return true;
+  } catch { return false; }
+}
+
+function readOfflineMetaMirror() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_META_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeOfflineMetaMirror(meta) {
+  try {
+    if (meta) localStorage.setItem(OFFLINE_META_KEY, JSON.stringify(meta));
+    else localStorage.removeItem(OFFLINE_META_KEY);
+  } catch {}
+}
+
+async function getAllOfflinePending() {
+  const map = {...readOfflinePendingMirror()};
+  try {
+    const rows = await idbOp("pending", "readonly", s => s.getAll());
+    if (Array.isArray(rows)) {
+      for (const r of rows) if (r?.offlineAttemptId) map[r.offlineAttemptId] = r;
+    }
+  } catch {}
+  return Object.values(map).sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
+}
+
+async function saveOfflinePendingItem(item) {
+  const map = readOfflinePendingMirror();
+  map[item.offlineAttemptId] = item;
+  const mirrorSaved=writeOfflinePendingMirror(map);
+  let idbSaved=false;
+  try { idbSaved=(await idbOp("pending", "readwrite", s => s.put(item)))===item.offlineAttemptId; } catch {}
+  if(!mirrorSaved&&!idbSaved)throw Object.assign(new Error("端末に結果を保存できませんでした。"),{offlinePersistenceError:true});
+}
+
+async function removeOfflinePendingItem(offlineAttemptId) {
+  const map = readOfflinePendingMirror();
+  delete map[offlineAttemptId];
+  writeOfflinePendingMirror(map);
+  try {
+    await idbOp("pending", "readwrite", s => s.delete(offlineAttemptId));
+  } catch {}
+}
+
+async function listCachedOfflinePacks() {
+  try {
+    const rows = await idbOp("packs", "readonly", s => s.getAll());
+    const map = new Map();
+    if (Array.isArray(rows)) {
+      for (const p of rows) if (p && Number.isSafeInteger(p.index)) map.set(p.index, p);
+    }
+    offlineCachedIndexMap = map;
+    return map;
+  } catch {
+    return offlineCachedIndexMap;
+  }
+}
+
+async function getCachedOfflinePack(index) {
+  try {
+    const p = await idbOp("packs", "readonly", s => s.get(index));
+    if (p) offlineCachedIndexMap.set(index, p);
+    return p || null;
+  } catch {
+    return offlineCachedIndexMap.get(index) || null;
+  }
+}
+
+async function saveOfflinePack(pack) {
+  await idbOp("packs", "readwrite", s => s.put(pack));
+  offlineCachedIndexMap.set(pack.index, pack);
+}
+
+async function purgeOfflineShellCache() {
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration("/");
+      const sw = reg?.active || navigator.serviceWorker.controller;
+      if (sw) {
+        await new Promise(resolve => {
+          const ch = new MessageChannel();
+          const t = setTimeout(resolve, 1500);
+          ch.port1.onmessage = () => { clearTimeout(t); resolve(); };
+          sw.postMessage({type: "PURGE_SHELL"}, [ch.port2]);
+        });
+      }
+    }
+  } catch {}
+  try {
+    if (typeof caches !== "undefined") {
+      const names = await caches.keys();
+      await Promise.all(names.filter(n => n.startsWith("denken3-cbt-shell-")).map(n => caches.delete(n)));
+    }
+  } catch {}
+}
+
+async function clearOfflinePastPacks({keepPending = true} = {}) {
+  try {
+    await idbOp("packs", "readwrite", s => s.clear());
+  } catch {}
+  offlineCachedIndexMap = new Map();
+  await purgeOfflineShellCache();
+  if (!keepPending) {
+    try { await idbOp("pending", "readwrite", s => s.clear()); } catch {}
+    writeOfflinePendingMirror({});
+  }
+}
+
+async function registerOfflineServiceWorker() {
+  if (offlineSwRegistered || !canUseOfflinePast() || !("serviceWorker" in navigator)) return;
+  offlineSwRegistered = true;
+  try {
+    await navigator.serviceWorker.register("/cp31-sw.js", {scope: "/"});
+  } catch {
+    offlineSwRegistered = false;
+  }
+}
+
+function offlineAnswerMatches(rubricSlot, answer) {
+  if (!rubricSlot || typeof answer !== "string" || !/^[1-5]$/.test(answer)) return false;
+  const ord = Number(answer);
+  if (Array.isArray(rubricSlot.accepted_ordinals) && rubricSlot.accepted_ordinals.length) {
+    return rubricSlot.accepted_ordinals.includes(ord);
+  }
+  return rubricSlot.correct === ord;
+}
+
+// Exact local parity with worker.mjs grade() / offline-past.mjs offlineGrade().
+function offlineGradeLocal(view, rubric, answers, selected) {
+  const chosen = view.questions.filter(q => !q.optional || q.number === selected).flatMap(q => q.parts);
+  const result = {score: 0, maximum: view.maximum, unanswered: 0};
+  for (const p of chosen) {
+    if (!answers?.[p.slot]) result.unanswered++;
+    if (offlineAnswerMatches(rubric[p.slot], answers?.[p.slot])) result.score += p.points;
+  }
+  const alternative = view.questions.find(q => q.optional);
+  if (alternative && (selected === null || selected === undefined)) {
+    result.unselected = alternative.parts.length;
+  }
+  return result;
+}
+
+async function refreshOfflineManifest(currentOwnerPrefix) {
+  if (!canUseOfflinePast()) return null;
+  try {
+    const manifest = await api("offline-past/manifest");
+    if (manifest?.schema !== "cp31-offline-past-manifest-v1") return null;
+    offlineManifest = manifest;
+    const prevMeta = readOfflineMetaMirror();
+    // Enforce owner boundary: if a different owner logs in, clear private packs (never pending queue of other owners).
+    if (prevMeta?.ownerPrefix && manifest.ownerPrefix && prevMeta.ownerPrefix !== manifest.ownerPrefix) {
+      await clearOfflinePastPacks({keepPending: true});
+    }
+    const meta = {key: "manifest", manifest, ownerPrefix: manifest.ownerPrefix || currentOwnerPrefix || "", updatedAt: Date.now()};
+    writeOfflineMetaMirror(meta);
+    try { await idbOp("meta", "readwrite", s => s.put(meta)); } catch {}
+    await listCachedOfflinePacks();
+    return manifest;
+  } catch {
+    const cached = readOfflineMetaMirror();
+    if (cached?.manifest) offlineManifest = cached.manifest;
+    await listCachedOfflinePacks();
+    return offlineManifest;
+  }
+}
+
+async function downloadOfflineSitting(index) {
+  const pack = await api("offline-past/pack?index=" + encodeURIComponent(String(index)));
+  if (pack?.schema !== "cp31-offline-past-pack-v1") throw new Error("invalid offline pack");
+  pack.downloadedAt = Date.now();
+  try {
+    await saveOfflinePack(pack);
+  } catch (err) {
+    if (err?.name === "QuotaExceededError" || /quota/i.test(String(err?.message || ""))) {
+      throw Object.assign(new Error("容量不足のため保存できませんでした。不要な教材キャッシュを削除するか端末の空き容量を確保してください。"), {quotaExceeded: true});
+    }
+    throw err;
+  }
+  return pack;
+}
+
+async function flushOfflinePendingQueue({silent = true} = {}) {
+  if (!canUseOfflinePast() || offlineSyncInFlight || navigator.onLine === false) {
+    return {synced: 0, remaining: (await getAllOfflinePending()).length};
+  }
+  const items = await getAllOfflinePending();
+  if (!items.length) return {synced: 0, remaining: 0};
+  offlineSyncInFlight = true;
+  let synced = 0;
+  try {
+    for (const item of items) {
+      if (item.status === "conflict") continue;
+      if(!/^[a-f0-9]{12}$/.test(item.ownerPrefix||""))continue;
+      if (lastSyncStatus?.currentOwnerPrefix && lastSyncStatus.currentOwnerPrefix !== item.ownerPrefix) continue;
+      try {
+        const res = await api("offline-past/sync", {
+          index: item.index,
+          contentSha: item.contentSha,
+          planNonce: item.planNonce,
+          startNonce: item.startNonce,
+          answers: item.answers,
+          selected: item.selected,
+          flags: item.flags,
+          localResult: item.localResult,
+          offlineAttemptId: item.offlineAttemptId,
+          ownerPrefix: item.ownerPrefix,
+        });
+        if (res?.synced === true) {
+          await removeOfflinePendingItem(item.offlineAttemptId);
+          synced++;
+          authExpired = false;
+        }
+      } catch (err) {
+        if (await detectOwnerAuthExpired(err)) {
+          authExpired = true;
+          await saveOfflinePendingItem({...item, status: "auth_expired", lastError: "ログイン期限切れのため保持中"});
+          break;
+        } else if (err?.status === 409 && err?.reasonCode === "offline_owner_mismatch") {
+          // The pending result belongs to another preserved history partition.
+          // Never discard it or auto-route across owners.
+          await saveOfflinePendingItem({...item, status:"pending",lastError:"保存枠が異なるため保持中"});
+        } else if (err?.status === 409) {
+          await saveOfflinePendingItem({...item, status: "conflict", lastError: err.message || "サーバー採点または既存回答と競合したため保持中"});
+        } else {
+          await saveOfflinePendingItem({...item, status: "pending", lastError: "通信エラーのため保持中"});
+          break;
+        }
+      }
+    }
+    const remaining = (await getAllOfflinePending()).length;
+    if (!silent && synced > 0) {
+      showMessage("オフライン受験結果 " + synced + "件をサーバーに確定・同期しました。");
+    }
+    return {synced, remaining};
+  } finally {
+    offlineSyncInFlight = false;
+  }
+}
+
+function startOfflinePastExam(pack) {
+  if (!pack || !pack.view || !pack.rubric) {
+    showMessage("この回はオフライン未取得です。オンライン状態で先に取得してください。");
+    return;
+  }
+  const makeNonce = prefix => prefix + "-" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Date.now()) + "-" + Math.random().toString(36).slice(2, 12));
+  const offlineAttemptId = makeNonce("off");
+  const now = Date.now();
+  const sec = pack.seconds || pack.view.seconds || 5400;
+  current = {
+    id: offlineAttemptId,
+    offlinePack: pack,
+    offlineAttemptId,
+    planNonce: makeNonce("offp"),
+    startNonce: makeNonce("offs"),
+    versioned: true,
+    view: pack.view,
+    answers: {},
+    flags: [],
+    selected: null,
+    result: null,
+    write_version: 0,
+    started: now,
+    remaining: sec,
+    deadline: now + sec * 1000,
+    analysisSubject: pack.subject,
+  };
+  saveError = false;
+  saving = false;
+  expiryBlocked = false;
+  questionIndex = 0;
+  showMessage("オフラインモードで開始しました（採点後に端末へ保存し、通信復帰で自動同期します）。");
+  renderFrame("exam");
+}
+
+async function openOfflinePastManager() {
+  await listCachedOfflinePacks();
+  const pendingItems = await getAllOfflinePending();
+  let quotaText = "容量情報: 取得中...";
+  try {
+    if (navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      const usedMb = ((est.usage || 0) / (1024 * 1024)).toFixed(1);
+      const quotaMb = ((est.quota || 0) / (1024 * 1024)).toFixed(0);
+      quotaText = "端末ストレージ使用量: " + usedMb + " MB / 上限目安 " + quotaMb + " MB（全105回合計 約4.4 MB）";
+    } else {
+      quotaText = "端末ストレージ上限: ブラウザー非公開（全105回合計 約4.4 MB）";
+    }
+  } catch {
+    quotaText = "端末ストレージ情報取得不可（全105回合計 約4.4 MB）";
+  }
+
+  createDialog("オフライン過去問の管理", "sheet", (inner, dialog) => {
+    const sittings = offlineManifest?.sittings || [];
+    const statusLine = element("p", quotaText, inner);
+    statusLine.className = "sync-banner-meta";
+    const progLine = element("p", "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回" + (pendingItems.length ? " · 未同期結果 " + pendingItems.length + "件保持中" : ""), inner);
+    progLine.className = "sync-banner-title";
+    const batchStatus = element("p", "", inner);
+    batchStatus.className = "sync-banner-meta";
+
+    let cancelled = false;
+    const acts = element("div", undefined, inner);
+    acts.className = "sync-banner-actions";
+
+    const runBatch = async (targets, label) => {
+      if (navigator.onLine === false) {
+        batchStatus.textContent = "オフライン中のため新規取得できません。";
+        return;
+      }
+      cancelled = false;
+      let done = 0;
+      let failed = 0;
+      for (const s of targets) {
+        if (cancelled) break;
+        const cached = offlineCachedIndexMap.get(s.index);
+        if (cached && cached.contentSha === s.contentSha) { done++; continue; }
+        batchStatus.textContent = label + " 取得中... (" + (done + 1) + "/" + targets.length + ": " + s.title + ")";
+        try {
+          await downloadOfflineSitting(s.index);
+          done++;
+        } catch (err) {
+          failed++;
+          if (err?.quotaExceeded) {
+            batchStatus.textContent = err.message;
+            break;
+          }
+        }
+        progLine.textContent = "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回";
+      }
+      if (!batchStatus.textContent.includes("容量不足")) {
+        batchStatus.textContent = cancelled
+          ? "取得を中断しました（" + done + "回保存済）。"
+          : label + " 完了（保存済 " + done + "回" + (failed ? " / 失敗 " + failed + "回" : "") + "）。";
+      }
+      renderList();
+      const host = document.querySelector("#sync-banners");
+      if (host) renderSyncBanners(host);
+    };
+
+    if (sittings.length && navigator.onLine !== false) {
+      button(acts, "理論をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "theory"), "理論"));
+      button(acts, "電力をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "power"), "電力"));
+      button(acts, "法規をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "law"), "法規"));
+      button(acts, "全" + sittings.length + "回を取得", () => runBatch(sittings, "全過去問"), true);
+    }
+    button(acts, "教材キャッシュを削除（未同期結果は保持）", async () => {
+      cancelled = true;
+      await clearOfflinePastPacks({keepPending: true});
+      progLine.textContent = "取得済: 0 / " + sittings.length + "回";
+      batchStatus.textContent = "オフライン教材キャッシュを削除しました（未同期の受験結果は保持しています）。";
+      renderList();
+      const host = document.querySelector("#sync-banners");
+      if (host) renderSyncBanners(host);
+    });
+
+    const ul = element("ul", undefined, inner);
+    ul.className = "offline-list";
+    const renderList = () => {
+      ul.replaceChildren();
+      const listData = sittings.length
+        ? sittings
+        : [...offlineCachedIndexMap.values()].map(p => ({index: p.index, title: p.title, subject: p.subject, contentSha: p.contentSha}));
+      if (!listData.length) {
+        element("li", "オフライン取得可能な過去問一覧がありません。オンライン状態で開いてください。", ul);
+        return;
+      }
+      for (const s of listData) {
+        const li = element("li", undefined, ul);
+        li.className = "offline-item";
+        const cached = offlineCachedIndexMap.get(s.index);
+        const state = !cached ? "missing" : cached.contentSha === s.contentSha ? "ready" : "update";
+        const meta = element("div", undefined, li);
+        meta.className = "offline-item-meta";
+        element("strong", s.title, meta);
+        const badge = element("span", state === "ready" ? "取得済" : state === "update" ? "更新あり" : "未取得", meta);
+        badge.className = "offline-badge";
+        badge.dataset.state = state;
+        const btnWrap = element("div", undefined, li);
+        btnWrap.className = "offline-bar-actions";
+        if (state === "ready" || state === "update") {
+          button(btnWrap, "オフライン開始", async () => {
+            const p = await getCachedOfflinePack(s.index);
+            dialog.close();
+            startOfflinePastExam(p);
+          });
+        }
+        if (navigator.onLine !== false && state !== "ready") {
+          button(btnWrap, state === "update" ? "更新" : "取得", async () => {
+            try {
+              batchStatus.textContent = s.title + " を取得中...";
+              await downloadOfflineSitting(s.index);
+              batchStatus.textContent = s.title + " をオフライン保存しました。";
+              progLine.textContent = "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回";
+              renderList();
+              const host = document.querySelector("#sync-banners");
+              if (host) renderSyncBanners(host);
+            } catch (err) {
+              batchStatus.textContent = err?.message || "取得に失敗しました。";
+            }
+          }, state === "missing");
+        }
+      }
+    };
+    renderList();
+  });
+}
+
+async function renderOfflineHomeView(bannerHost) {
+  await listCachedOfflinePacks();
+  const cachedMeta = readOfflineMetaMirror();
+  if (!offlineManifest && cachedMeta?.manifest) offlineManifest = cachedMeta.manifest;
+  renderSyncBanners(bannerHost);
+
+  const bar = element("section", undefined, app);
+  bar.className = "offline-bar";
+  bar.dataset.offlineMode = "true";
+  bar.dataset.offlineShelf = "true";
+  element("span", "オフラインモード：取得済の過去問 " + offlineCachedIndexMap.size + "回を利用できます（未取得の回は開始不可）", bar).className = "offline-bar-info";
+  const barActs = element("div", undefined, bar);
+  barActs.className = "offline-bar-actions";
+  button(barActs, "オンライン再接続を試す", () => home(), true);
+
+  const sittings = offlineManifest?.sittings || [...offlineCachedIndexMap.values()].map(p => ({index: p.index, title: p.title, subject: p.subject, contentSha: p.contentSha}));
+  const ul = element("ul", undefined, app);
+  ul.className = "offline-list";
+  if (!sittings.length) {
+    element("li", "オフライン取得済みの過去問がありません。オンライン状態で「オフライン管理」から取得してください。", ul);
+    return;
+  }
+  for (const s of sittings) {
+    const cached = offlineCachedIndexMap.get(s.index);
+    const li = element("li", undefined, ul);
+    li.className = "offline-item";
+    li.dataset.offlineSitting = String(s.index);
+    li.dataset.offlineAvailable = String(Boolean(cached));
+    const meta = element("div", undefined, li);
+    meta.className = "offline-item-meta";
+    element("strong", s.title, meta);
+    const badge = element("span", cached ? (cached.contentSha === s.contentSha ? "オフライン可" : "旧版でオフライン可") : "オフライン未取得", meta);
+    badge.className = "offline-badge";
+    badge.dataset.state = cached ? "ready" : "missing";
+    if (cached) {
+      button(li, "オフライン開始", () => startOfflinePastExam(cached), true);
+    } else {
+      const dis = button(li, "未取得", () => {});
+      dis.disabled = true;
+    }
+  }
+}
+
+function renderSyncBanners(container) {
+  if (!container || !canUseOnlineSyncQueue()) return;
+  container.replaceChildren();
+  const queued = Object.values(readSyncQueue());
+  const offlinePending = Object.values(readOfflinePendingMirror());
+  if (offlinePending.length) {
+    const conflicts = offlinePending.filter(x => x.status === "conflict");
+    const authWait = offlinePending.some(x => x.status === "auth_expired") || authExpired;
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = conflicts.length || authWait ? "error" : "warn";
+    banner.dataset.syncBanner = "offline-pending";
+    element("p", authWait
+      ? "再ログイン待ち：オフライン受験結果 " + offlinePending.length + "件を端末に保持中"
+      : conflicts.length
+        ? "オフライン同期競合あり：" + offlinePending.length + "件（競合 " + conflicts.length + "件）を保持中"
+        : "未同期のオフライン受験結果が " + offlinePending.length + "件あります", banner).className = "sync-banner-title";
+    element("p", "サーバー確定まで端末に保持します。通信復帰後に同期すると両端末の履歴に反映されます。", banner).className = "sync-banner-meta";
+    const acts = element("div", undefined, banner);
+    acts.className = "sync-banner-actions";
+    if (authWait) {
+      const link = element("a", "再ログインする", acts);
+      link.href = "/private-login";
+      link.className = "sync-link-btn";
+    } else {
+      button(acts, "未送信を同期", async () => {
+        const res = await flushOfflinePendingQueue({silent: false});
+        if (res.synced > 0) await home({keepMessage: true});
+        else renderSyncBanners(container);
+      }, true);
+    }
+    button(acts, "未同期結果をJSON保存", () => {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      downloadJsonFile("denken3-offline-pending-" + stamp + ".json", {schema: "denken3-offline-pending-v1", exportedAt: Math.floor(Date.now() / 1000), items: offlinePending});
+    });
+  }
+  if (queued.length) {
+    const conflicts = queued.filter(x => x.status === "conflict");
+    const authWait = queued.some(x => x.status === "auth_expired") || authExpired;
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = conflicts.length || authWait ? "error" : "warn";
+    banner.dataset.syncBanner = "queue";
+    element("p", authWait
+      ? "ログイン期限切れ：未送信データ " + queued.length + "件を端末に保持中"
+      : conflicts.length
+        ? "同期競合あり：未送信データ " + queued.length + "件（競合 " + conflicts.length + "件）を保持中"
+        : "未同期の受験データが " + queued.length + "件あります", banner).className = "sync-banner-title";
+    element("p", authWait
+      ? "再ログインすると未送信データをそのまま同期できます。ブラウザーのデータ消去は行わないでください。"
+      : conflicts.length
+        ? "別端末での更新と競合した記録は自動上書きせず保持しています。バックアップJSONを保存して確認してください。"
+        : "サーバー確定前の回答・提出を端末に一時保存しています。通信確認後に同期してください。", banner).className = "sync-banner-meta";
+    const acts = element("div", undefined, banner);
+    acts.className = "sync-banner-actions";
+    if (authWait) {
+      const link = element("a", "再ログインする", acts);
+      link.href = "/private-login";
+      link.className = "sync-link-btn";
+    } else {
+      button(acts, "今すぐ同期を再試行", async () => {
+        const res = await flushSyncQueue();
+        if (res.synced > 0) await home({keepMessage: true});
+        else renderSyncBanners(container);
+      }, true);
+    }
+    button(acts, "未同期データをJSON保存", () => {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      downloadJsonFile("denken3-pending-queue-" + stamp + ".json", {schema: "denken3-pending-queue-v1", exportedAt: Math.floor(Date.now() / 1000), items: queued});
+    });
+  }
+  if (lastSyncStatus && lastSyncStatus.syncedToSharedOwner === false) {
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = "warn";
+    banner.dataset.syncBanner = "detached";
+    element("p", "この端末は共有履歴と別の保存枠を表示しています", banner).className = "sync-banner-title";
+    element("p", "この端末枠: " + lastSyncStatus.current.total + "件（採点済 " + lastSyncStatus.current.graded + "件） / 共有履歴: " + lastSyncStatus.shared.total + "件（採点済 " + lastSyncStatus.shared.graded + "件）。既存データは消去せず切り替えできます。", banner).className = "sync-banner-meta";
+    const acts = element("div", undefined, banner);
+    acts.className = "sync-banner-actions";
+    button(acts, "端末枠の履歴をJSON保存", () => exportCurrentPartitionBackup());
+    button(acts, "共有履歴に切り替える", () => openSyncAlignDialog(lastSyncStatus), true);
+  }
+  if (canUseOfflinePast() && offlineManifest && offlineManifest.count > 0 && navigator.onLine !== false) {
+    const bar = element("section", undefined, container);
+    bar.className = "offline-bar";
+    bar.dataset.offlineBar = "true";
+    element("span", "オフライン過去問: " + offlineCachedIndexMap.size + " / " + offlineManifest.count + "回 取得済", bar).className = "offline-bar-info";
+    const acts = element("div", undefined, bar);
+    acts.className = "offline-bar-actions";
+    button(acts, "オフライン管理", () => openOfflinePastManager());
+  }
+}
+
 async function home({syncRoute = true, keepMessage = false} = {}) {
   const leavingExam = Boolean(current);
   resetPastScoreCache();
@@ -1065,6 +1913,8 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   showScreen(false);
   app.replaceChildren();
   window.scrollTo(0, 0);
+  const bannerHost = element("div", undefined, app);
+  bannerHost.id = "sync-banners";
   try {
     let loaded;
     let history;
@@ -1080,7 +1930,15 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       });
       subjects = offline.assembly?.subjects;
     } else {
+      if (canUseOnlineSyncQueue() && Object.keys(readSyncQueue()).length) {
+        await flushSyncQueue({silent: false});
+      }
+      if (canUseOfflinePast() && Object.keys(readOfflinePendingMirror()).length && navigator.onLine !== false) {
+        await flushOfflinePendingQueue({silent: false});
+      }
       loaded = await api("courses");
+      authExpired = false;
+      lastHomeLoadedAt = Date.now();
       study = Boolean(studyNav && loaded.study);
       personalMode = loaded.personal === true;
       // Cross-site launches can omit a Strict cookie on the document request.
@@ -1093,6 +1951,23 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       subjects = loaded.assembly;
       before = loaded.before;
     }
+    if (!offline && personalMode && document.documentElement.dataset.cbtChannel !== "guest") {
+      registerOfflineServiceWorker();
+      renderSyncBanners(bannerHost);
+      api("sync-status").then(status => {
+        lastSyncStatus = status;
+        if (bannerHost.isConnected) renderSyncBanners(bannerHost);
+        const line = document.querySelector("#sync-status-line");
+        if (line && status) {
+          line.textContent = status.syncedToSharedOwner
+            ? "端末間同期: 共有履歴に接続済（" + status.sharedOwnerPrefix + "… / 採点済 " + status.shared.graded + "件）"
+            : "端末間同期: 別保存枠を表示中（" + status.currentOwnerPrefix + "…）";
+        }
+      }).catch(() => {});
+      refreshOfflineManifest(lastSyncStatus?.currentOwnerPrefix).then(() => {
+        if (bannerHost.isConnected) renderSyncBanners(bannerHost);
+      }).catch(() => {});
+    }
     if (study) {
       await renderStudy(loaded);
     } else {
@@ -1102,9 +1977,30 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       historyPanel(history, before);
     }
     if (leavingExam) focusHeading(document.querySelector(".site-head h1"));
-  } catch {
-    showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
-    if (!offline) button(app, "一覧を再取得", () => home());
+  } catch (error) {
+    renderSyncBanners(bannerHost);
+    if (await detectOwnerAuthExpired(error)) {
+      authExpired = true;
+      renderSyncBanners(bannerHost);
+      showMessage("ログイン期限が切れました。再ログインしてください（未送信データがあれば端末に保持されています）。");
+      const link = element("a", "ログイン画面へ", app);
+      link.href = "/private-login";
+      link.className = "sync-link-btn";
+    } else if (canUseOfflinePast()) {
+      await listCachedOfflinePacks();
+      const cachedMeta = readOfflineMetaMirror();
+      if (!offlineManifest && cachedMeta?.manifest) offlineManifest = cachedMeta.manifest;
+      if (offlineCachedIndexMap.size > 0 || (offlineManifest?.sittings?.length > 0)) {
+        showMessage("一覧を取得できません。オフライン取得済みの過去問を表示しています。");
+        await renderOfflineHomeView(bannerHost);
+      } else {
+        showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
+        button(app, "一覧を再取得", () => home());
+      }
+    } else {
+      showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
+      if (!offline) button(app, "一覧を再取得", () => home());
+    }
   }
 }
 
@@ -1378,6 +2274,7 @@ function historyRecovery() {
   if (personalMode) {
     const pkBtn = button(actions, "パスキー管理", () => openPasskeyDialog());
     pkBtn.className = "passkey-open";
+    button(actions, "履歴バックアップをJSON保存", () => exportCurrentPartitionBackup());
   }
   button(actions, "履歴の復旧コード", () => createDialog("履歴の復旧コード", "sheet", (inner) => {
     element("p", "ブラウザーのデータを消す前にコードを安全な場所へ控えてください。コードを知っている人は答案と履歴を開けます。", inner);
@@ -1406,6 +2303,7 @@ function historyRecovery() {
       try {
         await api("recover", {code: input.value.trim()});
         dialog.close();
+        lastSyncStatus = null;
         await home();
       } catch {
         status.textContent = "履歴を開けません。コードと通信状態を確認してください。";
@@ -1413,6 +2311,15 @@ function historyRecovery() {
       }
     }, true);
   }));
+  if (personalMode) {
+    const line = element("p", lastSyncStatus
+      ? (lastSyncStatus.syncedToSharedOwner
+        ? "端末間同期: 共有履歴に接続済（" + lastSyncStatus.sharedOwnerPrefix + "… / 採点済 " + lastSyncStatus.shared.graded + "件）"
+        : "端末間同期: 別保存枠を表示中（" + lastSyncStatus.currentOwnerPrefix + "…）")
+      : "", app);
+    line.id = "sync-status-line";
+    line.className = "sync-meta-line";
+  }
 }
 
 function assemblyPanel(parent, subjects) {
@@ -1561,12 +2468,14 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
 function refreshSaveStatus() {
   const status = document.querySelector("#save-status");
   if (status) {
-    status.textContent = expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
-    status.dataset.error = String(saveError || expiryBlocked);
+    status.textContent = current?.offlinePack
+      ? (saveError ? "端末保存失敗" : current.result ? "オフライン採点済（未同期）" : "オフライン一時保存")
+      : authExpired ? "再ログイン要" : expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
+    status.dataset.error = String(saveError || expiryBlocked || authExpired);
   }
   const retry = document.querySelector("#retry-save");
   if (retry) {
-    retry.hidden = !saveError && !expiryBlocked;
+    retry.hidden = !saveError && !expiryBlocked && !authExpired;
     retry.disabled = saving;
     if (retry.closest(".cbt-head")) retry.setAttribute("aria-label", expiryBlocked ? "結果を再取得" : "保存を再試行");
   }
@@ -1597,6 +2506,22 @@ async function reconcileSave(s, next) {
 function queueSave({finalizing = false} = {}) {
   const s = current;
   if (!s) return;
+  if (s.offlinePack) {
+    try {
+      localStorage.setItem(OFFLINE_DRAFT_KEY, JSON.stringify({
+        offlineAttemptId: s.offlineAttemptId,
+        index: s.offlinePack.index,
+        contentSha: s.offlinePack.contentSha,
+        answers: {...s.answers},
+        selected: s.selected,
+        flags: [...(s.flags || [])],
+        updatedAt: Date.now(),
+      }));
+      saveError=false;
+    } catch {saveError=true;showMessage("端末に回答を保存できません。画面を閉じず、空き容量を確保して保存を再試行してください。");}
+    refreshSaveStatus();
+    return;
+  }
   if (offline) {
     if (s.result && !finalizing) {
       storeLocal(s.id);
@@ -1610,6 +2535,7 @@ function queueSave({finalizing = false} = {}) {
   }
   if (s.result || Date.now() >= s.deadline) return;
   const payload = snapshot(s);
+  const opId = stagePendingOp(s, "save");
   saving = true;
   refreshSaveStatus();
   const task = pending.then(async () => {
@@ -1621,14 +2547,28 @@ function queueSave({finalizing = false} = {}) {
       const saved = await api("save", payload);
       delete s.unconfirmed;
       if (saved.write_version !== undefined) s.write_version = saved.write_version;
+      clearPendingOp(s.id, opId);
+      authExpired = false;
       if (saveError && (message.textContent.startsWith("回答の保存に失敗") ||
-          message.textContent.startsWith("未保存の回答"))) showMessage();
+          message.textContent.startsWith("未保存の回答") ||
+          message.textContent.startsWith("ログイン期限"))) showMessage();
       saveError = false;
     } catch (error) {
       saveError = true;
-      showMessage(error.status === 409
-        ? "回答の保存に失敗しました。別タブの更新や受験状態を確認し、未保存の回答を控えてから再読み込みしてください。"
-        : "回答の保存に失敗しました。通信が戻ったら「再試行」を押してください。");
+      if(canUseOnlineSyncQueue()&&!opId){
+        showMessage("回答をサーバーにも端末にも保存できませんでした。画面を閉じず再試行してください。");return;
+      }
+      if (await detectOwnerAuthExpired(error)) {
+        authExpired = true;
+        markPendingOp(s.id, opId, "auth_expired", "ログイン期限切れのため端末に保持しています。");
+        showMessage("ログイン期限が切れました。未送信の回答は端末に保持しています。再ログイン後に同期できます。");
+      } else if (error.status === 409) {
+        markPendingOp(s.id, opId, "conflict", "別端末または別タブと競合したため保持しています。");
+        showMessage("回答の保存に失敗しました。別タブの更新や受験状態を確認し、未保存の回答を控えてから再読み込みしてください。");
+      } else {
+        markPendingOp(s.id, opId, "pending", "通信エラーのため端末に保持しています。");
+        showMessage("回答の保存に失敗しました。未送信の回答は端末に保持しています。通信が戻ったら「再試行」を押してください。");
+      }
     }
   });
   pending = task;
@@ -1692,9 +2632,46 @@ async function finish(expired) {
   busy = true;
   if (modal?.open) modal.close();
   showMessage();
+  let submitOpId = null;
   try {
     await pending;
     const s = current;
+    if (s.offlinePack) {
+      const pack = s.offlinePack;
+      const localResult = offlineGradeLocal(s.view, pack.rubric, s.answers, s.selected);
+      const chosenParts = s.view.questions.filter(q => !q.optional || q.number === s.selected).flatMap(q => q.parts);
+      const review = {};
+      for (const p of chosenParts) {
+        const base = pack.reviewBySlot?.[p.slot] || {correct: pack.rubric[p.slot]?.correct, answerOnly: true};
+        review[p.slot] = {...base, chosen: s.answers[p.slot]};
+      }
+      const pendingRecord = {
+        offlineAttemptId: s.offlineAttemptId,
+        ownerPrefix: pack.ownerPrefix || lastSyncStatus?.currentOwnerPrefix || "",
+        index: pack.index,
+        title: pack.title,
+        contentSha: pack.contentSha,
+        scoringVersion: pack.scoringVersion || "cp31-past-v1",
+        planNonce: s.planNonce,
+        startNonce: s.startNonce,
+        answers: {...s.answers},
+        selected: s.selected,
+        flags: [...(s.flags || [])],
+        localResult,
+        completedAt: Math.floor(Date.now() / 1000),
+        status: "pending",
+      };
+      await saveOfflinePendingItem(pendingRecord);
+      try { localStorage.removeItem(OFFLINE_DRAFT_KEY); } catch {}
+      current = {...s, result: localResult, review, remaining: 0};
+      saveError = false;
+      renderFrame("result");
+      showMessage("オフライン採点完了（未同期）：結果は端末に保存されました。通信復帰後に自動・手動で同期されます。");
+      if (navigator.onLine !== false) {
+        flushOfflinePendingQueue({silent: false}).catch(() => {});
+      }
+      return;
+    }
     if (!expired && !offline && typeof activitySample === "function")
       await Promise.race([activitySample(true),new Promise(resolve=>setTimeout(resolve,750))]);
     expired ||= Date.now() >= s.deadline;
@@ -1703,6 +2680,7 @@ async function finish(expired) {
       queueSave({finalizing:true});
       current = localSession(s.id);
     } else {
+      if (!expired) submitOpId = stagePendingOp(s, "submit");
       const since = Date.now();
       let state;
       try {
@@ -1712,10 +2690,16 @@ async function finish(expired) {
         }
         state = await api(expired ? "session" : "submit", expired ? {id:s.id} : snapshot(s));
       } catch (error) {
-        state = await api("session", {id:s.id});
-        if (!state.result) throw error;
+        try {
+          state = await api("session", {id:s.id});
+          if (!state.result) throw error;
+        } catch {
+          throw error;
+        }
       }
       if (state.result) {
+        clearPendingOp(s.id, submitOpId);
+        authExpired = false;
         if (saveError && expired) showMessage("締切までにサーバーに保存された回答で採点しました。");
         saveError = false;
       }
@@ -1723,11 +2707,29 @@ async function finish(expired) {
     }
     if (current.result) renderFrame("result");
     else showMessage("サーバーの締切前です。残り時間を同期しました。");
-  } catch {
+  } catch (error) {
     expiryBlocked = expired;
+    if(error?.offlinePersistenceError){
+      saveError=true;refreshSaveStatus();showMessage("端末への結果保存に失敗しました。画面を閉じず、空き容量を確保して提出を再試行してください。");return;
+    }
+    if(current&&!expired&&canUseOnlineSyncQueue()&&!submitOpId){
+      saveError=true;refreshSaveStatus();showMessage("提出結果を確認できず、端末にも保存できませんでした。画面を閉じず再試行してください。");return;
+    }
+    if (current && submitOpId) {
+      if (await detectOwnerAuthExpired(error)) {
+        authExpired = true;
+        markPendingOp(current.id, submitOpId, "auth_expired", "ログイン期限切れのため提出データを端末に保持しています。");
+      } else if (error?.status === 409) {
+        markPendingOp(current.id, submitOpId, "conflict", "サーバー状態と競合したため提出データを保持しています。");
+      } else {
+        markPendingOp(current.id, submitOpId, "pending", "通信エラーのため提出データを端末に保持しています。");
+      }
+    }
     refreshSaveStatus();
-    showMessage(expired ? "締切後の結果を取得できません。通信確認後に結果を再取得してください。" :
-      "提出結果を確認できません。通信確認後に再試行してください。");
+    showMessage(authExpired
+      ? "ログイン期限が切れました。提出データは端末に保持しています。再ログイン後に同期できます。"
+      : expired ? "締切後の結果を取得できません。通信確認後に結果を再取得してください。"
+      : "提出結果を確認できません。提出データは端末に保持しています。通信確認後に再試行してください。");
   } finally {
     busy = false;
   }
@@ -2389,6 +3391,11 @@ function renderReview(review, target, points, slot) {
   const ordinals = Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct;
   element("strong", "選択肢 " + ordinals, expected).className = "review-outcome-value review-outcome-expected";
   if (review.answerOnly) {
+    if(slot&&current?.offlinePack&&current?.result){
+      const q=current.view?.questions?.find(q=>q.parts.some(p=>p.slot===slot));
+      const tabs=q&&current.offlinePack.pastExplanationByMajor?.[q.number];
+      if(tabs){renderPastExplanationTabs(tabs,details);return;}
+    }
     if(review.pastExplanationAvailable===true&&slot&&current?.result)showPastExplanation(details,slot);
     else element("p", pastReviewNotice, details).className = "secondary";
     return;
@@ -2466,7 +3473,7 @@ function renderQuestion() {
   if (!current || viewMode === "result") return;
   examContent.replaceChildren();
   const q = current.view.questions[questionIndex];
-  if (current.versioned && !current.result) {
+  if (current.versioned && !current.result && !current.offlinePack) {
     const attempt = current, position = questionIndex + 1;
     requestAnimationFrame(() => {
       if (current === attempt && questionIndex + 1 === position && !document.hidden)
@@ -2760,7 +3767,29 @@ window.addEventListener("popstate", event => {
   } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true});
   else if (study) home({syncRoute:false});
 });
-document.addEventListener("visibilitychange", () => {if (!document.hidden) updateCountdown();});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || offline || entryScopeLost) return;
+  if (current) {
+    updateCountdown();
+    if (!current.offlinePack && !current.result && saveError && !saving && !authExpired && navigator.onLine !== false) queueSave();
+    else if (current.offlinePack && current.result && navigator.onLine !== false && Object.keys(readOfflinePendingMirror()).length) {
+      flushOfflinePendingQueue({silent: false}).catch(() => {});
+    }
+  } else if (!busy && !modal?.open && navigator.onLine !== false &&
+      (Date.now() - lastHomeLoadedAt >= 5000 || Object.keys(readOfflinePendingMirror()).length)) {
+    home({syncRoute: false, keepMessage: true});
+  }
+});
+window.addEventListener("online", () => {
+  if (offline || entryScopeLost) return;
+  if (current && !current.offlinePack && !current.result && saveError && !saving && !authExpired) {
+    queueSave();
+  } else if (current && current.offlinePack && current.result && Object.keys(readOfflinePendingMirror()).length) {
+    flushOfflinePendingQueue({silent: false}).catch(() => {});
+  } else if (!current && !busy && !modal?.open) {
+    home({syncRoute: false, keepMessage: true});
+  }
+});
 if (unifiedEntry) {
   // Browser Back/Forward may restore the previous DOM without requesting HTML.
   // Keep it hidden until the lightweight, uncached scope check succeeds.

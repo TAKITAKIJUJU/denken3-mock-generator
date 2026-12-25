@@ -1,9 +1,10 @@
 import {analysis} from "./analysis.mjs";
 import {pastHistory,pastAttemptFields,discardPastAttempt,hasPastDiscardAudit} from "./past-history.mjs";
 import {describePools} from "./assembly.mjs";
-import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,validCPacket,requireTwoWay,validPastAcceptedOrdinals,answerMatches} from "./contracts.mjs";
+import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,prepare,validCPacket,requireTwoWay,validPastAcceptedOrdinals,answerMatches} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
+import {buildOfflinePastManifest,buildOfflinePastPack,offlineResultsMatch,pastSittingContentSha,validateOfflineSyncPayload} from "./offline-past.mjs";
 
 const hex = b => Array.from(new Uint8Array(b), n => n.toString(16).padStart(2, "0")).join("");
 const hash = /^[0-9a-f]{64}$/;
@@ -272,8 +273,8 @@ async function start(db, catalog, input, owner, load) {
   throw new RangeError();
 }
 
-const reads = ["/api/courses","/api/history","/api/analysis","/api/past-history"];
-const writes = ["/api/discard","/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover"];
+const reads = ["/api/courses","/api/history","/api/analysis","/api/past-history","/api/offline-past/manifest","/api/offline-past/pack"];
+const writes = ["/api/discard","/api/plans","/api/viewed","/api/start","/api/session","/api/save","/api/submit","/api/recovery-code","/api/recover","/api/offline-past/sync"];
 
 // Read an immutable sidecar, not a replacement owner catalog. The D1 head
 // grants NEW starts. Frozen attempts still reference their immutable practice
@@ -327,14 +328,14 @@ async function api(request, env, path, extension, verifyRelease) {
   // Keep Stage 1 exact by default. The integrated private entry extends only
   // these explicit capabilities and never changes the guest/legacy path.
   if(release && ![...reads,...writes,...(personal&&release.pastExplanation?["/api/past-explanation"]:[]),...(integrated?["/api/instant","/api/material-life","/api/mistakes","/api/activity"]:personalForms||personalPractice?["/api/instant"]:[])].includes(path)) return reply(404,{error:"対象外"});
-  if(path==="/api/discard" && (!extension?.ownerAttemptActions||!personal))return reply(401,{error:"本人認証が必要です。"});
+  if((path==="/api/discard" || path.startsWith("/api/offline-past/")) && (!extension?.ownerAttemptActions||!personal))return reply(401,{error:"本人認証が必要です。"});
   if (!read && !write) return reply(404,{error:"対象の操作が見つかりません。"});
   if ((write && request.headers.get("origin") !== "https://" + env.HOST)
       || request.headers.get("sec-fetch-site") === "cross-site")
     return reply(403,{error:"この接続元からの操作はできません。"});
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const {success} = await env.API_LIMIT.limit({key:ip});
-  if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce","/api/instant"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
+  if (!success || ((write && ["/api/plans","/api/start","/api/recover","/api/jobs","/api/reinforce","/api/instant","/api/offline-past/sync"].includes(path)) && !(await env.START_LIMIT.limit({key:ip})).success)) return reply(429,{error:"時間をおいて操作してください。"});
   const doc = write ? await body(request) : null;
   const formal=extension?.formalModes===true;
   const modern=formal&&request.headers.get(modeVersionHeader)==="2";
@@ -682,7 +683,7 @@ async function api(request, env, path, extension, verifyRelease) {
       });
       return data;
     }
-    const record=started ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
+    const record=(started || path==="/api/offline-past/sync") ? release?.matchStarted(plan,offers,auth) : release?.match(plan,offers);
     if(release && path==="/api/start" && !record && !(integrated&&plan.generated)) throw new RangeError("supply retired");
     if(plan.archive){
       if(!record || !auth.papers?.has(plan.archive)) throw new RangeError("unavailable");
@@ -709,6 +710,159 @@ async function api(request, env, path, extension, verifyRelease) {
     if(record?.kind==="past")release.presentPaper?.(data.view.questions,rows,record);
     return data;
   };
+  if (path.startsWith("/api/offline-past/")) {
+    if (!release || !versioned || !auth?.ok || auth.mode !== "owner-personal") {
+      return reply(401, {error: "本人認証が必要です。", reasonCode: "auth_required"});
+    }
+    const pastOffers = offers.filter(r => r.kind === "past");
+    if (path === "/api/offline-past/manifest") {
+      return reply(200, await buildOfflinePastManifest(pastOffers, catalogPin, owner));
+    }
+    if (path === "/api/offline-past/pack") {
+      const idxRaw = params.get("index");
+      if (!idxRaw || !/^\d{1,7}$/.test(idxRaw)) return reply(400, {error: "教材番号が不正です。"});
+      const index = Number(idxRaw);
+      const record = pastOffers.find(r => r.index === index);
+      if (!record) return reply(404, {error: "指定された過去問は現在オフライン取得できません。"});
+      const manifest = await buildOfflinePastManifest(pastOffers, catalogPin, owner);
+      const contentSha = await pastSittingContentSha(record, catalogPin);
+      const plan = record.archive
+        ? release.planPaper(record, auth)
+        : await prepare(catalog, catalog.courses[record.index], catalogPin, objectLoader, auth);
+      const {view, keys} = await load(plan, true);
+      validateScoring(plan, view, keys, null);
+      const pack=buildOfflinePastPack({
+        record, contentSha, manifestVersion: manifest.manifestVersion,
+        plan, view, keys, completedReview, ownerHex: owner,
+      });
+      // CP34 compatibility: retain the same hash-checked, owner-authorized detail
+      // already served online. One payload per whole major, never a new approval.
+      if(release.pastExplanationSlots&&release.pastExplanation){
+        const details={};
+        const routes=view.questions.filter(q=>q.optional).map(q=>q.number);
+        for(const selected of routes.length?routes:[null]){
+          const slots=new Set(await release.pastExplanationSlots(env,plan,auth,view,keys,selected));
+          for(const q of view.questions){
+            if(details[q.number]||q.optional&&q.number!==selected)continue;
+            const p=q.parts.find(p=>slots.has(p.slot)&&pack.reviewBySlot[p.slot]?.answerOnly===true);
+            if(!p)continue;
+            const data=await release.pastExplanation(env,plan,auth,view,keys,selected,p.slot);
+            if(data?.tabs)details[q.number]=data.tabs;
+          }
+        }
+        pack.pastExplanationByMajor=details;
+      }
+      return reply(200,pack);
+    }
+    if (path === "/api/offline-past/sync") {
+      const payload = validateOfflineSyncPayload(doc);
+      if(payload.ownerPrefix!==owner.slice(0,12))return reply(409,{
+        error:"保存枠が異なるため同期しません。結果を端末に保持します。",reasonCode:"offline_owner_mismatch"});
+      // Resolve exact pinned sitting edition: check active offers first, then historic
+      // pinned archives (resumeOnly) so a sitting updated while offline still grades
+      // identically against the exact edition the learner took offline.
+      let record = pastOffers.find(r => r.index === payload.index) || null;
+      if (record) {
+        const activeSha = await pastSittingContentSha(record, catalogPin);
+        if (activeSha !== payload.contentSha) record = null;
+      }
+      if (!record && auth.papers?.has(payload.contentSha)) {
+        const historic = auth.papers.get(payload.contentSha);
+        if (historic && historic.kind === "past" && historic.catalog === catalogPin) {
+          record = historic;
+        }
+      }
+      if (!record) {
+        return reply(409, {
+          error: "オフライン受験した教材版が確認できません。自動上書きせず端末に保持しています。",
+          reasonCode: "offline_edition_unavailable",
+        });
+      }
+      const planObj = record.archive ? release.planPaper(record, auth) : null;
+      const planned = await createPlan(
+        db, catalog, catalogPin, owner,
+        {index: record.index, request: payload.planNonce},
+        objectLoader, auth, null, extension?.retireSource, planObj
+      );
+      const startedRes = await startPlan(
+        db, catalog, owner,
+        {planId: planned.planId, request: payload.startNonce},
+        auth, load, checkAdmission, guard, extension?.retireSource
+      );
+      if (!startedRes?.row) throw new RangeError("offline sync start failed");
+      const row = startedRes.row;
+      if (row.version < 0) return reply(410, {error: "この受験は破棄済みです。"});
+      const rowPlan = JSON.parse(row.plan);
+      const {view, keys} = startedRes.prepared ?? await load(rowPlan, true);
+      const existingResult = JSON.parse(row.result);
+      if (existingResult !== null) {
+        const samePayload = row.selected === payload.selected
+          && row.answers === JSON.stringify(payload.answers)
+          && row.flags === JSON.stringify(payload.flags);
+        if (!samePayload) {
+          return reply(409, {
+            error: "同じ同期IDで別の回答が既に確定しています。上書きしません。",
+            reasonCode: "offline_sync_conflict",
+          });
+        }
+        return reply(200, {
+          synced: true,
+          replayed: true,
+          id: row.id,
+          result: existingResult,
+          scoreMatch: payload.localResult ? offlineResultsMatch(existingResult, payload.localResult) : true,
+          review: completedReview(rowPlan, active(view, payload.selected), keys, payload.answers),
+        });
+      }
+      edited(
+        {id: row.id, selected: payload.selected, answers: payload.answers, flags: payload.flags, write_version: row.version},
+        row, view
+      );
+      if (payload.selected === null && view.questions.some(q => q.optional)) {
+        throw new RangeError("optional B selection required");
+      }
+      const serverResult = grade(view, keys, payload.answers, payload.selected, rowPlan);
+      if (payload.localResult && !offlineResultsMatch(serverResult, payload.localResult)) {
+        return reply(409, {
+          error: "オフライン採点とサーバー採点が一致しないため自動確定を保留しました。データは端末に保持されています。",
+          reasonCode: "offline_score_mismatch",
+          serverResult,
+          localResult: payload.localResult,
+        });
+      }
+      const now = nowSeconds();
+      const metrics = row.plan_id
+        ? await snapshot(db, row, rowPlan, view, keys, payload.answers, payload.selected, serverResult, now)
+        : null;
+      if (checkAdmission) await checkAdmission();
+      const writeRes = await db.prepare(
+        "UPDATE attempts SET answers=?,flags=?,selected=?,result=?,snapshot=?,version=version+1 WHERE id=? AND owner=? AND version=? AND result IS NULL" + (guard ? " AND " + guard.sql : "")
+      ).bind(
+        JSON.stringify(payload.answers), JSON.stringify(payload.flags), payload.selected,
+        JSON.stringify(serverResult), metrics, row.id, owner, row.version, ...(guard?.args ?? [])
+      ).run();
+      if (!writeRes.meta.changes) {
+        const winner = await db.prepare("SELECT * FROM attempts WHERE id=? AND owner=?").bind(row.id, owner).first();
+        if (!winner || winner.result !== JSON.stringify(serverResult) ||
+            winner.answers !== JSON.stringify(payload.answers) ||
+            winner.selected !== payload.selected ||
+            winner.flags !== JSON.stringify(payload.flags)) {
+          return reply(409, {
+            error: "同期中に別の更新と競合しました。データは端末に保持されています。",
+            reasonCode: "offline_sync_conflict",
+          });
+        }
+      }
+      return reply(200, {
+        synced: true,
+        replayed: false,
+        id: row.id,
+        result: serverResult,
+        scoreMatch: true,
+        review: completedReview(rowPlan, active(view, payload.selected), keys, payload.answers),
+      });
+    }
+  }
   if (path === "/api/start") {
     if(release && !integrated && !offers.length) throw new RangeError("supply retired");
     const checkFixedPacket=personal?async plan=>{
@@ -774,8 +928,12 @@ async function api(request, env, path, extension, verifyRelease) {
   if (change && Object.keys(doc).length!==5) throw new RangeError();
   const same = change && selected === doc.selected && JSON.stringify(answers) === JSON.stringify(doc.answers)
     && JSON.stringify(flags) === JSON.stringify(doc.flags);
-  const replay = same && (doc.write_version === row.version - 1) && (path === "/api/save" || result !== null);
-  if (change && !replay) edited(doc,row,view);
+  const replay = same && (
+    (doc.write_version === row.version - 1 && (path === "/api/save" || result !== null)) ||
+    (doc.write_version === row.version - 2 && path === "/api/submit" && result !== null)
+  );
+  const lostSaveThenSubmit = same && (doc.write_version === row.version - 1) && result === null && path === "/api/submit";
+  if (change && !replay && !lostSaveThenSubmit) edited(doc,row,view);
   if (!result && (now >= row.deadline || (!replay && (path === "/api/submit" || (change && !same))))) {
     if (change && now < row.deadline) ({answers,flags,selected} = doc);
     if (path === "/api/submit" && now < row.deadline && selected === null && view.questions.some(q => q.optional))
