@@ -180,8 +180,23 @@ dialog[open] { display: flex; flex-direction: column }
 .review-context h3 { margin: .1rem 0; font-size: 1rem }
 .review-law-basis { white-space: pre-line }
 .review-reference-day { color: var(--muted); font-size: .9rem }
-.review-summary { border-left: 3px solid #8a4c12; padding: .25rem .5rem; background: #fff3dc }
-.review-summary[data-correct="true"] { border-color: #24705f; background: #e6f5ee }
+/* Compact, light-only answer-check card. Colours sampled from the owner reference. */
+.review-summary {
+  --review-ink: #b42318; --review-bg: #fff1eb; --review-divider: #e7dad5;
+  box-sizing: border-box; min-width: 0; margin: .5rem 0; padding: 12px 11px 14px;
+  border-radius: 7px; background: var(--review-bg); color: var(--review-ink);
+}
+.review-summary[data-state="correct"] { --review-ink: #087f5b; --review-bg: #e7f8f0; --review-divider: #d1e1d9 }
+.review-summary[data-state="unanswered"] { --review-ink: #5d5d5d; --review-bg: #f1f3f5; --review-divider: #d9dde0 }
+.review-outcome-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; padding-bottom: 17px; margin-bottom: 18px; border-bottom: 1px solid var(--review-divider) }
+.review-outcome-status { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 20px; font-weight: 750; line-height: 1.4 }
+.review-outcome-icon { box-sizing: border-box; display: inline-flex; flex-shrink: 0; width: 15px; height: 15px; align-items: center; justify-content: center; border: 1.5px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 800; line-height: 1 }
+.review-outcome-score { margin-inline-start: auto; text-align: end; font-size: 20px; font-weight: 750; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap }
+.review-outcome-answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px }
+.review-outcome-column { min-width: 0 }
+.review-outcome-label { display: block; color: #5d5d5d; font-size: 13px; font-weight: 400; line-height: 1.4; margin-bottom: 8px }
+.review-outcome-value { display: block; font-size: 20px; line-height: 1.4; font-weight: 750; overflow-wrap: anywhere; font-variant-numeric: tabular-nums }
+.review-outcome-expected { color: #087f5b }
 .reason-list { padding-left: 1.6em; margin: .5rem 0; overflow-wrap: anywhere }
 .reason-list li { margin-block: .4rem; white-space: pre-wrap }
 /* The timer and menu never share a box with the shrinking title; if the row

@@ -18,8 +18,7 @@ html,body,main {background:white;color:#16264a}
 .picker .past-row-history-btn {background:white;color:#155598;border-color:#8296a8;font-weight:700}
 .picker .supply,.law-reference {background:#eff5ff;color:#183d8b;padding:10px 12px;border-radius:9px;font-weight:650}
 .review-details {overflow-wrap:anywhere;min-width:0}
-.review-summary[data-correct=true] {color:#075d42;background:#e9faf2}
-.review-summary[data-correct=false] {color:#952413;background:#fff2ed}
+/* Answer-check card colours are defined by its state in the shared template. */
 .imported-review,.imported-review :is(div,section,article,figure,aside,pre,math,table){max-width:100%;min-width:0;overflow-x:auto}
 .imported-review :is(math[display=block],table){display:block}
 .imported-review :is(th,td){padding:.3em;border:1px solid #d7dfef}

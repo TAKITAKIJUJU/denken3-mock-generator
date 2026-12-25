@@ -83,7 +83,7 @@ try{
  await page.locator(".result-score").waitFor();assert.equal(await page.locator(".result-score").innerText(),"15 / 100点");
  assert.match(await page.locator(".result-stats").innerText(),/正解\s*1欄/);
  await btn("答え合わせを見る").click();await btn("復習一覧").click();await page.locator(".jump-grid button").filter({has:page.locator("strong").filter({hasText:/^問11$/})}).click();await art.getByRole("heading",{name:"問11",exact:true}).waitFor();
- const review=art.locator(".review-summary");assert.match(await review.innerText(),/正解.*正答 1 または 2.*15 \/ 15点/);
+ const review=art.locator(".review-summary");assert.equal(await review.locator(".review-outcome-status span:not([aria-hidden])").innerText(),"正解");assert.equal(await review.locator(".review-outcome-score").innerText(),"15 / 15 点");assert.equal(await review.locator(".review-outcome-yours").innerText(),"選択肢 2");assert.equal(await review.locator(".review-outcome-expected").innerText(),"選択肢 1 または 2");
  assert.equal(await review.getAttribute("data-correct"),"true");assert.equal(await art.locator("input:disabled").count(),5);await assertNoOverflow();
  await btn("復習一覧").click();await btn("間違い").click();assert.equal(await page.locator(".jump-grid button").count(),0);
  const stored=await rt.db.prepare("SELECT result,snapshot FROM attempts WHERE id=?").bind(startedId).first();

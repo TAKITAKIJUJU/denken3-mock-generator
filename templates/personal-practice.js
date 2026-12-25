@@ -2368,11 +2368,26 @@ function renderReview(review, target, points, slot) {
   const chosen = review.chosen;
   const correct = reviewMatches(review);
   element("summary", review.answerOnly ? (review.pastExplanationAvailable ? "答え合わせ・詳細解説" : "答え合わせ") : "解説", details);
-  const verdict = element("p", (correct ? "正解" : chosen ? "不正解" : "未回答") +
-    " · あなたの回答 " + (chosen || "なし") + " · 正答 " + (Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct) +
-    " · " + (correct ? points : 0) + " / " + points + "点", details);
+  // Presentation only: both past and original reviews use the same scored data.
+  const state = correct ? "correct" : chosen ? "incorrect" : "unanswered";
+  const verdict = element("div", undefined, details);
   verdict.className = "review-summary";
   verdict.dataset.correct = String(correct);
+  verdict.dataset.state = state;
+  const head = element("div", undefined, verdict); head.className = "review-outcome-head";
+  const status = element("div", undefined, head); status.className = "review-outcome-status";
+  const icon = element("span", correct ? "✓" : chosen ? "×" : "−", status);
+  icon.className = "review-outcome-icon"; icon.setAttribute("aria-hidden", "true");
+  element("span", correct ? "正解" : chosen ? "不正解" : "未回答", status);
+  element("div", (correct ? points : 0) + " / " + points + " 点", head).className = "review-outcome-score";
+  const answers = element("div", undefined, verdict); answers.className = "review-outcome-answers";
+  const yours = element("div", undefined, answers); yours.className = "review-outcome-column";
+  element("span", "あなたの回答", yours).className = "review-outcome-label";
+  element("strong", chosen ? "選択肢 " + chosen : "未回答", yours).className = "review-outcome-value review-outcome-yours";
+  const expected = element("div", undefined, answers); expected.className = "review-outcome-column";
+  element("span", "正しい答え", expected).className = "review-outcome-label";
+  const ordinals = Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct;
+  element("strong", "選択肢 " + ordinals, expected).className = "review-outcome-value review-outcome-expected";
   if (review.answerOnly) {
     if(review.pastExplanationAvailable===true&&slot&&current?.result)showPastExplanation(details,slot);
     else element("p", pastReviewNotice, details).className = "secondary";
