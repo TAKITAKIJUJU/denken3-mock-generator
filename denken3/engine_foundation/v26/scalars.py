@@ -20,6 +20,11 @@ def _review_rationales(recipe, view, result):
     evaluates the value represented by a distractor against the actual givens,
     so a ratio-based alternative has a concrete, family-specific rejection.
     """
+    # Recipe is also used by the preserved calculation extension. Only the
+    # eight CP27 foundations have explicitly reviewed inverse explanations.
+    if recipe.family not in {"dc_work", "wire_density", "scope_period", "meter_absolute",
+                             "uniform_flux", "field_force", "wave_frequency", "phase_total"}:
+        return view
     a0, b0 = map(sp.Rational, recipe.givens)
     rules = {
         "dc_work": ("電圧", "V", b0, lambda t: t / a0,
