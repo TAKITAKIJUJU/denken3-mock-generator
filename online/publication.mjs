@@ -1,8 +1,10 @@
+import {pastExplanationReader} from "./past-explanations.mjs";
 import {presentPast} from "./past-presentation.mjs";
 import {ownerPapers,planPaper,readPaper,presentPaper,pastSourceMetadata} from "./owner-past.mjs";
 // An additional allow-list, never a substitute for the catalog's authorization.
 // The immutable catalog digest pins the course positions as well as the members.
-export function publication(records = [], clock = () => new Date(), resumeOnly = [], presentationPin = null) {
+export function publication(records = [], clock = () => new Date(), resumeOnly = [], presentationPin = null, explanationPin = null) {
+  const explanations=pastExplanationReader(explanationPin);
   const modes={past:"A",annual:"C",original:"D",topic:"E"};
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
   function offers(pin,catalog,auth) {
@@ -60,6 +62,10 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
     }
   }
   return {offers,match,matchStarted,title,enrich,readPaper,presentPaper,
+    ...(explanations?{
+      pastExplanationSlots:(env,plan,auth,view,keys,selected)=>explanations.slots(env.BANK,match(plan,records),plan,auth,view,keys,selected),
+      pastExplanation:(env,plan,auth,view,keys,selected,slot)=>explanations.get(env.BANK,match(plan,records),plan,auth,view,keys,selected,slot)
+    }:{}),
     presentPast:async(env,record,plan,rows)=>{
       const out=await presentPast(env.BANK,presentationPin,record,plan,rows);
       if (record?.nativePresentationRequired===true) {
