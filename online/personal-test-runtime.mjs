@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL("./",import.meta.url));
 const host="denken3-final.test";
 const origin="https://"+host;
 export const runtimeModules=[
-  "personal-entry","owner-natural","owner-auth","passkey","track-a-owner","worker","browser-owner","contracts","plans","assembly","analysis","past-history","past-presentation","completion-study",
+  "personal-entry","owner-natural","owner-auth","passkey","track-a-owner","worker","browser-owner","contracts","plans","assembly","analysis","past-history","past-presentation","past-explanations","completion-study",
   "personal-generation","empirical-d","empirical-runtime","instant","variant-recipes","material-life",
 ];
 export async function privateRuntime({pin,objects,page="",policy="",persist,cPin,study=false,productionModules,formalModes=false,originalMock,ownerProductionFixture,deferPastDiscardMigration=false,enableTestModuleRollback=false}){

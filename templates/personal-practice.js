@@ -1983,7 +1983,49 @@ function appendDisplayRuns(parent,text,runs) {
     if (r && Object.keys(r).length===2 && typeof r.text==="string" && r.underline===true) {element("u",r.text,parent);continue;}
     const m=r && Object.keys(r).length===1 && inlineFormula(r.mathml);
     if (!m) {hold();continue;}
-    const el=element("span",undefined,parent);el.className="source-math";el.append(m);
+    const el=element("span",undefined,parent);
+    el.className=m.getAttribute("display")==="block"?"source-math source-math-block":"source-math";
+    el.append(m);
+  }
+}
+function fitWideMath(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  for (const el of root.querySelectorAll(".source-math")) {
+    if (el.classList.contains("source-math-block")) continue;
+    el.classList.remove("source-math-scroll");
+    if (el.closest("table")) continue;
+    const host = el.closest("p, .choice-body, li, section, article") || el.parentElement;
+    const limit = host ? host.clientWidth : 0;
+    const width = el.getBoundingClientRect ? el.getBoundingClientRect().width : 0;
+    if (limit > 0 && width > limit - 2) el.classList.add("source-math-scroll");
+  }
+}
+function addStemTables(q, parent) {
+  if (!Array.isArray(q.stemTables) || !q.stemTables.length) return;
+  for (const t of q.stemTables) {
+    if (!t || !Array.isArray(t.columns) || !t.columns.length || !Array.isArray(t.rows) || !t.rows.length) continue;
+    const wrap = element("div");
+    wrap.className = "table";
+    wrap.tabIndex = 0;
+    wrap.setAttribute("aria-label", t.caption || "問題表");
+    const table = element("table", undefined, wrap);
+    table.className = "stem-table";
+    if (t.caption) element("caption", t.caption, table);
+    const header = element("tr", undefined, element("thead", undefined, table));
+    t.columns.forEach((text, i) => {
+      const th = element("th", undefined, header); th.scope = "col";
+      appendDisplayRuns(th, text, t.columnRuns?.[i]);
+    });
+    const body = element("tbody", undefined, table);
+    t.rows.forEach((cells, ri) => {
+      const row = element("tr", undefined, body);
+      cells.forEach((cell, ci) => {
+        const td = element(ci === 0 ? "th" : "td", undefined, row);
+        if (ci === 0) td.scope = "row";
+        appendDisplayRuns(td, cell, t.rowRuns?.[ri]?.[ci]);
+      });
+    });
+    wrapMedia(wrap, parent, t.caption || "問題表");
   }
 }
 function sameDisplayedPrompt(q,p) {
@@ -1997,12 +2039,13 @@ function sameDisplayedPrompt(q,p) {
 }
 
 function addTable(p, parent) {
-  if (!p.columns.length) return;
+  if (!p.columns.length) return null;
   const wrap = element("div");
   wrap.className = "table";
   wrap.tabIndex = 0;
   wrap.setAttribute("aria-label", "組合せ表");
   const table = element("table", undefined, wrap);
+  table.className = "combo-table";
   const header = element("tr", undefined, element("thead", undefined, table));
   element("th","番号",header).scope="col";
   p.columns.forEach((text,i)=>{
@@ -2012,15 +2055,25 @@ function addTable(p, parent) {
   const body = element("tbody", undefined, table);
   for (const [index, entry] of p.choices.entries()) {
     const row = element("tr", undefined, body);
+    row.dataset.choiceValue = String(index + 1);
     element("th", String(index + 1), row).scope = "row";
     entry.cells.forEach((cell,i)=>appendDisplayRuns(element("td",undefined,row),cell,entry.cellRuns?.[i]));
   }
   wrapMedia(wrap, parent, "組合せ表");
+  return table;
 }
 
-function answerControls(p, target, enabled) {
+function answerControls(p, target, enabled, comboTable = null) {
   const choices = element("div", undefined, target);
-  choices.className = "choice-list";
+  choices.className = p.columns.length ? "choice-list choice-list-compact" : "choice-list";
+  const syncTable = () => {
+    if (!comboTable) return;
+    const val = current.answers[p.slot] || "";
+    for (const row of comboTable.querySelectorAll("tbody tr")) {
+      row.dataset.selected = String(row.dataset.choiceValue === val);
+      if (enabled) row.dataset.clickable = "true";
+    }
+  };
   for (const [index, entry] of p.choices.entries()) {
     const label = element("label", undefined, choices);
     label.className = enabled ? "choice" : "choice disabled";
@@ -2039,18 +2092,33 @@ function answerControls(p, target, enabled) {
     radio.addEventListener("change", () => {
       if (!canEdit()) {
         for (const input of choices.querySelectorAll("input")) input.checked = current.answers[p.slot] === input.value;
+        syncTable();
         return;
       }
       current.answers[p.slot] = radio.value;
+      syncTable();
       updateProgress();
       queueSave();
     });
   }
+  if (comboTable && enabled) {
+    for (const row of comboTable.querySelectorAll("tbody tr")) {
+      row.addEventListener("click", () => {
+        if (!canEdit() || window.getSelection?.()?.toString()) return;
+        const radio = choices.querySelector('input[value="' + row.dataset.choiceValue + '"]');
+        if (!radio || radio.disabled) return;
+        radio.checked = true;
+        radio.dispatchEvent(new Event("change", {bubbles: true}));
+      });
+    }
+  }
+  syncTable();
   if (enabled) {
     const clear = button(target, "回答を消す", () => {
       if (!canEdit()) return;
       delete current.answers[p.slot];
       for (const radio of choices.querySelectorAll("input")) radio.checked = false;
+      syncTable();
       updateProgress();
       queueSave();
     });
@@ -2434,6 +2502,7 @@ function renderQuestion() {
   if (q.pastLawUnverified === true)
     element("p","出題当時の法令に基づく問題です。現行法令との一致は未確認です。",article).className="law-reference";
   appendDisplayRuns(element("p",undefined,article),q.stem,q.stemRuns);
+  addStemTables(q, article);
   safeMarkup(q.figure, article, "問題図");
   const partBlocks = [];
   if (q.parts.length > 1) {
@@ -2453,10 +2522,11 @@ function renderQuestion() {
     }
     if ((p.prompt || p.promptRuns?.length) && !sameDisplayedPrompt(q,p))
       appendDisplayRuns(element("p",undefined,target),p.prompt,p.promptRuns);
-    addTable(p, target);
-    answerControls(p, target, !current.result && active(q));
+    const comboTable = addTable(p, target);
+    answerControls(p, target, !current.result && active(q), comboTable);
     if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points, p.slot);
   }
+  fitWideMath(article);
   navigatorBar.prev.disabled = questionIndex === 0;
   const last = questionIndex + 1 === current.view.questions.length;
   navigatorBar.next.disabled = last && Boolean(current.result);

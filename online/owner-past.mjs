@@ -229,6 +229,8 @@ function bareMath(s,pos,token){
     if(n){i+=n[0].length;groups.push([start,i]);continue;}
     if(s[i]==="("){group("(",")");groups.push([start,i]);continue;}
     const m=/^\\[A-Za-z]+/.exec(s.slice(i));if(m){i+=m[0].length;macro(m[0]);continue;}
+    const sub=/^[A-Za-z]{2,4}(?![A-Za-z0-9_])/.exec(s.slice(i));
+    if(sub&&s[start-1]==="_"){i+=sub[0].length;groups.push([start,i]);continue;}
     if(/[A-Za-z0-9α-ωΑ-Ω]/u.test(s[i]??"!")){i++;continue;}
     break;
   }
@@ -238,7 +240,7 @@ function bareMath(s,pos,token){
 }
 function mathRuns(text){
   if(typeof text!=="string"||!text)return;
-  const re=/\$\$?|\\[()[\]]|[A-Za-z0-9α-ωΑ-Ω]+(?=[_^](?:[({]|\\[A-Za-z]|[+−-]?[0-9]|[A-Za-z](?![A-Za-z])))|\\[A-Za-z]+|<math(?=[\s>])/ug;
+  const re=/\$\$?|\\[()[\]]|(?<![A-Za-z0-9_])[A-Za-zα-ωΑ-Ω](?=_[A-Za-z]{2,4}(?![A-Za-z0-9_]))|[A-Za-z0-9α-ωΑ-Ω]+(?=[_^](?:[({]|\\[A-Za-z]|[+−-]?[0-9]|[A-Za-z](?![A-Za-z])))|\\[A-Za-z]+|<math(?=[\s>])/ug;
   let pos=0,m,found=false;const out=[];
   const addPlain=s=>{if(s)out.push({text:s});};
   while((m=re.exec(text))){
@@ -274,9 +276,10 @@ function field(dest,k,runsName,source){
   const runs=pinnedRuns(source?.[runsName])??mathRuns(dest[k]);if(!runs)return;
   dest[runsName]=runs;dest[k]=runs.map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("");
 }
-function vector(dest,k,name){
+function vector(dest,k,name,source){
   if(!Array.isArray(dest[k]))return;
-  const runs=dest[k].map(text=>mathRuns(text)??null);
+  const srcRuns=Array.isArray(source?.[name])&&source[name].length===dest[k].length?source[name]:null;
+  const runs=dest[k].map((text,i)=>pinnedRuns(srcRuns?.[i])??mathRuns(text)??null);
   if(runs.some(Boolean)){dest[name]=runs;dest[k]=dest[k].map((text,i)=>runs[i]?.map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("")??text);}
 }
 function trimProducerPrefix(text,r){
@@ -346,19 +349,207 @@ function trimDuplicatedChoiceBlock(q,raw){
   const full=q.stem;q.stem=prefix;
   if(!p.promptRuns&&!source?.promptRuns&&typeof p.prompt==="string"&&proseKey(p.prompt)===proseKey(full))p.prompt="";
 }
+
+// Display-only whitespace & OCR blank cleanup (never alters words, numbers, or MathML).
+const END_SENTENCE=/[。．.!！?？:：;；）)】」』\]\n]$/u;
+const START_STRUCT=/^(?:\s*[（(][a-zA-Zａ-ｚＡ-Ｚ0-9０-９ア-ンｱ-ﾝ①-⑩Ⅰ-Ⅴ]+[)）]|\s*[a-zA-Z0-9①-⑩Ⅰ-Ⅴ][.．、)）]|\s*[・•\-―─■□●○▲△◆◇※［\[【「『]|\s*(?:図|表|付表|ただし|なお|ここ|以上|次の|上記|注|列名)|$)/u;
+function normalizeDisplayText(s){
+  if(typeof s!=="string"||!s)return s;
+  let out=s.replace(/[ \t]{2,}([（(][ｱ-ﾝア-ン][)）])[ \t]{2,}/gu,(_,b)=>"（"+b.slice(1,-1).normalize("NFKC")+"）")
+    .replace(/[ \t]{2,}([（(][ｱ-ﾝア-ン][)）])(?=[ \t]*(?:\n|$|[。、，,．.]))/gu,(_,b)=>"（"+b.slice(1,-1).normalize("NFKC")+"）")
+    .replace(/([（(])([ｱ-ﾝ])([)）])/gu,(_,a,k,b)=>"（"+k.normalize("NFKC")+"）")
+    .replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、，。]) {2,5}(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu,"");
+  if(out.includes("\n")){
+    const lines=out.split("\n"),merged=[lines[0]];
+    for(let i=1;i<lines.length;i++){
+      const prev=merged[merged.length-1],cur=lines[i];
+      const pt=prev?prev.trimEnd():"",ct=cur?cur.trimStart():"";
+      const afterBlank=/（[ア-ン]）$/u.test(pt)&&/^(?:又は|及び|並び|に|の|を|が|は|で|と|へ|から|まで|より|により)/u.test(ct);
+      if(pt&&ct&&(afterBlank||(!END_SENTENCE.test(pt)&&!START_STRUCT.test(cur)&&
+        /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、，,]$/u.test(pt)&&
+        /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}0-9A-Za-z（(［\[]/u.test(ct)))){
+        merged[merged.length-1]=pt+ct;
+      }else merged.push(cur);
+    }
+    out=merged.join("\n");
+  }
+  return out;
+}
+function cleanRuns(dest,k,runsName){
+  if(Array.isArray(dest[runsName])){
+    dest[runsName]=dest[runsName].map(r=>r&&typeof r.text==="string"&&Object.keys(r).length===1?{text:normalizeDisplayText(r.text)}:r);
+    dest[k]=dest[runsName].map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("");
+  }else if(typeof dest[k]==="string"){
+    dest[k]=normalizeDisplayText(dest[k]);
+  }
+}
+
+// Lossless run-array slicing helpers for combination-table restoration.
+function trimRuns(runs){
+  const out=runs.map(r=>({...r}));
+  while(out.length&&typeof out[0].text==="string"){
+    out[0].text=out[0].text.replace(/^[\s、，,／/　]+/u,"");
+    if(!out[0].text)out.shift();else break;
+  }
+  while(out.length&&typeof out[out.length-1].text==="string"){
+    out[out.length-1].text=out[out.length-1].text.replace(/[\s、，,／/　]+$/u,"");
+    if(!out[out.length-1].text)out.pop();else break;
+  }
+  return out;
+}
+function runsPlain(runs){return runs.map(v=>v.text??(v.hold?HOLD_MATH:"［数式］")).join("");}
+function runsKey(runs){
+  return runs.map(v=>v.mathml?"m:"+v.mathml:v.hold?"h":(v.text||"").normalize("NFKC").replace(/\s+/gu,"")).join("");
+}
+function splitRunsByRegex(runs,re){
+  const parts=[[]];
+  for(const r of runs){
+    if(typeof r.text!=="string"||Object.keys(r).length!==1){parts[parts.length-1].push(r);continue;}
+    let pos=0,m;re.lastIndex=0;
+    while((m=re.exec(r.text))){
+      const before=r.text.slice(pos,m.index);
+      if(before)parts[parts.length-1].push({text:before});
+      parts.push([]);
+      pos=m.index+m[0].length;
+    }
+    const tail=r.text.slice(pos);
+    if(tail)parts[parts.length-1].push({text:tail});
+  }
+  return parts.map(trimRuns).filter(x=>x.length>0);
+}
+function splitFirstInRuns(runs,re){
+  for(let i=0;i<runs.length;i++){
+    const r=runs[i];
+    if(typeof r.text!=="string"||Object.keys(r).length!==1)continue;
+    re.lastIndex=0;const m=re.exec(r.text);
+    if(!m)continue;
+    const left=[...runs.slice(0,i),...(m.index?[{text:r.text.slice(0,m.index)}]:[])];
+    const right=[...(m.index+m[0].length<r.text.length?[{text:r.text.slice(m.index+m[0].length)}]:[]),...runs.slice(i+1)];
+    return [trimRuns(left),trimRuns(right)];
+  }
+  return null;
+}
+// Restore unambiguous prose-flattened combination choices into table columns & cells
+// without modifying scoring, order, c.text, or dropping any MathML run.
+function extractCombinationTable(q,p){
+  if(p.columns?.length||p.choices?.length!==5)return;
+  if(p.choices.some(c=>c.math||c.cells?.length))return;
+  const choiceRuns=p.choices.map(c=>Array.isArray(c.textRuns)?c.textRuns:(typeof c.text==="string"&&c.text?[{text:c.text}]:[]));
+  if(choiceRuns.some(rs=>!rs.length||rs.some(r=>r.hold)))return;
+
+  const commit=(colRunsList,rowRunsList)=>{
+    if(colRunsList.length<2||colRunsList.length>6)return false;
+    if(rowRunsList.length!==5||rowRunsList.some(row=>row.length!==colRunsList.length||row.some(cell=>!cell.length)))return false;
+    const sigs=rowRunsList.map(row=>JSON.stringify(row.map(runsKey)));
+    if(new Set(sigs).size!==5)return false;
+    p.columns=colRunsList.map(runsPlain);
+    if(colRunsList.some(rs=>rs.some(r=>r.mathml||r.underline)))p.columnRuns=colRunsList;
+    p.choices.forEach((c,k)=>{
+      c.cells=rowRunsList[k].map(runsPlain);
+      if(rowRunsList[k].some(rs=>rs.some(r=>r.mathml||r.underline)))c.cellRuns=rowRunsList[k];
+    });
+    return true;
+  };
+
+  // Pattern 1: Explicit parenthesized labels in identical distinct order across all 5 choices
+  // e.g. （ア）：4、（イ）：5、（ウ）：n、（エ）：ドナー or (ア)-(c)　(イ)-(d)...
+  const labelRe=/(?:^|(?<=[\s、，,／/　\n]))[（(]([ア-ンｱ-ﾝa-eA-Eａ-ｅＡ-ＥⅠ-Ⅴ])[)）]\s*[：:＝=\-－−–—]?\s*/gu;
+  const parsedLabels=choiceRuns.map(rs=>{
+    const hits=[];
+    rs.forEach((r,ri)=>{
+      if(typeof r.text!=="string"||Object.keys(r).length!==1)return;
+      labelRe.lastIndex=0;let m;
+      while((m=labelRe.exec(r.text))){
+        hits.push({label:m[1].normalize("NFKC"),ri,start:m.index,end:m.index+m[0].length});
+      }
+    });
+    return hits;
+  });
+  if(parsedLabels.every(hs=>hs.length>=2&&hs.length<=6&&hs[0].ri===0&&hs[0].start<=2)){
+    const cols=parsedLabels[0].map(h=>h.label);
+    if(new Set(cols).size===cols.length&&parsedLabels.every(hs=>hs.length===cols.length&&hs.every((h,i)=>h.label===cols[i]))){
+      const rows=choiceRuns.map((rs,ci)=>{
+        const hs=parsedLabels[ci],cells=[];
+        for(let k=0;k<hs.length;k++){
+          const cur=hs[k],nxt=hs[k+1],seg=[];
+          const endRi=nxt?nxt.ri:rs.length-1;
+          for(let ri=cur.ri;ri<=endRi;ri++){
+            const r=rs[ri];
+            if(typeof r.text==="string"&&Object.keys(r).length===1){
+              const s=ri===cur.ri?cur.end:0;
+              const e=nxt&&ri===nxt.ri?nxt.start:r.text.length;
+              if(e>s)seg.push({text:r.text.slice(s,e)});
+            }else if(ri>cur.ri&&(!nxt||ri<nxt.ri)){
+              seg.push(r);
+            }
+          }
+          cells.push(trimRuns(seg));
+        }
+        return cells;
+      });
+      if(commit(cols.map(l=>[{text:"（"+l+"）"}]),rows))return;
+    }
+  }
+
+  // Pattern 2: Named Key：Value pairs separated by uniform delimiter (／,  / , 、, ，, 　)
+  for(const sep of [/\s*／\s*|\s+\/\s+/gu,/[、，]\s*/gu,/,\s+/gu,/　+/gu]){
+    const splitAll=choiceRuns.map(rs=>splitRunsByRegex(rs,sep));
+    const n=splitAll[0].length;
+    if(n<2||n>6||!splitAll.every(x=>x.length===n))continue;
+    const kv=splitAll.map(segs=>segs.map(seg=>splitFirstInRuns(seg,/[：:]\s*/u)));
+    if(!kv.every(row=>row.every(pair=>pair&&pair[0].length&&pair[1].length&&runsPlain(pair[0]).length<=28)))continue;
+    const keySigs=kv[0].map(pair=>runsKey(pair[0]));
+    if(new Set(keySigs).size!==n)continue;
+    if(!kv.every(row=>row.every((pair,i)=>runsKey(pair[0])===keySigs[i])))continue;
+    if(commit(kv[0].map(pair=>pair[0]),kv.map(row=>row.map(pair=>pair[1]))))return;
+  }
+
+  // Pattern 3: Var = Value pairs when prompt/stem asks for 組合せ and all 5 choices share identical LHS
+  const asksCombo=/組合せ|組み合わせ/u.test((q.stem||"")+" "+(p.prompt||""));
+  if(asksCombo){
+    for(const sep of [/\s*／\s*|\s+\/\s+/gu,/[、，]\s*/gu,/,\s*/gu]){
+      const splitAll=choiceRuns.map(rs=>splitRunsByRegex(rs,sep));
+      const n=splitAll[0].length;
+      if(n<2||n>4||!splitAll.every(x=>x.length===n))continue;
+      const kv=splitAll.map(segs=>segs.map(seg=>splitFirstInRuns(seg,/\s*[=＝]\s*/u)));
+      if(!kv.every(row=>row.every(pair=>pair&&pair[0].length&&pair[1].length&&runsPlain(pair[0]).length<=24)))continue;
+      const keySigs=kv[0].map(pair=>runsKey(pair[0]));
+      if(new Set(keySigs).size!==n)continue;
+      if(!kv.every(row=>row.every((pair,i)=>runsKey(pair[0])===keySigs[i])))continue;
+      if(commit(kv[0].map(pair=>pair[0]),kv.map(row=>row.map(pair=>pair[1]))))return;
+    }
+  }
+}
+
 export function presentPaper(questions,sourceRows,record){
   for(const [i,q] of questions.entries()){
     const raw=sourceRows?.[i];const clean=trimProducerPrefix(q.stem,record);q.stem=clean.stem;
     if(clean.lawUnverified||raw?.pastLawUnverified===true)q.pastLawUnverified=true;
     if(clean.section)q.section=clean.section;
     else if(["A","B"].includes(raw?.section))q.section=raw.section;
+    if(Array.isArray(raw?.stemTables)&&raw.stemTables.length){
+      q.stemTables=raw.stemTables.map(t=>({
+        ...(t.caption?{caption:t.caption}:{}),
+        columns:[...t.columns],
+        ...(t.columnRuns?{columnRuns:t.columnRuns.map(rs=>pinnedRuns(rs)??rs)}:{}),
+        rows:t.rows.map(r=>[...r]),
+        ...(t.rowRuns?{rowRuns:t.rowRuns.map(r=>r.map(rs=>pinnedRuns(rs)??rs))}:{})
+      }));
+    }
     trimDuplicatedChoiceBlock(q,raw);
     field(q,"stem","stemRuns",raw);
+    cleanRuns(q,"stem","stemRuns");
     for(const [j,p] of q.parts.entries()){
       const src=raw?.parts?.[j];field(p,"prompt","promptRuns",src);
+      cleanRuns(p,"prompt","promptRuns");
       if(repeatedTail(q,p)){p.prompt="";delete p.promptRuns;}
-      vector(p,"columns","columnRuns");
-      p.choices.forEach((c,k)=>{field(c,"text","textRuns",src?.choices?.[k]);vector(c,"cells","cellRuns");});
+      vector(p,"columns","columnRuns",src);
+      p.choices.forEach((c,k)=>{
+        field(c,"text","textRuns",src?.choices?.[k]);
+        cleanRuns(c,"text","textRuns");
+        vector(c,"cells","cellRuns",src?.choices?.[k]);
+      });
+      extractCombinationTable(q,p);
     }
   }
 }
