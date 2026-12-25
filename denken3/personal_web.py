@@ -59,7 +59,7 @@ def _page(offline=None, *, public_online=False, unified_entry=False, formal_mode
     policy = ("default-src 'none'; script-src 'sha256-" + inline_hash + "'; style-src 'unsafe-inline'; "
               "connect-src " + ("'none'" if offline else "'self'") + "; base-uri 'none'; form-action 'none'")
     if public_online:
-        policy += "; manifest-src 'self'; img-src data:"
+        policy += "; manifest-src 'self'; worker-src 'self'; img-src data:"
     elif offline is not None and production:
         policy += "; img-src data:"
     body = ENV.get_template("personal-practice.html.j2").render(script=Markup(script), production=production,
