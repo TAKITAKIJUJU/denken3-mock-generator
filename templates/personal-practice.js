@@ -1298,7 +1298,7 @@ const OFFLINE_META_KEY = "denken3.cbt.offlineMeta.v1";
 const OFFLINE_DRAFT_KEY = "denken3.cbt.offlineDraft.v1";
 let offlineManifest = null;
 let offlineCachedIndexMap = new Map();
-let offlineSwRegistered = false;
+let retiredOfflinePending = [];
 let offlineSyncInFlight = false;
 
 function canUseOfflinePast() {
@@ -1465,14 +1465,18 @@ async function clearOfflinePastPacks({keepPending = true} = {}) {
   }
 }
 
-async function registerOfflineServiceWorker() {
-  if (offlineSwRegistered || !canUseOfflinePast() || !("serviceWorker" in navigator)) return;
-  offlineSwRegistered = true;
+// Retire an existing CP31 registration; do not install a new Service Worker.
+async function retireOfflineServiceWorker() {
   try {
-    await navigator.serviceWorker.register("/cp31-sw.js", {scope: "/"});
-  } catch {
-    offlineSwRegistered = false;
-  }
+    const reg = await navigator.serviceWorker?.getRegistration("/");
+    if (reg && [reg.active, reg.waiting, reg.installing].some(w => w && new URL(w.scriptURL).pathname === "/cp31-sw.js")) {
+      await reg.update();
+    }
+  } catch {}
+  try {
+    const names = await caches.keys();
+    await Promise.all(names.filter(n => n.startsWith("denken3-cbt-shell-")).map(n => caches.delete(n)));
+  } catch {}
 }
 
 function offlineAnswerMatches(rubricSlot, answer) {
@@ -1497,45 +1501,6 @@ function offlineGradeLocal(view, rubric, answers, selected) {
     result.unselected = alternative.parts.length;
   }
   return result;
-}
-
-async function refreshOfflineManifest(currentOwnerPrefix) {
-  if (!canUseOfflinePast()) return null;
-  try {
-    const manifest = await api("offline-past/manifest");
-    if (manifest?.schema !== "cp31-offline-past-manifest-v1") return null;
-    offlineManifest = manifest;
-    const prevMeta = readOfflineMetaMirror();
-    // Enforce owner boundary: if a different owner logs in, clear private packs (never pending queue of other owners).
-    if (prevMeta?.ownerPrefix && manifest.ownerPrefix && prevMeta.ownerPrefix !== manifest.ownerPrefix) {
-      await clearOfflinePastPacks({keepPending: true});
-    }
-    const meta = {key: "manifest", manifest, ownerPrefix: manifest.ownerPrefix || currentOwnerPrefix || "", updatedAt: Date.now()};
-    writeOfflineMetaMirror(meta);
-    try { await idbOp("meta", "readwrite", s => s.put(meta)); } catch {}
-    await listCachedOfflinePacks();
-    return manifest;
-  } catch {
-    const cached = readOfflineMetaMirror();
-    if (cached?.manifest) offlineManifest = cached.manifest;
-    await listCachedOfflinePacks();
-    return offlineManifest;
-  }
-}
-
-async function downloadOfflineSitting(index) {
-  const pack = await api("offline-past/pack?index=" + encodeURIComponent(String(index)));
-  if (pack?.schema !== "cp31-offline-past-pack-v1") throw new Error("invalid offline pack");
-  pack.downloadedAt = Date.now();
-  try {
-    await saveOfflinePack(pack);
-  } catch (err) {
-    if (err?.name === "QuotaExceededError" || /quota/i.test(String(err?.message || ""))) {
-      throw Object.assign(new Error("容量不足のため保存できませんでした。不要な教材キャッシュを削除するか端末の空き容量を確保してください。"), {quotaExceeded: true});
-    }
-    throw err;
-  }
-  return pack;
 }
 
 async function flushOfflinePendingQueue({silent = true} = {}) {
@@ -1596,222 +1561,11 @@ async function flushOfflinePendingQueue({silent = true} = {}) {
   }
 }
 
-function startOfflinePastExam(pack) {
-  if (!pack || !pack.view || !pack.rubric) {
-    showMessage("この回はオフライン未取得です。オンライン状態で先に取得してください。");
-    return;
-  }
-  const makeNonce = prefix => prefix + "-" + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Date.now()) + "-" + Math.random().toString(36).slice(2, 12));
-  const offlineAttemptId = makeNonce("off");
-  const now = Date.now();
-  const sec = pack.seconds || pack.view.seconds || 5400;
-  current = {
-    id: offlineAttemptId,
-    offlinePack: pack,
-    offlineAttemptId,
-    planNonce: makeNonce("offp"),
-    startNonce: makeNonce("offs"),
-    versioned: true,
-    view: pack.view,
-    answers: {},
-    flags: [],
-    selected: null,
-    result: null,
-    write_version: 0,
-    started: now,
-    remaining: sec,
-    deadline: now + sec * 1000,
-    analysisSubject: pack.subject,
-  };
-  saveError = false;
-  saving = false;
-  expiryBlocked = false;
-  questionIndex = 0;
-  showMessage("オフラインモードで開始しました（採点後に端末へ保存し、通信復帰で自動同期します）。");
-  renderFrame("exam");
-}
-
-async function openOfflinePastManager() {
-  await listCachedOfflinePacks();
-  const pendingItems = await getAllOfflinePending();
-  let quotaText = "容量情報: 取得中...";
-  try {
-    if (navigator.storage?.estimate) {
-      const est = await navigator.storage.estimate();
-      const usedMb = ((est.usage || 0) / (1024 * 1024)).toFixed(1);
-      const quotaMb = ((est.quota || 0) / (1024 * 1024)).toFixed(0);
-      quotaText = "端末ストレージ使用量: " + usedMb + " MB / 上限目安 " + quotaMb + " MB（全105回合計 約4.4 MB）";
-    } else {
-      quotaText = "端末ストレージ上限: ブラウザー非公開（全105回合計 約4.4 MB）";
-    }
-  } catch {
-    quotaText = "端末ストレージ情報取得不可（全105回合計 約4.4 MB）";
-  }
-
-  createDialog("オフライン過去問の管理", "sheet", (inner, dialog) => {
-    const sittings = offlineManifest?.sittings || [];
-    const statusLine = element("p", quotaText, inner);
-    statusLine.className = "sync-banner-meta";
-    const progLine = element("p", "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回" + (pendingItems.length ? " · 未同期結果 " + pendingItems.length + "件保持中" : ""), inner);
-    progLine.className = "sync-banner-title";
-    const batchStatus = element("p", "", inner);
-    batchStatus.className = "sync-banner-meta";
-
-    let cancelled = false;
-    const acts = element("div", undefined, inner);
-    acts.className = "sync-banner-actions";
-
-    const runBatch = async (targets, label) => {
-      if (navigator.onLine === false) {
-        batchStatus.textContent = "オフライン中のため新規取得できません。";
-        return;
-      }
-      cancelled = false;
-      let done = 0;
-      let failed = 0;
-      for (const s of targets) {
-        if (cancelled) break;
-        const cached = offlineCachedIndexMap.get(s.index);
-        if (cached && cached.contentSha === s.contentSha) { done++; continue; }
-        batchStatus.textContent = label + " 取得中... (" + (done + 1) + "/" + targets.length + ": " + s.title + ")";
-        try {
-          await downloadOfflineSitting(s.index);
-          done++;
-        } catch (err) {
-          failed++;
-          if (err?.quotaExceeded) {
-            batchStatus.textContent = err.message;
-            break;
-          }
-        }
-        progLine.textContent = "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回";
-      }
-      if (!batchStatus.textContent.includes("容量不足")) {
-        batchStatus.textContent = cancelled
-          ? "取得を中断しました（" + done + "回保存済）。"
-          : label + " 完了（保存済 " + done + "回" + (failed ? " / 失敗 " + failed + "回" : "") + "）。";
-      }
-      renderList();
-      const host = document.querySelector("#sync-banners");
-      if (host) renderSyncBanners(host);
-    };
-
-    if (sittings.length && navigator.onLine !== false) {
-      button(acts, "理論をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "theory"), "理論"));
-      button(acts, "電力をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "power"), "電力"));
-      button(acts, "法規をまとめて取得", () => runBatch(sittings.filter(s => s.subject === "law"), "法規"));
-      button(acts, "全" + sittings.length + "回を取得", () => runBatch(sittings, "全過去問"), true);
-    }
-    button(acts, "教材キャッシュを削除（未同期結果は保持）", async () => {
-      cancelled = true;
-      await clearOfflinePastPacks({keepPending: true});
-      progLine.textContent = "取得済: 0 / " + sittings.length + "回";
-      batchStatus.textContent = "オフライン教材キャッシュを削除しました（未同期の受験結果は保持しています）。";
-      renderList();
-      const host = document.querySelector("#sync-banners");
-      if (host) renderSyncBanners(host);
-    });
-
-    const ul = element("ul", undefined, inner);
-    ul.className = "offline-list";
-    const renderList = () => {
-      ul.replaceChildren();
-      const listData = sittings.length
-        ? sittings
-        : [...offlineCachedIndexMap.values()].map(p => ({index: p.index, title: p.title, subject: p.subject, contentSha: p.contentSha}));
-      if (!listData.length) {
-        element("li", "オフライン取得可能な過去問一覧がありません。オンライン状態で開いてください。", ul);
-        return;
-      }
-      for (const s of listData) {
-        const li = element("li", undefined, ul);
-        li.className = "offline-item";
-        const cached = offlineCachedIndexMap.get(s.index);
-        const state = !cached ? "missing" : cached.contentSha === s.contentSha ? "ready" : "update";
-        const meta = element("div", undefined, li);
-        meta.className = "offline-item-meta";
-        element("strong", s.title, meta);
-        const badge = element("span", state === "ready" ? "取得済" : state === "update" ? "更新あり" : "未取得", meta);
-        badge.className = "offline-badge";
-        badge.dataset.state = state;
-        const btnWrap = element("div", undefined, li);
-        btnWrap.className = "offline-bar-actions";
-        if (state === "ready" || state === "update") {
-          button(btnWrap, "オフライン開始", async () => {
-            const p = await getCachedOfflinePack(s.index);
-            dialog.close();
-            startOfflinePastExam(p);
-          });
-        }
-        if (navigator.onLine !== false && state !== "ready") {
-          button(btnWrap, state === "update" ? "更新" : "取得", async () => {
-            try {
-              batchStatus.textContent = s.title + " を取得中...";
-              await downloadOfflineSitting(s.index);
-              batchStatus.textContent = s.title + " をオフライン保存しました。";
-              progLine.textContent = "取得済: " + offlineCachedIndexMap.size + " / " + sittings.length + "回";
-              renderList();
-              const host = document.querySelector("#sync-banners");
-              if (host) renderSyncBanners(host);
-            } catch (err) {
-              batchStatus.textContent = err?.message || "取得に失敗しました。";
-            }
-          }, state === "missing");
-        }
-      }
-    };
-    renderList();
-  });
-}
-
-async function renderOfflineHomeView(bannerHost) {
-  await listCachedOfflinePacks();
-  const cachedMeta = readOfflineMetaMirror();
-  if (!offlineManifest && cachedMeta?.manifest) offlineManifest = cachedMeta.manifest;
-  renderSyncBanners(bannerHost);
-
-  const bar = element("section", undefined, app);
-  bar.className = "offline-bar";
-  bar.dataset.offlineMode = "true";
-  bar.dataset.offlineShelf = "true";
-  element("span", "オフラインモード：取得済の過去問 " + offlineCachedIndexMap.size + "回を利用できます（未取得の回は開始不可）", bar).className = "offline-bar-info";
-  const barActs = element("div", undefined, bar);
-  barActs.className = "offline-bar-actions";
-  button(barActs, "オンライン再接続を試す", () => home(), true);
-
-  const sittings = offlineManifest?.sittings || [...offlineCachedIndexMap.values()].map(p => ({index: p.index, title: p.title, subject: p.subject, contentSha: p.contentSha}));
-  const ul = element("ul", undefined, app);
-  ul.className = "offline-list";
-  if (!sittings.length) {
-    element("li", "オフライン取得済みの過去問がありません。オンライン状態で「オフライン管理」から取得してください。", ul);
-    return;
-  }
-  for (const s of sittings) {
-    const cached = offlineCachedIndexMap.get(s.index);
-    const li = element("li", undefined, ul);
-    li.className = "offline-item";
-    li.dataset.offlineSitting = String(s.index);
-    li.dataset.offlineAvailable = String(Boolean(cached));
-    const meta = element("div", undefined, li);
-    meta.className = "offline-item-meta";
-    element("strong", s.title, meta);
-    const badge = element("span", cached ? (cached.contentSha === s.contentSha ? "オフライン可" : "旧版でオフライン可") : "オフライン未取得", meta);
-    badge.className = "offline-badge";
-    badge.dataset.state = cached ? "ready" : "missing";
-    if (cached) {
-      button(li, "オフライン開始", () => startOfflinePastExam(cached), true);
-    } else {
-      const dis = button(li, "未取得", () => {});
-      dis.disabled = true;
-    }
-  }
-}
-
 function renderSyncBanners(container) {
   if (!container || !canUseOnlineSyncQueue()) return;
   container.replaceChildren();
   const queued = Object.values(readSyncQueue());
-  const offlinePending = Object.values(readOfflinePendingMirror());
+  const offlinePending = retiredOfflinePending;
   if (offlinePending.length) {
     const conflicts = offlinePending.filter(x => x.status === "conflict");
     const authWait = offlinePending.some(x => x.status === "auth_expired") || authExpired;
@@ -1835,12 +1589,25 @@ function renderSyncBanners(container) {
       button(acts, "未送信を同期", async () => {
         const res = await flushOfflinePendingQueue({silent: false});
         if (res.synced > 0) await home({keepMessage: true});
-        else renderSyncBanners(container);
+        else { retiredOfflinePending = await getAllOfflinePending(); renderSyncBanners(container); }
       }, true);
     }
     button(acts, "未同期結果をJSON保存", () => {
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       downloadJsonFile("denken3-offline-pending-" + stamp + ".json", {schema: "denken3-offline-pending-v1", exportedAt: Math.floor(Date.now() / 1000), items: offlinePending});
+    });
+  }
+  // Do not erase CP31's on-device draft or packs. Offer export only when a draft exists.
+  let oldDraft = null;
+  try { oldDraft = localStorage.getItem(OFFLINE_DRAFT_KEY); } catch {}
+  if (oldDraft) {
+    const banner = element("section", undefined, container);
+    banner.className = "sync-banner";
+    banner.dataset.state = "warn";
+    banner.dataset.syncBanner = "offline-draft";
+    element("p", "旧オフライン受験の未提出回答を端末に保持しています", banner).className = "sync-banner-title";
+    button(banner, "旧回答をJSON保存", () => {
+      downloadJsonFile("denken3-retired-offline-draft.json", {schema: "denken3-retired-offline-draft-v1", draft: oldDraft});
     });
   }
   if (queued.length) {
@@ -1890,15 +1657,7 @@ function renderSyncBanners(container) {
     button(acts, "端末枠の履歴をJSON保存", () => exportCurrentPartitionBackup());
     button(acts, "共有履歴に切り替える", () => openSyncAlignDialog(lastSyncStatus), true);
   }
-  if (canUseOfflinePast() && offlineManifest && offlineManifest.count > 0 && navigator.onLine !== false) {
-    const bar = element("section", undefined, container);
-    bar.className = "offline-bar";
-    bar.dataset.offlineBar = "true";
-    element("span", "オフライン過去問: " + offlineCachedIndexMap.size + " / " + offlineManifest.count + "回 取得済", bar).className = "offline-bar-info";
-    const acts = element("div", undefined, bar);
-    acts.className = "offline-bar-actions";
-    button(acts, "オフライン管理", () => openOfflinePastManager());
-  }
+
 }
 
 async function home({syncRoute = true, keepMessage = false} = {}) {
@@ -1933,9 +1692,6 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       if (canUseOnlineSyncQueue() && Object.keys(readSyncQueue()).length) {
         await flushSyncQueue({silent: false});
       }
-      if (canUseOfflinePast() && Object.keys(readOfflinePendingMirror()).length && navigator.onLine !== false) {
-        await flushOfflinePendingQueue({silent: false});
-      }
       loaded = await api("courses");
       authExpired = false;
       lastHomeLoadedAt = Date.now();
@@ -1952,7 +1708,12 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       before = loaded.before;
     }
     if (!offline && personalMode && document.documentElement.dataset.cbtChannel !== "guest") {
-      registerOfflineServiceWorker();
+      retireOfflineServiceWorker();
+      retiredOfflinePending = await getAllOfflinePending();
+      if (retiredOfflinePending.length && navigator.onLine !== false) {
+        await flushOfflinePendingQueue({silent: false});
+        retiredOfflinePending = await getAllOfflinePending();
+      }
       renderSyncBanners(bannerHost);
       api("sync-status").then(status => {
         lastSyncStatus = status;
@@ -1964,9 +1725,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
             : "端末間同期: 別保存枠を表示中（" + status.currentOwnerPrefix + "…）";
         }
       }).catch(() => {});
-      refreshOfflineManifest(lastSyncStatus?.currentOwnerPrefix).then(() => {
-        if (bannerHost.isConnected) renderSyncBanners(bannerHost);
-      }).catch(() => {});
+
     }
     if (study) {
       await renderStudy(loaded);
@@ -1986,17 +1745,6 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       const link = element("a", "ログイン画面へ", app);
       link.href = "/private-login";
       link.className = "sync-link-btn";
-    } else if (canUseOfflinePast()) {
-      await listCachedOfflinePacks();
-      const cachedMeta = readOfflineMetaMirror();
-      if (!offlineManifest && cachedMeta?.manifest) offlineManifest = cachedMeta.manifest;
-      if (offlineCachedIndexMap.size > 0 || (offlineManifest?.sittings?.length > 0)) {
-        showMessage("一覧を取得できません。オフライン取得済みの過去問を表示しています。");
-        await renderOfflineHomeView(bannerHost);
-      } else {
-        showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
-        button(app, "一覧を再取得", () => home());
-      }
     } else {
       showMessage("一覧を取得できません。通信状態を確認して再試行してください。");
       if (!offline) button(app, "一覧を再取得", () => home());

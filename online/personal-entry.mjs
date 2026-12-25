@@ -7,7 +7,7 @@ import {browserCode,codeFormat,cookie,ownerHash} from "./browser-owner.mjs";
 import {handlePasskeyRequest} from "./passkey.mjs";
 import {hasPrivateSession,ownerPinConfigured,ownerSessionCookie,pinLockSeconds,verifyOwnerPin} from "./owner-auth.mjs";
 import {exportOwnerHistory,syncStatus} from "./history-rescue.mjs";
-import {serviceWorkerScript} from "./offline-past.mjs";
+
 export {hasPrivateSession} from "./owner-auth.mjs";
 import * as study from "./completion-study.mjs";
 import * as life from "./material-life.mjs";
@@ -49,8 +49,15 @@ export async function authorizePersonal(catalog) {
 export function personalHandler(page,csp,{retireSource=false,retireAuthored=true,release,formalModes=false,integratedOwner=false}={}){
   if(integratedOwner&&(!release||!formalModes||retireSource||!retireAuthored))throw RangeError("invalid integrated owner options");
   const app=handler(page,csp,{study,ownerAttemptActions:true,personal:authorizePersonal,life,instant,ownerNatural,retireSource,retireAuthored,release,formalModes,integratedOwner});
-  const swVersion=(csp.match(/sha256-([A-Za-z0-9+/=]+)/)?.[1]||"v1").replace(/[^A-Za-z0-9]/g,"").slice(0,16);
-  const swBody=serviceWorkerScript(swVersion);
+  // CP37: replace any already-installed CP31 worker with a retirement worker.
+  // Only its own Cache Storage entries are removed: never IndexedDB/localStorage.
+  const swBody=`self.addEventListener("install",e=>e.waitUntil(self.skipWaiting()));
+self.addEventListener("activate",e=>e.waitUntil((async()=>{
+ const names=await caches.keys();
+ await Promise.all(names.filter(n=>n.startsWith("denken3-cbt-shell-")).map(n=>caches.delete(n)));
+ await self.clients.claim();
+ await self.registration.unregister();
+})()));`;
   return {async fetch(req,env){
     try{
       const u=new URL(req.url);
@@ -191,13 +198,10 @@ export function personalHandler(page,csp,{retireSource=false,retireAuthored=true
             {ORIGINAL_MOCK_RELEASES:env.ORIGINAL_MOCK_RELEASES}:{}),
           PERSONAL_C_PIN:env.PERSONAL_C_PIN,
           ...(env.LOCAL_STUDY==="yes"?{LOCAL_STUDY_OWNER:env.PERSONAL_HISTORY_KEY}:{})} : {})});
-      const isOwnerShell=req.method==="GET"&&u.pathname==="/"&&res.ok&&
-        (res.headers.get("Content-Type")||"").includes("text/html");
       const alignCookie=!incomingCode&&req.method==="GET"&&res.ok&&(u.pathname==="/"||u.pathname==="/api/courses")&&
         !(res.headers.get("Set-Cookie")||"").includes("__Host-cbt_session=");
-      if(isOwnerShell||alignCookie){
+      if(alignCookie){
         const outHeaders=new Headers(res.headers);
-        if(isOwnerShell)outHeaders.set("X-CBT-Offline-Shell",swVersion);
         if(alignCookie)outHeaders.append("Set-Cookie",cookie(env.PERSONAL_HISTORY_KEY));
         return new Response(res.body,{status:res.status,statusText:res.statusText,headers:outHeaders});
       }

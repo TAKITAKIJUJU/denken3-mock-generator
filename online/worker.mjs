@@ -4,7 +4,7 @@ import {describePools} from "./assembly.mjs";
 import {allowedMember,authorizeCatalog,internalMode,isRetiredMode,modeVersionHeader,permitted,prepare,validCPacket,requireTwoWay,validPastAcceptedOrdinals,answerMatches} from "./contracts.mjs";
 import {createPlan,startPlan,viewed,snapshot,withdrawn} from "./plans.mjs";
 import {browserCode, codeFormat, cookie, newCode, ownerHash} from "./browser-owner.mjs";
-import {buildOfflinePastManifest,buildOfflinePastPack,offlineResultsMatch,pastSittingContentSha,validateOfflineSyncPayload} from "./offline-past.mjs";
+import {offlineResultsMatch,pastSittingContentSha,validateOfflineSyncPayload} from "./offline-past.mjs";
 
 const hex = b => Array.from(new Uint8Array(b), n => n.toString(16).padStart(2, "0")).join("");
 const hash = /^[0-9a-f]{64}$/;
@@ -715,45 +715,11 @@ async function api(request, env, path, extension, verifyRelease) {
       return reply(401, {error: "本人認証が必要です。", reasonCode: "auth_required"});
     }
     const pastOffers = offers.filter(r => r.kind === "past");
-    if (path === "/api/offline-past/manifest") {
-      return reply(200, await buildOfflinePastManifest(pastOffers, catalogPin, owner));
+    if (path === "/api/offline-past/manifest" || path === "/api/offline-past/pack") {
+      return reply(410,{error:"オフライン過去問の提供を終了しました。",reasonCode:"offline_retired"});
     }
-    if (path === "/api/offline-past/pack") {
-      const idxRaw = params.get("index");
-      if (!idxRaw || !/^\d{1,7}$/.test(idxRaw)) return reply(400, {error: "教材番号が不正です。"});
-      const index = Number(idxRaw);
-      const record = pastOffers.find(r => r.index === index);
-      if (!record) return reply(404, {error: "指定された過去問は現在オフライン取得できません。"});
-      const manifest = await buildOfflinePastManifest(pastOffers, catalogPin, owner);
-      const contentSha = await pastSittingContentSha(record, catalogPin);
-      const plan = record.archive
-        ? release.planPaper(record, auth)
-        : await prepare(catalog, catalog.courses[record.index], catalogPin, objectLoader, auth);
-      const {view, keys} = await load(plan, true);
-      validateScoring(plan, view, keys, null);
-      const pack=buildOfflinePastPack({
-        record, contentSha, manifestVersion: manifest.manifestVersion,
-        plan, view, keys, completedReview, ownerHex: owner,
-      });
-      // CP34 compatibility: retain the same hash-checked, owner-authorized detail
-      // already served online. One payload per whole major, never a new approval.
-      if(release.pastExplanationSlots&&release.pastExplanation){
-        const details={};
-        const routes=view.questions.filter(q=>q.optional).map(q=>q.number);
-        for(const selected of routes.length?routes:[null]){
-          const slots=new Set(await release.pastExplanationSlots(env,plan,auth,view,keys,selected));
-          for(const q of view.questions){
-            if(details[q.number]||q.optional&&q.number!==selected)continue;
-            const p=q.parts.find(p=>slots.has(p.slot)&&pack.reviewBySlot[p.slot]?.answerOnly===true);
-            if(!p)continue;
-            const data=await release.pastExplanation(env,plan,auth,view,keys,selected,p.slot);
-            if(data?.tabs)details[q.number]=data.tabs;
-          }
-        }
-        pack.pastExplanationByMajor=details;
-      }
-      return reply(200,pack);
-    }
+    // Existing device results may still be submitted via their original pinned
+    // edition and owner binding; do not remove this rescue-only route.
     if (path === "/api/offline-past/sync") {
       const payload = validateOfflineSyncPayload(doc);
       if(payload.ownerPrefix!==owner.slice(0,12))return reply(409,{
