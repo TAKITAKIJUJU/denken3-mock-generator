@@ -51,7 +51,8 @@ def main():
             page_b.fill("#private", info["loginPin"])
             page_b.click("button[type='submit']")
             page_b.wait_for_selector("h1", timeout=15000)
-            page_b.wait_for_selector("text=理論 2026年度上期", timeout=15000)
+            page_b.wait_for_selector("[data-sitting='theory:2026:first'] summary", timeout=15000)
+            page_b.locator("[data-sitting='theory:2026:first'] summary").click()
 
             # Verify Context B received BOTH __Host-cbt_private AND canonical __Host-cbt_session!
             b_cookies = {c["name"]: c["value"] for c in ctx_b.cookies()}
@@ -60,7 +61,7 @@ def main():
             results["checks"].append({"name": "device_b_pin_login_canonical_cookie", "pass": True})
 
             # Start exam on Context B, answer Q1, simulate network drop on Q2 save -> verify durable queue + recovery!
-            page_b.locator(".course-row", has_text="理論 2026年度上期").locator("button", has_text="開始").click()
+            page_b.locator("[data-sitting='theory:2026:first'] button", has_text="開始").click()
             page_b.wait_for_selector("dialog button.primary", timeout=10000)
             page_b.locator("dialog button.primary").click()
             page_b.wait_for_selector("input[type='radio']", timeout=15000)
@@ -139,7 +140,9 @@ def main():
             expect(page_a.locator("[data-sync-banner='detached']")).to_have_count(0, timeout=15000)
 
             # Context A MUST now show Context B's 100-point attempt!
-            page_a.wait_for_selector("text=100", timeout=15000)
+            expect(page_a.locator("[data-sitting='theory:2026:first'] .cp38-sitting-score")).to_have_text("100点",timeout=15000)
+            page_a.locator("[data-sitting='theory:2026:first'] summary").click()
+            page_a.locator("[data-sitting='theory:2026:first']").get_by_text("100 / 100点",exact=False).first.wait_for(timeout=15000)
             page_a_text = page_a.locator("body").inner_text()
             assert "100" in page_a_text and "/ 100点" in page_a_text, f"expected 100/100 score on Device A after align: {page_a_text[:400]}"
             a_cookies = {c["name"]: c["value"] for c in ctx_a.cookies()}

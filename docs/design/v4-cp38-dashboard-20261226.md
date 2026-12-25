@@ -8,3 +8,8 @@
 - CSV UTF-8 BOM/CRLF、全セル引用・ダブルクォートエスケープ、数式注入対策、本文/選択肢全文/認証情報なし。受験単位と設問単位、選択科目または全3科目。初回記録・再受験は同科目・年度/試験期の記録順。7日経過は参考のみ。
 - Moto g53j 5Gメイン、AQUOS R6も継続。CSS幅360/393/412、白背景、軽量SVG、詳細遅延描画。実機未確認。
 - 変更ソース・bundle作成済、Node関連26 PASS/1既存SKIP。Chromium・実データ照合・最終界面・本番前バックアップ/反映・証拠は次の検証工程。中間コミットは未反映。
+
+## CP37競合解消・最終検証
+CP38初回実装固定 d983daa86f6e28ed352d59ff17e02ba8ba1518fd。検証中にAntigravity CP37 e8347ae99f052073770b92fd74dd87f889849a88 が Worker 2868b881-a9ac-40a9-bbfb-f12dbd52cdfd / deployment 6d6e4af4-760b-406b-ab28-bdfc95a7d754 に100%反映されたことを検出したため、アップロード前に直列化。実稼働28 modulesとGit照合、新presentation pin eaf220a038cb5517ebba4832f27768aed9821bd4e983410ede68669d7b551242、108 paper identities不変・新44 object全SHA一致、105 active/128 resume・CP34 pin・practice/TrackA release envelope完全同一。AGの小型SVG・表・通常文字純黒CSSとJSを採用。CP37オフライン廃止（manifest/pack 410、SW退役）を維持し、AG versioned contentSha / CP36 base contentSha の両方を既存未同期結果救済で受理。AG新規オフライン機能復活は不採用。
+事前D1 3件のSQL exportはAG反映前後同一、整合性・FK・暗号化済みDrive読戻し確認。最新バックアップ 1ekWTcpRZM_XHWZVue0Se6fRt9vcp06bv / SHA256 7af79dc7962a1caafdee07aa7820ebf0f9e21d580b8405302a56b10e44e9f683。切戻し AG CP37 2868b881-a9ac-40a9-bbfb-f12dbd52cdfd（オフラインUI再出現するため不具合時のみ）、旧履歴・未同期保全。
+実保存結果照合：共有枠 理論6採点済（直近5平均67、最低55、60点以上4）、別枠 理論1採点済。共有枠の120採点欄は既存スナップショット・CP36実reviewの正答番号に完全一致。分野56/120欄（残り未分類）。電力・法規は採点済みなし。実データを変更せず、試験記録の生成は隔離Miniflareのみ。Chromium 360/393/412で3科目×コンパクト/詳細、年度折畳、CSV4種実ダウンロード、CP34/CP35復習、履歴同期と退役確認。実Androidは未確認。

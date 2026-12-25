@@ -448,7 +448,7 @@ async function dashboardDetails(rows,history,context){
   }
   // Same sitting history in chronological order; a delayed retry is a reference, not an unseen exam.
   const last=new Map();
-  for(const e of result){
+  for(const e of [...result].sort((a,b)=>(a.started??a.finished)-(b.started??b.finished)||a.finished-b.finished)){
     const k=e.sitting;const prev=k?last.get(k):null;
     e.previousDays=prev&&Number.isFinite(e.started)&&Number.isFinite(prev.started)&&e.started>=prev.started
       ?Math.floor((e.started-prev.started)/86400):null;

@@ -731,8 +731,9 @@ async function api(request, env, path, extension, verifyRelease) {
       // identically against the exact edition the learner took offline.
       let record = pastOffers.find(r => r.index === payload.index) || null;
       if (record) {
-        const activeSha = await pastSittingContentSha(record, catalogPin);
-        if (activeSha !== payload.contentSha) record = null;
+        const activeSha = await pastSittingContentSha(record, catalogPin, release.presentationPin);
+        const baseSha = await pastSittingContentSha(record, catalogPin);
+        if (activeSha !== payload.contentSha && baseSha !== payload.contentSha) record = null;
       }
       if (!record && auth.papers?.has(payload.contentSha)) {
         const historic = auth.papers.get(payload.contentSha);

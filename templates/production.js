@@ -261,7 +261,7 @@ function cp38Weak(entries){
       questions.set(key,q);
     }
   }
-  const sorted=[...topics.values()].sort((a,b)=>a.correct/a.count-b.correct/b.count||b.count-a.count||a.name.localeCompare(b.name));
+  const sorted=[...topics.values()].sort((a,b)=>Number(b.count>=5)-Number(a.count>=5)||a.correct/a.count-b.correct/b.count||b.count-a.count||a.name.localeCompare(b.name));
   const qs=[...questions.values()].filter(q=>q.lastWrong).sort((a,b)=>b.wrong-a.wrong||b.unanswered-a.unanswered||b.lastWrong.entry.finished-a.lastWrong.entry.finished);
   const ranked=sorted.filter(t=>t.count>=5&&t.count-t.correct>=2).map(t=>({type:"topic",title:t.name,reason:"正答 "+t.correct+"/"+t.count+"欄（"+(t.count-t.correct)+"欄が誤答・未回答）",topic:t}));
   for(const q of qs){
@@ -358,7 +358,7 @@ function cp38RenderDetail(parent,entries,allEntries,subject,weak){
     for(const k of ["A","B"]){const bar=element("div",undefined,ab);bar.className="cp38-bar-row";const line=element("div",undefined,bar);line.className="cp38-line";element("strong",k+"問題",line);element("span",a[k].maximum?cp38Fmt(cp38Percent(a[k].earned,a[k].maximum))+"% · "+a[k].earned+"/"+a[k].maximum+"点 · "+a[k].count+"採点欄":"データなし",line);
       const track=element("div",undefined,bar);track.className="cp38-track";const fill=element("div",undefined,track);fill.style.width=(cp38Percent(a[k].earned,a[k].maximum)??0)+"%";}
     const sum=a.pairs.reduce((n,x)=>n+x,0);if(sum){cp38Text(ab,"B問題 (a)(b) の実績 · "+sum+"組（未回答は非正解）");
-      for(const [i,name] of ["両方正解","(a)のみ正解","(b)のみ正解","両方非正解"].entries())cp38KeyValue(ab,name,a.pairs[i]+"組");}
+      const pairGrid=element("div",undefined,ab);pairGrid.className="cp38-pair-grid";for(const [i,name] of ["両方正解","(a)のみ正解","(b)のみ正解","両方非正解"].entries())cp38KeyValue(pairGrid,name,a.pairs[i]+"組");}
   }
   abBlock(entries.filter(cp38Full),"フル・100点");if(other.length)abBlock(other,"別枠の記録");
   cp38Text(ab,"非選択Bは誤答に含めません。両方の非正解だけで連鎖失点の原因は確定できません。");
@@ -369,8 +369,8 @@ function cp38RenderDetail(parent,entries,allEntries,subject,weak){
   const priorities=cp38Box(parent,"優先復習 Top"+Math.min(3,weak.priority.length));
   if(!weak.priority.length)cp38Text(priorities,"復習候補を選ぶためのデータがありません。");
   for(const [i,p] of weak.priority.entries()){const row=element("div",undefined,priorities);row.className="cp38-line";const left=element("div",undefined,row);element("strong",(i+1)+". "+p.title,left);cp38Text(left,p.reason);if(p.entry)button(row,"結果",()=>open(p.entry.id,false));}
-  const repeated=weak.questions.filter(q=>q.wrong>=2).slice(0,20);
-  if(repeated.length){element("h3","繰り返し誤答した問題",priorities);for(const q of repeated){const e=q.lastWrong.entry,p=q.lastWrong.part;const line=element("div",undefined,priorities);line.className="cp38-line";element("span",e.year+"年度 "+cp38Term(e.term)+" 問"+(p.number??p.slot)+(p.sub??"")+" · "+q.wrong+"回",line);button(line,"結果",()=>open(e.id,false));}}
+  const repeated=weak.questions.filter(q=>q.wrong>=2);
+  if(repeated.length){const repeats=element("details",undefined,priorities);repeats.className="cp38-repeat";element("summary","繰り返し誤答した問題（"+repeated.length+"件）",repeats);for(const q of repeated.slice(0,20)){const e=q.lastWrong.entry,p=q.lastWrong.part;const line=element("div",undefined,repeats);line.className="cp38-line";element("span",e.year+"年度 "+cp38Term(e.term)+" 問"+(p.number??p.slot)+(p.sub??"")+" · "+q.wrong+"回",line);button(line,"結果",()=>open(e.id,false));}if(repeated.length>20)cp38Text(repeats,"上位20件を表示。全記録は設問単位CSVで確認できます。");}
   else cp38Text(priorities,"同じ問題IDで2回以上の誤答記録はありません。");
   const exportBox=cp38Box(parent,"AI共有用CSV");
   cp38Text(exportBox,"採点済みの過去問だけを保存します。未取得項目は空欄。問題本文・選択肢全文・認証情報は含みません。");

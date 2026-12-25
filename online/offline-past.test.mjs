@@ -7,7 +7,7 @@ import {readFile} from "node:fs/promises";
 import {gzipSync} from "node:zlib";
 import {privateRuntime, runtimeModules} from "./personal-test-runtime.mjs";
 import {canonicalBytes} from "./contracts.mjs";
-import {offlineGrade, serviceWorkerScript} from "./offline-past.mjs";
+import {offlineGrade, serviceWorkerScript, pastSittingContentSha} from "./offline-past.mjs";
 
 const sha256 = raw => createHash("sha256").update(raw).digest("hex");
 const readOnline = name => readFile(new URL("./" + name, import.meta.url), "utf8");
@@ -70,7 +70,7 @@ function makeTheoryWithChoiceB(tag, q1Correct = 2, b1Correct = 3, b2Correct = 4)
   ];
 }
 
-async function offlineFixture({resumeOnlyExtra = []} = {}) {
+async function offlineFixture({resumeOnlyExtra = [], presentationPin=null} = {}) {
   const objects = [];
   const store = buf => { const k = sha256(buf); objects.push([k, buf]); return k; };
   const catalog = store(canonicalBytes({
@@ -100,7 +100,7 @@ import {publication} from "./publication.mjs";
 export default unifiedHandler(
   personalHandler("<html>ok</html>", "default-src 'none'; script-src 'sha256-AbCdEf1234567890='", {
     retireSource: false, retireAuthored: false,
-    release: {...publication(${JSON.stringify([activePaper])}, undefined, ${JSON.stringify(resumeOnly)}), retireTopic: true}
+    release: {...publication(${JSON.stringify([activePaper])}, undefined, ${JSON.stringify(resumeOnly)}), presentationPin: ${JSON.stringify(presentationPin)}, retireTopic: true}
   }),
   hasPrivateSession, {retireTopic: true}
 );`,
@@ -133,12 +133,13 @@ test("CP31 offline past-exam auth boundary, Service Worker script, and private R
   assert.equal(swRes.headers.get("service-worker-allowed"), "/");
   assert.match(swRes.headers.get("cache-control") || "", /private, no-store/);
   const swText = await swRes.text();
-  assert(swText.includes("denken3-cbt-shell-v1-"));
-  assert(swText.includes('data-cbt-channel="guest"'));
-  assert(swText.includes("PURGE_SHELL"));
-  assert(swText.includes("X-CBT-Offline-Shell"));
+  assert(swText.includes("denken3-cbt-shell-"));
+  assert(swText.includes("registration.unregister"));
+  assert(!swText.includes('addEventListener("fetch"'));
+  assert.equal((await app.request("/api/offline-past/manifest",undefined,{cookie:ownerCookie})).status,410);
+  assert.equal((await app.request("/api/offline-past/pack?index=10001",undefined,{cookie:ownerCookie})).status,410);
   const root=await app.request("/",undefined,{cookie:ownerCookie});
-  assert(root.headers.get("X-CBT-Offline-Shell"));
+  assert.equal(root.headers.get("X-CBT-Offline-Shell"),null);
   assert(serviceWorkerScript("abc123").includes("denken3-cbt-shell-v1-abc123"));
 });
 
@@ -147,21 +148,14 @@ test("CP31 offline past-exam pack parity, Choice B grading, idempotent reconnect
   t.after(() => app.close());
   const ownerCookie = `__Host-cbt_private=${app.sessionToken}; __Host-cbt_session=${app.history}`;
 
-  // 1. Fetch manifest and pack
-  const manifestRes = await app.request("/api/offline-past/manifest", undefined, {cookie: ownerCookie});
-  assert.equal(manifestRes.status, 200);
-  const manifest = await manifestRes.json();
-  assert.equal(manifest.schema, "cp31-offline-past-manifest-v1");
-  assert.equal(manifest.count, 1);
-  assert.equal(manifest.sittings[0].contentSha, activePaper.archive);
-
-  const packRes = await app.request("/api/offline-past/pack?index=10001", undefined, {cookie: ownerCookie});
-  assert.equal(packRes.status, 200);
-  assert.match(packRes.headers.get("cache-control") || "", /private, no-store/);
-  const pack = await packRes.json();
-  assert.equal(pack.schema, "cp31-offline-past-pack-v1");
-  assert.equal(pack.contentSha, activePaper.archive);
-  assert(pack.view.questions[0].figure.includes("<svg "));
+  // CP37 retirement: no new packs. Exercise the original, already-downloaded
+  // fixture's immutable old data, plus the real recovery/sync route.
+  assert.equal((await app.request("/api/offline-past/manifest",undefined,{cookie:ownerCookie})).status,410);
+  assert.equal((await app.request("/api/offline-past/pack?index=10001",undefined,{cookie:ownerCookie})).status,410);
+  const status=await (await app.request("/api/sync-status",undefined,{cookie:ownerCookie})).json();
+  const rows=makeTheoryWithChoiceB("2026-first");
+  const rubric={};const view={maximum:100,questions:rows.map((q,i)=>({number:q.number,optional:i>0,parts:q.parts.map((p,j)=>{const slot=(i+1)+"."+(j+1);rubric[slot]={correct:p.correct};return {slot,points:p.points};})}))};
+  const pack={ownerPrefix:status.currentOwnerPrefix,contentSha:activePaper.archive,view,rubric};
 
   // 2. Grade locally with Choice B selected ("17": 2.1=3, 2.2=3, plus Q1 1.1=2 -> 100/100)
   const answers = {"1.1": "2", "2.1": "3", "2.2": "3"};
@@ -230,9 +224,9 @@ test("CP31 offline sync pins historic edition so later server updates never alte
   const ownerCookie = `__Host-cbt_private=${app.sessionToken}; __Host-cbt_session=${app.history}`;
 
   // Learner downloaded historicPaper (where Q1=1, B2/18=5 -> 100 pts) before activePaper replaced it!
-  const manifest=await (await app.request("/api/offline-past/manifest",undefined,{cookie:ownerCookie})).json();
+  const manifest=await (await app.request("/api/sync-status",undefined,{cookie:ownerCookie})).json();
   const syncHistoric = await app.request("/api/offline-past/sync", {
-    ownerPrefix:manifest.ownerPrefix,
+    ownerPrefix:manifest.currentOwnerPrefix,
     index: 10001,
     contentSha: historicPaper.archive,
     planNonce: "cp31-historic-plan-nonce-001",
@@ -248,4 +242,35 @@ test("CP31 offline sync pins historic edition so later server updates never alte
   assert.equal(body.synced, true);
   assert.equal(body.scoreMatch, true);
   assert.equal(body.result.score, 100);
+});
+
+test("CP37 presentation update bumps offline contentSha while still syncing legacy CP36 base contentSha", async () => {
+  const {pastSittingContentSha, buildOfflinePastManifest} = await import("./offline-past.mjs");
+  const catalogPin = "a".repeat(64);
+  const presPinA = "b".repeat(64);
+  const presPinB = "c".repeat(64);
+  const rec = {kind: "past", index: 10001, subject: "theory", year: 2025, term: "first", title: "理論 2025上", archive: "d".repeat(64), count: 18, maximum: 100};
+  const legacySha = await pastSittingContentSha(rec, catalogPin);
+  const v1Sha = await pastSittingContentSha(rec, catalogPin, presPinA);
+  const v2Sha = await pastSittingContentSha(rec, catalogPin, presPinB);
+  assert.equal(legacySha, rec.archive);
+  assert.notEqual(v1Sha, legacySha);
+  assert.notEqual(v2Sha, v1Sha);
+  const m1 = await buildOfflinePastManifest([rec], catalogPin, "e".repeat(64), presPinA);
+  const m2 = await buildOfflinePastManifest([rec], catalogPin, "e".repeat(64), presPinB);
+  assert.notEqual(m1.manifestVersion, m2.manifestVersion);
+  assert.equal(m2.sittings[0].contentSha, v2Sha);
+});
+
+
+test("CP38 retirement retains actual AG versioned and CP36 legacy pending result sync",async t=>{
+ const presentationPin="b".repeat(64),{app,activePaper}=await offlineFixture({presentationPin});t.after(()=>app.close());
+ const cookie=`__Host-cbt_private=${app.sessionToken}; __Host-cbt_session=${app.history}`;
+ const status=await(await app.request("/api/sync-status",undefined,{cookie})).json();
+ const currentSha=await pastSittingContentSha(activePaper,activePaper.catalog,presentationPin);
+ for(const [i,contentSha] of [activePaper.archive,currentSha].entries()){
+ const doc={ownerPrefix:status.currentOwnerPrefix,index:10001,contentSha,planNonce:"cp38-sync-plan-00000"+i,startNonce:"cp38-sync-start-0000"+i,answers:{"1.1":"2","2.1":"3","2.2":"3"},selected:"17",flags:[],localResult:{score:100,maximum:100,unanswered:0},offlineAttemptId:"cp38-sync-attempt-"+i};
+ const r=await app.request("/api/offline-past/sync",doc,{cookie});assert.equal(r.status,200);assert.equal((await r.json()).result.score,100);
+ }
+ const h=await(await app.request("/api/past-history",undefined,{cookie})).json();assert.equal(h.summary.totalAttempts,2);
 });

@@ -11,17 +11,21 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function pastSittingContentSha(record, catalogPin) {
-  if (record?.archive && hex64.test(record.archive)) return record.archive;
-  const keys = Array.isArray(record?.keys) ? record.keys.join(",") : "";
-  return sha256Hex(`catalog-past:${catalogPin}:${record?.index}:${keys}`);
+export async function pastSittingContentSha(record, catalogPin, presentationPin = null) {
+  const base = (record?.archive && hex64.test(record.archive))
+    ? record.archive
+    : await sha256Hex(`catalog-past:${catalogPin}:${record?.index}:${Array.isArray(record?.keys) ? record.keys.join(",") : ""}`);
+  if (presentationPin && hex64.test(presentationPin)) {
+    return sha256Hex(`past-presentation:${base}:${presentationPin}`);
+  }
+  return base;
 }
 
-export async function buildOfflinePastManifest(pastOffers, catalogPin, ownerHex) {
+export async function buildOfflinePastManifest(pastOffers, catalogPin, ownerHex, presentationPin = null) {
   const sittings = [];
   for (const r of pastOffers) {
     if (r?.kind !== "past") continue;
-    const contentSha = await pastSittingContentSha(r, catalogPin);
+    const contentSha = await pastSittingContentSha(r, catalogPin, presentationPin);
     sittings.push({
       index: r.index,
       subject: r.subject,

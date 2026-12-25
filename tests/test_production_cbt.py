@@ -61,6 +61,7 @@ def test_production_mobile(color_scheme):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", route)
         page.goto("https://denken3-final.test/")
+        page.wait_for_selector(".picker")
         assert not errors, errors
         mode_buttons = page.locator('.picker [aria-label="出題形式"] button')
         assert mode_buttons.locator(".mode-name").all_inner_texts() == [

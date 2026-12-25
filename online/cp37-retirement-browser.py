@@ -13,7 +13,7 @@ try:
   ctx=browser.new_context(viewport={"width":360,"height":780},color_scheme="light",is_mobile=True,has_touch=True,ignore_https_errors=True)
   page=ctx.new_page();errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
   page.goto(base+"/private-login");page.fill("#private",info["loginPin"]);page.click("button[type=submit]")
-  page.wait_for_selector("text=理論 2026年度上期")
+  page.wait_for_selector("[data-sitting='theory:2026:first'] summary")
   assert page.locator("[data-offline-bar], [data-offline-shelf]").count()==0
   assert page.get_by_text("オフライン管理",exact=True).count()==0
   assert page.evaluate("async()=> (await navigator.serviceWorker.getRegistrations()).length")==0
