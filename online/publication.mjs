@@ -1,9 +1,11 @@
+import {officialFigureReader} from "./official-figure-supplement.mjs";
 import {pastExplanationReader} from "./past-explanations.mjs";
 import {presentPast} from "./past-presentation.mjs";
 import {ownerPapers,planPaper,readPaper,presentPaper,pastSourceMetadata} from "./owner-past.mjs";
 // An additional allow-list, never a substitute for the catalog's authorization.
 // The immutable catalog digest pins the course positions as well as the members.
-export function publication(records = [], clock = () => new Date(), resumeOnly = [], presentationPin = null, explanationPin = null) {
+export function publication(records = [], clock = () => new Date(), resumeOnly = [], presentationPin = null, explanationPin = null, officialFigurePin = null) {
+  const figures=officialFigureReader(officialFigurePin,presentationPin);
   const explanations=pastExplanationReader(explanationPin);
   const modes={past:"A",annual:"C",original:"D",topic:"E"};
   const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -84,6 +86,7 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
               /(?:data:image|https?:\/\/[^"']+\.pdf#page=)/i.test(c.math||"")))))
           throw new RangeError("native presentation unavailable");
       }
-      return out===rows?rows:out.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
+      const display=figures&&out!==rows&&records.includes(record)?await figures(env.BANK,record,plan,rows,out):out;
+      return out===rows?rows:display.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
     },presentationPin,planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }

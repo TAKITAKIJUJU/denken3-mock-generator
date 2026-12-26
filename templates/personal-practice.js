@@ -2817,15 +2817,30 @@ function keepExamCompactUnitBrackets(paragraph) {
     frag.append(document.createTextNode(node.data.slice(start)));node.replaceWith(frag);
   }
 }
-// Highlight only literal bracketed kana in the exam prose, not formulas,
-// answer choices, review text, or the stored question. Preserve each glyph.
+// Mark short identifiers in exam prose, preserving every source glyph. A
+// square bracket by itself is usually a unit: retain kana-only marking there.
 function markExamBlankLabels(paragraph) {
-  const kana="[アイウエオカキクケコサシスセソタチツテト]";
   const gap="[ \\t\\u3000]*";
-  const core="[（(]"+gap+kana+gap+"[）)]";
+  const kana="[\\p{Script=Katakana}\\p{Script=Hiragana}][\\u3099\\u309A\\uFF9E\\uFF9F]?";
+  const roman="(?:[XＸxｘ]{0,3}(?:[IＩiｉ][XＸxｘVＶvｖ]|[VＶvｖ]?[IＩiｉ]{1,3}|[VＶvｖ])|[XＸxｘ]{1,3})";
+  const atom="(?:"+kana+"|"+roman+"|[A-Za-zＡ-Ｚａ-ｚ][0-9０-９]{1,2}|[\\p{L}\\p{Nl}①-⑳]|[0-9０-９]{1,2}|空欄)";
+  const core="[（(]"+gap+atom+"(?:"+gap+"[、，,]"+gap+kana+"){0,3}"+gap+"[）)]";
   const paired=(open,close)=>open+gap+"(?:"+core+"|"+kana+")"+gap+close;
   const token=new RegExp([paired("\\[","\\]"),paired("［","］"),paired("【","】"),
     paired("〔","〕"),paired("〈","〉"),paired("《","》"),core].join("|"),"gu");
+  const numericChoices=/[（(][ \t　]*[1１][ \t　]*[)）]\s*[~〜～]\s*[（(][ \t　]*[5５][ \t　]*[)）]/gu;
+  const visible=(m,text,ranges)=>{
+    if(!/^[（(]/u.test(m[0]))return true;
+    const id=m[0].slice(1,-1).trim().normalize("NFKC");
+    if(id==="注"||id==="図")return false; // incidental prose annotations
+    if(ranges.some(([a,b])=>m.index>=a&&m.index<b))return false;
+    const left=text.slice(Math.max(0,m.index-14),m.index);
+    // e(t), 22(33) kV and values such as 0 (V) are not reference labels.
+    if(/^[\p{Script=Latin}\p{Script=Greek}\d]+$/u.test(id)&&/[\p{Script=Latin}\p{Script=Greek}\d]$/u.test(left))return false;
+    if(/^[VAWFKHΩmsJ]$/u.test(id)&&/[\d０-９][ \t　]*$/u.test(left))return false;
+    if(/^\d+$/.test(id)&&/零\s*$/.test(left))return false;
+    return true;
+  };
   // Text runs can split one label into adjacent nodes. Join only plain text
   // siblings; leave underlining, MathML and existing visual breaks intact.
   const mark=host=>{
@@ -2835,7 +2850,8 @@ function markExamBlankLabels(paragraph) {
       let text=node.data, next=node.nextSibling;
       while(next?.nodeType===Node.TEXT_NODE) {text+=next.data;next=next.nextSibling;}
       token.lastIndex=0;
-      const matches=[...text.matchAll(token)];
+      const ranges=[...text.matchAll(numericChoices)].map(m=>[m.index,m.index+m[0].length]);
+      const matches=[...text.matchAll(token)].filter(m=>visible(m,text,ranges));
       if(!matches.length) {node=next?next.previousSibling:host.lastChild;continue;}
       const frag=document.createDocumentFragment();
       let start=0;

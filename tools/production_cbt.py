@@ -236,7 +236,7 @@ def validate_final_past_frame(records, previous, past_presentation_pin, track_a_
             fail()
 
 
-def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None, retire_topic=None, past_explanation_pin=None):
+def build(records=(), previous=(), *, integrated=False, practice=None, track_a_pin=None, past_presentation_pin=None, retire_topic=None, past_explanation_pin=None, official_figure_pin=None):
     from denken3.personal_web import _page
     previous = tuple(previous)
     records, resume_only = prepare_compatibility(records, previous)
@@ -271,6 +271,14 @@ def build(records=(), previous=(), *, integrated=False, practice=None, track_a_p
                 or type(past_explanation_pin) is not str or not re.fullmatch("[a-f0-9]{64}", past_explanation_pin)):
             raise ValueError("invalid past explanation owner pin or production frame")
         release = "publication(records,undefined,resumeOnly," + json.dumps(past_presentation_pin) + "," + json.dumps(past_explanation_pin) + ")"
+    if official_figure_pin is not None:
+        # Optional private supplemental high-resolution diagram index. Native
+        # presentation and the existing explanation pin remain independently fixed.
+        if (integrated or practice is None or not final_target or not retire_topic or not past_presentation_pin
+                or not past_explanation_pin or type(official_figure_pin) is not str
+                or not re.fullmatch("[a-f0-9]{64}", official_figure_pin)):
+            raise ValueError("invalid official figure owner pin or production frame")
+        release = "publication(records,undefined,resumeOnly," + json.dumps(past_presentation_pin) + "," + json.dumps(past_explanation_pin) + "," + json.dumps(official_figure_pin) + ")"
     if practice is not None:
         # The preserved live shelf has both CAS archives and older catalog-backed
         # past courses; both are validated before counting their major questions.
@@ -332,6 +340,7 @@ if __name__ == "__main__":
     parser.add_argument("--track-a-pin", help="SHA-256 of independently validated owner-only Track A admission; not data")
     parser.add_argument("--past-explanation-pin", help="SHA-256 of independent-approved private past review index; no data")
     parser.add_argument("--past-presentation-pin", help="SHA-256 of independently reviewed owner past presentation index; no data")
+    parser.add_argument("--official-figure-pin", help="SHA-256 of independently verified owner-only original figure supplement; no data")
     parser.add_argument("--retire-topic", action="store_true", default=None, help="retire new topic starts; retain private data, history and registry")
     args = parser.parse_args()
     if args.past_presentation_pin is not None and not (args.manifest and args.practice_pack and args.practice_sha256 and not args.integrated_owner
@@ -353,7 +362,7 @@ if __name__ == "__main__":
                    json.loads(args.resume_manifest.read_text()) if args.resume_manifest else [],
                    integrated=args.integrated_owner, practice=practice, track_a_pin=args.track_a_pin,
                    past_presentation_pin=args.past_presentation_pin, retire_topic=args.retire_topic,
-                   past_explanation_pin=args.past_explanation_pin)
+                   past_explanation_pin=args.past_explanation_pin, official_figure_pin=args.official_figure_pin)
     if args.output:
         if args.output.resolve().is_relative_to(ROOT) or args.output.suffix != ".json":
             parser.error("choose a fresh .json outside the repository")

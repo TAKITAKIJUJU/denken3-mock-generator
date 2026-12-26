@@ -158,3 +158,6 @@ main:has(.cp38) .site-head .notice {display:none}
    Oversized clusters retain a local scroll area without shrinking MathML. */
 .practice-question .exam-inline-brackets {display:inline-block;max-width:100%;white-space:nowrap;vertical-align:baseline}
 .practice-question .exam-inline-brackets.exam-inline-brackets-scroll {display:block;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin}
+
+/* Only lossless original-paper image choices, never ordinary SVGs or stems. */
+.practice-question .choice figure > img {display:block;max-width:100%;height:auto;width:auto}
