@@ -132,3 +132,12 @@ main:has(.cp38) .site-head .notice {display:none}
 .cp38-pair-grid strong {white-space:nowrap;font-weight:730}
 .cp38-repeat {margin-top:7px}
 .cp38-repeat summary {min-height:44px;cursor:pointer;display:flex;align-items:center;font-weight:700;color:#0066cf}
+
+
+/* Mobile exam prose only. Native MathML retains its prior root font size.
+   Relative sizes continue to respect the user's browser font-size setting. */
+@media (max-width: 540px) {
+  .practice-question p[data-exam-prose-density="medium"] {font-size:.9375rem;line-height:1.6}
+  .practice-question p[data-exam-prose-density="long"] {font-size:.875rem;line-height:1.55}
+  .practice-question p[data-exam-prose-density] .source-math math {font-size:1.04rem}
+}

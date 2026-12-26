@@ -2757,6 +2757,26 @@ function appendDisplayRuns(parent,text,runs) {
     el.append(m);
   }
 }
+// Count displayed prose rather than the question type or raw MathML markup.
+function appendExamPrompt(parent, text, runs) {
+  const paragraph = element("p", undefined, parent);
+  appendDisplayRuns(paragraph, text, runs);
+  if (viewMode !== "exam" || current?.result) return;
+  let density = 0;
+  for (const node of paragraph.childNodes) {
+    if (node.nodeType === Node.ELEMENT_NODE && node.classList.contains("source-math")) {
+      // Native formulas keep their original size. Estimate the space they occupy.
+      density += Math.max(6, Math.min(28, (node.textContent || "").length * .7 + 4));
+      if (node.classList.contains("source-math-block")) density += 10;
+      continue;
+    }
+    for (const ch of node.textContent || "") {
+      density += ch === "\n" ? 10 : /\s/u.test(ch) ? .3 : ch.codePointAt(0) < 128 ? .55 : 1;
+    }
+  }
+  if (density >= 230) paragraph.dataset.examProseDensity = "long";
+  else if (density >= 135) paragraph.dataset.examProseDensity = "medium";
+}
 function fitWideMath(root) {
   if (!root || typeof root.querySelectorAll !== "function") return;
   for (const el of root.querySelectorAll(".source-math")) {
@@ -3290,7 +3310,7 @@ function renderQuestion() {
   }
   if (q.pastLawUnverified === true)
     element("p","出題当時の法令に基づく問題です。現行法令との一致は未確認です。",article).className="law-reference";
-  appendDisplayRuns(element("p",undefined,article),q.stem,q.stemRuns);
+  appendExamPrompt(article,q.stem,q.stemRuns);
   addStemTables(q, article);
   safeMarkup(q.figure, article, "問題図");
   const partBlocks = [];
@@ -3310,7 +3330,7 @@ function renderQuestion() {
       button(partActions, "共通問題文へ", () => focusAt(heading));
     }
     if ((p.prompt || p.promptRuns?.length) && !sameDisplayedPrompt(q,p))
-      appendDisplayRuns(element("p",undefined,target),p.prompt,p.promptRuns);
+      appendExamPrompt(target,p.prompt,p.promptRuns);
     const comboTable = addTable(p, target);
     answerControls(p, target, !current.result && active(q), comboTable);
     if (current.result && current.review[p.slot]) renderReview(current.review[p.slot], target, p.points, p.slot);
