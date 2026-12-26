@@ -43,3 +43,24 @@ test("preserve safe SVG tspan position offsets from exact source",()=>{
  const unsafe=structuredClone(safe);unsafe.c[0].c[0].a.dy="url(https://invalid.test/)";
  assert.equal(validExplanationTabs([{label:"図",nodes:[unsafe]}]),false);
 });
+
+test("v2 tuples preserve v1 selection, cache isolation and rollback",async()=>{
+ const f=fixture(),idx=structuredClone(f.idx);
+ idx.schema="past-explanations-index/v2";
+ idx.papers[0].slots=f.slots.map(s=>[s.slot,s.number,s.part,s.points,s.ordinals,s.sha256]);
+ const r=pastExplanationReader(f.put(idx)),old=pastExplanationReader(f.pin);
+ const args=[record,plan,auth,view,keys,"17"];
+ assert.deepEqual(await r.slots(f.bank,...args),["1.1","2.1"]);
+ const reads=f.reads();
+ assert.deepEqual(await r.slots(f.bank,...args),["1.1","2.1"]);
+ assert.equal(f.reads(),reads);
+ assert.deepEqual(await r.slots(fixture().bank,...args),[]);
+ assert.deepEqual(await r.get(f.bank,...args,"2.1"),{tabs});
+ assert.deepEqual(await old.slots(f.bank,...args),["1.1","2.1"]);
+ for(const change of [x=>x.admission="candidate-not-admitted",x=>x.papers[0].slots[0].pop(),
+   x=>x.papers[0].slots[0][3]="5",x=>x.papers[0].slots[0][4]=[],
+   x=>x.papers[0].slots.push(x.papers[0].slots[0]),x=>x.papers[0].term="a".repeat(262144)]){
+  const bad=structuredClone(idx);change(bad);
+  assert.deepEqual(await pastExplanationReader(f.put(bad)).slots(f.bank,...args),[]);
+ }
+});

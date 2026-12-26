@@ -99,6 +99,25 @@ export function pastExplanationReader(pin){
    if(!same(grant,CP40_EXPECTED_GRANT))return null;
   }
   const d=await read(bank,ownerLimitedCP34?CP34_DRAFT_PIN:ownerLimitedCP40?CP40_DRAFT_PIN:pin,262144);
+  // v2 encodes only the six repeated slot fields as tuples. Fixed v1
+  // grants keep their original pins and cannot authorize another index.
+  if(d?.schema==="past-explanations-index/v2"){
+   if(admission!=="independent-approved"||d.admission!==admission||
+      !Array.isArray(d.papers)||d.papers.length>105)return null;
+   for(const paper of d.papers){
+    if(!Array.isArray(paper?.slots)||paper.slots.length>30)return null;
+    for(const row of paper.slots){
+     if(!Array.isArray(row)||row.length!==6)return null;
+     const [slot,number,part,points,ordinals,sha256]=row;
+     if(!bounded(slot,16)||!bounded(number,16)||!bounded(part,16)||!positive(points)||
+        !Array.isArray(ordinals)||!ordinals.length||!ordinals.every(positive)||
+        typeof sha256!=="string"||!digest.test(sha256))return null;
+    }
+    paper.slots=paper.slots.map(([slot,number,part,points,ordinals,sha256])=>
+     ({slot,number,part,points,ordinals,sha256}));
+   }
+   d.schema="past-explanations-index/v1";
+  }
   if(!exact(d,["schema","admission","papers"])||d.schema!=="past-explanations-index/v1"||d.admission!==admission||!Array.isArray(d.papers)||d.papers.length>105)return null;
   if(d.papers.some(p=>!exact(p,["identity","subject","year","term","slots"])||!["theory","power","law"].includes(p.subject)||!positive(p.year)||!bounded(p.term,12)||!Array.isArray(p.slots)||p.slots.length>30||new Set(p.slots.map(s=>s.slot)).size!==p.slots.length))return null;
   if(new Set(d.papers.map(p=>JSON.stringify([p.subject,p.year,p.term]))).size!==d.papers.length)return null;
