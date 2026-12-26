@@ -1,4 +1,4 @@
-:root {color-scheme:only light}
+:root {color-scheme:only light;background:#fff}
 html,body,main {background:white;color:#000000}
 .picker {min-width:0;overflow-wrap:anywhere}
 .picker [role=group] {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
