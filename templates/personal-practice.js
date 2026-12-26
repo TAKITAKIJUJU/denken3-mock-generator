@@ -17,6 +17,7 @@ let savedSessions = {};
 let storageReadable = true;
 let questionIndex = 0;
 let viewMode = "exam";
+let directPastReview = false;
 let scrollPane = null;
 let examContent = null;
 let navigatorBar = null;
@@ -212,7 +213,7 @@ function rememberPosition() {
 
 function setRoute(id, replace = false) {
   try {
-    const state = id ? {practice: id} : {practiceHome: true};
+    const state = id ? (directPastReview ? {practice: id, pastListReview: true} : {practice: id}) : {practiceHome: true};
     if (replace) window.history.replaceState(state, "");
     else window.history.pushState(state, "");
   } catch { /* The visible resume button also works in file viewers. */ }
@@ -1666,6 +1667,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
   clearInterval(timer);
   timer = null;
   current = null;
+  directPastReview = false;
   busy = false;
   if (syncRoute) setRoute(null, true);
   if (!keepMessage) showMessage();
@@ -2100,7 +2102,7 @@ function assemblyPanel(parent, subjects) {
   button(settings, "編成へ", () => startConfirmation({subject:subject.value, mode:mode.value, size:Number(size.value)}), true);
 }
 
-async function open(value, start, {restoreRoute = false, question = null} = {}) {
+async function open(value, start, {restoreRoute = false, question = null, pastListReview = false} = {}) {
   if (busy) return;
   busy = true;
   saveError = false;
@@ -2178,6 +2180,13 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
       state = await api("session", {id: value});
       state.deadline = receivedAt + state.remaining * 1000;
     }
+    // A year-card review must open only the exact graded attempt, never resume an exam.
+    if (pastListReview && (start || !state.result || state.id !== value)) {
+      if (restoreRoute) await home();
+      showMessage("採点済みの受験結果を確認できませんでした。一覧を更新してください。");
+      return;
+    }
+    directPastReview = pastListReview === true;
     current = state;
     if (!state.result && !offline && typeof startActivity === "function") startActivity(state);
     if (!state.result && offline && !storageReadable) saveError = true;
@@ -2191,7 +2200,8 @@ async function open(value, start, {restoreRoute = false, question = null} = {}) 
         rememberPosition();
       }
     }
-    renderFrame(state.result ? "result" : "exam");
+    if (directPastReview) questionIndex = 0;
+    renderFrame(state.result ? (directPastReview ? "review" : "result") : "exam");
   } catch (e) {
     if (restoreRoute) await home();
     if(start&&["c_set_started","supply_retired"].includes(e?.reasonCode)){
@@ -3516,12 +3526,12 @@ window.addEventListener("popstate", event => {
   }
   if (current) {
     if (event.state?.practice === current.id) return;
-    if (viewMode === "review") {setRoute(current.id); renderFrame("result");}
+    if (viewMode === "review" && !directPastReview) {setRoute(current.id); renderFrame("result");}
     else if (event.state?.practice) {
-      if (!saveError && !saving && !busy) open(event.state.practice, false, {restoreRoute:true});
+      if (!saveError && !saving && !busy) open(event.state.practice, false, {restoreRoute:true,pastListReview:event.state.pastListReview===true});
       else setRoute(current.id);
     } else leave(true);
-  } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true});
+  } else if (event.state?.practice) open(event.state.practice, false, {restoreRoute:true,pastListReview:event.state.pastListReview===true});
   else if (study) home({syncRoute:false});
 });
 document.addEventListener("visibilitychange", () => {
@@ -3566,12 +3576,12 @@ const resumeRoute = window.history.state?.practice;
 if (resumeRoute) {
   if (offline) {
     courseList = offline.courses.map(courseMeta);
-    open(resumeRoute,false,{restoreRoute:true});
+    open(resumeRoute,false,{restoreRoute:true,pastListReview:window.history.state?.pastListReview===true});
   } else api("courses").then(data => {
     courseList = typeof productionCatalogCourses==="function" ? productionCatalogCourses(data) : data.courses;
     study = Boolean(studyNav && data.study);
   }).catch(() => {})
-    .then(() => open(resumeRoute,false,{restoreRoute:true}));
+    .then(() => open(resumeRoute,false,{restoreRoute:true,pastListReview:window.history.state?.pastListReview===true}));
 } else {
   home({keepMessage:true});
 }

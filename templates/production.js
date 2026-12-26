@@ -444,7 +444,7 @@ function cp38Sitting(parent,r,entries,onStart,opened,history,loaded){
       cp38Text(inner,"最新の受験 · "+dateText(latest));
       if(!canReview(latest))cp38Text(inner,"旧版の得点記録（解答・復習は利用できません）");
       const actions=element("div",undefined,inner);actions.className="cp39-year-actions";
-      const review=button(actions,"解答・復習",()=>open(latest.id,false));review.className="cp39-year-review";review.disabled=!canReview(latest);
+      const review=button(actions,"解答・復習",()=>open(latest.id,false,{pastListReview:true}));review.className="cp39-year-review";review.disabled=!canReview(latest);
       button(actions,"再受験",onStart,true).setAttribute("aria-label",r.label+" 開始（再受験）");
       if(matches.length>1){
         const previous=element("div",undefined,inner);previous.className="cp39-year-history";
