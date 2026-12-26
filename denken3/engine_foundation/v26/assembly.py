@@ -48,7 +48,8 @@ def assemble(subject, groups, **kwargs):
 
 
 def assemble_many(subject, groups, *, count_forms, trends=None, conflicts=(), previous=(),
-                  max_seconds=15, required_comparison=None):
+                  max_seconds=15, required_comparison=None, cp27=False, fixed_slots=(),
+                  coexist_families=()):
     from ortools.sat.python import cp_model
     if type(count_forms) is not int or not 1 <= count_forms <= 3:
         raise ValueError("invalid sitting count")
@@ -58,7 +59,9 @@ def assemble_many(subject, groups, *, count_forms, trends=None, conflicts=(), pr
     for i in range(count_forms):
         comparison = (required_comparison[i] if isinstance(required_comparison, tuple)
                       else required_comparison)
-        used, costs, read = _sitting(subject, groups, model, trends, max_seconds, comparison)
+        used, costs, read = _sitting(subject, groups, model, trends, max_seconds, comparison,
+                                     cp27=cp27, fixed_slots=dict(fixed_slots[i]) if fixed_slots else {},
+                                     coexist_families=coexist_families)
         readers.append(read)
         penalties.extend(costs)
         for k, expr in used.items():
@@ -78,7 +81,8 @@ def assemble_many(subject, groups, *, count_forms, trends=None, conflicts=(), pr
     return [read(solver, state) for read in readers]
 
 
-def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
+def _sitting(subject, groups, model, trends, max_seconds, required_comparison, *,
+             cp27=False, fixed_slots=None, coexist_families=()):
     """groups come from trusted generators or validated knowledge, never arbitrary AI JSON."""
 
     if subject not in SIZES:
@@ -106,7 +110,7 @@ def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
                 or type(g["minutes"]) is not int or not 1 <= g["minutes"] <= minutes
                 or g["difficulty"] not in ("basic", "standard", "stretch")
                 or kind not in ("knowledge", "calculation")
-                or kind == "knowledge" and (theory or section != "A")
+                or kind == "knowledge" and ((theory and not cp27) or section != "A")
                 or law and ((section == "A") != (kind == "knowledge")
                             or (section == "B") != (g["domain"] == "facility_management"))
                 or any(type(p["answer_index"]) is not int or not 0 <= p["answer_index"] < 5
@@ -116,13 +120,14 @@ def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
             raise ValueError("invalid or unsupported candidate")
         pool[key] = g
         positions[key] = [p["answer_index"] for p in fields]
-        topics[_topic(g)].append(key)
+        topics[(g["family"] if cp27 and g["family"] in ALIASES["feeder"] else _topic(g))].append(key)
 
     slots = []
     for n in range(size):
         section = "A" if n < a else "B"
         row = {k: model.new_bool_var("") for k, g in pool.items()
-               if g["section"] == section and (n >= 3 or g["difficulty"] == "basic")}
+               if g["section"] == section and (n >= 3 or g["difficulty"] == "basic")
+               and (not cp27 or n not in (fixed_slots or {}) or k == fixed_slots[n])}
         model.add_exactly_one(row.values())
         slots.append(row)
 
@@ -131,6 +136,12 @@ def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
 
     used = {k: sum(s.get(k, 0) for s in slots) for k in pool}
     edges = set(zip(range(size - 1), range(1, size)))
+    if cp27:
+        by_family = defaultdict(list)
+        for k, g in pool.items():
+            by_family[g["family"]].append(used[k])
+        for left, right in coexist_families:
+            model.add(sum(by_family[left]) + sum(by_family[right]) <= 1)
     if theory:
         edges.add((15, 17))
         for domain in domains:
@@ -160,6 +171,23 @@ def _sitting(subject, groups, model, trends, max_seconds, required_comparison):
                         all(c["text"].startswith("（ア）") and "（イ）" in c["text"]
                             for c in g["parts"][0]["choices"])) == 1)
 
+    if cp27 and theory:
+        model.add_linear_constraint(count(range(a), knowledge), 4, 5)
+        basics = {"dc_work", "wire_density", "scope_period", "meter_absolute",
+                  "uniform_flux", "field_force", "wave_frequency", "phase_total"}
+        model.add(count(range(a), lambda g: g["family"] in basics) <= 2)
+        for i in range(size):
+            if i not in (0, 1, 2, a-3, a-2, a-1):
+                for k, x in slots[i].items():
+                    if pool[k]["family"] in basics :
+                        model.add(x == 0)
+    if cp27 and subject == "power":
+        for i in range(3,a-3):
+            for k,x in slots[i].items():
+                if pool[k]["family"] == "relay":
+                    model.add(x == 0)
+    if cp27 and law and not fixed_slots:
+        model.add_linear_constraint(count(range(a), lambda g: g["domain"] == "technical_standards"), 6, 7)
     if subject == "power":
         # Default 10/14, adjustable within the floor by reviewed calibration.
         model.add(count(range(a), knowledge) >= 8)
