@@ -41,11 +41,29 @@ async function pins(bank,pin,previous){
   });
 }
 const assetKeys=["status","number","part","choice","previousSha256","webpSha256","width","height","pdfSha256","page","clip","base64"];
+const compositeKeys=["status","number","part","choice","previousSha256","webpSha256","width","height","segments","base64"];
+const segmentKeys=["pdfSha256","page","clip","x","y","width","height","rgbSha256"];
+const validClip=c=>Array.isArray(c)&&c.length===4&&c.every(n=>Number.isFinite(n)&&n>=0&&n<=8192)&&c[0]<c[2]&&c[1]<c[3];
+function validSources(a){
+  if(exact(a,assetKeys)) return hex(a.pdfSha256)&&within(a.page,1,1000)&&validClip(a.clip);
+  if(!exact(a,compositeKeys)||!list(a.segments,16)||a.segments.length<2)return false;
+  // A composite is an opaque white canvas containing only independently
+  // identified, unscaled source rectangles. Pixel identity and the semantic
+  // source-role mapping are approved at build time, never inferred here.
+  for(const [i,v] of a.segments.entries()){
+    if(!exact(v,segmentKeys)||!hex(v.pdfSha256)||!hex(v.rgbSha256)||!within(v.page,1,1000)||!validClip(v.clip)||
+       !within(v.x,0,a.width-1)||!within(v.y,0,a.height-1)||!within(v.width,1,a.width-v.x)||!within(v.height,1,a.height-v.y)) return false;
+    for(let j=0;j<i;j++){
+      const q=a.segments[j];
+      if(v.x<q.x+q.width&&q.x<v.x+v.width&&v.y<q.y+q.height&&q.y<v.y+v.height)return false;
+    }
+  }
+  return true;
+}
 async function image(a,svg){
-  guard(typeof svg==="string"&&svg.startsWith("<svg ")&&svg.endsWith("</svg>")&&exact(a,assetKeys)&&a.status==="approved");
-  guard(hex(a.previousSha256)&&hex(a.webpSha256)&&hex(a.pdfSha256)&&await digest(utf8.encode(svg))===a.previousSha256);
-  guard(within(a.width,1,8192)&&within(a.height,1,8192)&&a.width*a.height<=16000000&&within(a.page,1,1000));
-  guard(Array.isArray(a.clip)&&a.clip.length===4&&a.clip.every(n=>Number.isFinite(n)&&n>=0&&n<=8192)&&a.clip[0]<a.clip[2]&&a.clip[1]<a.clip[3]);
+  guard(typeof svg==="string"&&svg.startsWith("<svg ")&&svg.endsWith("</svg>")&&a?.status==="approved");
+  guard(within(a.width,1,8192)&&within(a.height,1,8192)&&a.width*a.height<=16000000&&validSources(a));
+  guard(hex(a.previousSha256)&&hex(a.webpSha256)&&await digest(utf8.encode(svg))===a.previousSha256);
   const s=a.base64;
   guard(typeof s==="string"&&s.length%4===0&&s.length+dataPrefix.length<=500000&&/^[A-Za-z0-9+/]+={0,2}$/.test(s));
   const raw=atob(s);guard(raw.length>=26&&btoa(raw)===s);
@@ -56,6 +74,7 @@ async function image(a,svg){
   guard(n>=6&&20+n+(n%2)===bytes.length&&(n%2===0||bytes[bytes.length-1]===0)&&bytes[20]===0x2f);
   const dims=dv.getUint32(21,true);
   guard((dims>>>29)===0&&1+(dims&16383)===a.width&&1+((dims>>>14)&16383)===a.height);
+  if(a.segments)guard((dims&0x10000000)===0); // static opaque canvas, no alpha hint
   // Full compressed contents are bound to the pre-deployment decode/pixel comparison.
   guard(await digest(bytes)===a.webpSha256);
   return dataPrefix+s;
