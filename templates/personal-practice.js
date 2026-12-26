@@ -3130,6 +3130,78 @@ function showPastExplanation(detail,slot){
     }
   });
 }
+// Render into a detached tree first. Invalid or incomplete data preserves v1.
+function renderCP43(tabs,target) {
+  const root=element("section");
+  root.className="cp43";
+  const controls=element("div",undefined,root);
+  controls.className="cp43-switch";
+  const panel=element("div",undefined,root);
+  function graphic(xml,math) {
+    const ns=math?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/2000/svg";
+    const tags=(math?
+      "math mrow mn mi mo mtext mfrac msub msup msubsup mroot msqrt mover munder munderover mspace mtable mtr mtd mstyle mpadded mphantom menclose":
+      "svg g title desc rect line path circle ellipse polyline polygon text tspan").split(" ");
+    const attrs=(math?
+      "display mathvariant stretchy fence separator form accent accentunder lspace rspace minsize maxsize movablelimits largeop width height depth linethickness columnalign rowspacing columnspacing displaystyle scriptlevel notation":
+      "viewBox width height role aria-label x y x1 x2 y1 y2 dx dy cx cy r rx ry points d fill fill-opacity stroke stroke-width stroke-dasharray stroke-linecap stroke-linejoin text-anchor font-size font-weight font-family transform dominant-baseline").split(" ");
+    if(typeof xml!=="string" || xml.length>524288 || /<!|<\?/.test(xml))throw new Error();
+    const doc=new DOMParser().parseFromString(xml,"application/xml");
+    const top=doc.documentElement;
+    if(top.localName!==tags[0])throw new Error();
+    for(const node of doc.querySelectorAll("*")){
+      if(node.namespaceURI!==ns||!tags.includes(node.localName))throw new Error();
+      for(const {name,value} of node.attributes){
+        if(name==="xmlns"&&value===ns)continue;
+        if(!attrs.includes(name)||/url\s*\(|[<>\\]|:\/\/|javascript:|data:/i.test(value))throw new Error();
+        if(["fill","stroke"].includes(name)&&! /^(#[a-f0-9]{3,8}|none|black|white|currentColor)$/i.test(value))throw new Error();
+      }
+    }
+    return document.importNode(top,true);
+  }
+  function runs(parent,values){
+    for(const run of values){
+      if(typeof run.text==="string")parent.append(document.createTextNode(run.text));
+      else{
+        const math=element("span",undefined,parent);
+        math.className="cp43-equation";math.append(graphic(run.math,true));
+      }
+    }
+  }
+  const pages=["detailed","fast"].map(key=>{
+    const t=tabs[key],page=element("div");
+    if(!t.blocks.length)throw new Error();
+    runs(element("h3",undefined,page),t.headline);
+    for(const b of t.blocks){
+      const note=b.kind==="collapsible_note";
+      const box=element(note?"details":"section",undefined,page);
+      if(["conclusion","callout","law_box"].includes(b.kind))box.className="cp43-aside";
+      if(b.heading.length)runs(element(note?"summary":"h4",undefined,box),b.heading);
+      if(b.image){
+        const image=graphic(b.image.svg,false);
+        image.setAttribute("aria-label",b.image.alt);
+        wrapMedia(image,box,b.image.alt);
+      }
+      for(const values of b.rows)runs(element("p",undefined,box),values);
+      if(b.table.length){
+        const scroll=element("div",undefined,box);scroll.className="cp43-table";
+        const table=element("table",undefined,scroll);
+        b.table.forEach((row,i)=>{
+          const tr=element("tr",undefined,table);
+          for(const cell of row)runs(element(i?"td":"th",undefined,tr),cell);
+        });
+      }
+    }
+    return page;
+  });
+  const buttons=["詳細解説","実戦攻略"].map((label,i)=>button(controls,label,()=>show(i)));
+  function show(i){
+    buttons.forEach((b,j)=>b.setAttribute("aria-pressed",String(i===j)));
+    panel.replaceChildren(pages[i]);
+  }
+  show(0);target.append(root);
+}
+
 function renderReview(review, target, points, slot) {
   const details = element("details", undefined, target);
   details.className = "review-details";
@@ -3157,6 +3229,9 @@ function renderReview(review, target, points, slot) {
   element("span", "正しい答え", expected).className = "review-outcome-label";
   const ordinals = Array.isArray(review.accepted_ordinals) ? review.accepted_ordinals.join(" または ") : review.correct;
   element("strong", "選択肢 " + ordinals, expected).className = "review-outcome-value review-outcome-expected";
+  if(review.cp43 && current?.result && slot && current.review?.[slot]===review){
+    try { renderCP43(review.cp43,details); return; } catch { /* retain prior review */ }
+  }
   if (review.answerOnly) {
     if(slot&&current?.offlinePack&&current?.result){
       const q=current.view?.questions?.find(q=>q.parts.some(p=>p.slot===slot));

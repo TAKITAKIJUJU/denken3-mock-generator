@@ -132,3 +132,19 @@ main:has(.cp38) .site-head .notice {display:none}
 .cp38-pair-grid strong {white-space:nowrap;font-weight:730}
 .cp38-repeat {margin-top:7px}
 .cp38-repeat summary {min-height:44px;cursor:pointer;display:flex;align-items:center;font-weight:700;color:#0066cf}
+
+/* CP43 is confined to the already graded explanation pane. */
+.cp43 { color:#152339; background:#fff; line-height:1.85; max-width:100%; overflow-wrap:anywhere; padding:12px 2px; }
+.cp43 :where(div,section,details,p) { min-width:0; max-width:100%; }
+.cp43 .cp43-switch { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.cp43 .cp43-switch button { margin:0; padding:10px 3px; background:white; color:#18496b; border:1px solid #9cb1c2; }
+.cp43 .cp43-switch [aria-pressed=true] { background:#154c72; color:white; }
+.cp43 :where(h3,h4) { line-height:1.55; margin:18px 0 8px; }
+.cp43 p { margin:8px 0; white-space:pre-wrap; }
+.cp43 .cp43-aside { border-left:3px solid #337ca4; padding:4px 12px; margin:14px 0; background:#f2f7fb; }
+.cp43 .cp43-equation { display:inline-block; vertical-align:middle; max-width:100%; overflow-x:auto; padding:5px 0; }
+.cp43 .cp43-equation math { display:inline math; white-space:nowrap; font-size:1.07em; }
+.cp43 .cp43-table { overflow-x:auto; }
+.cp43 table { border-collapse:collapse; }
+.cp43 :is(th,td) { padding:6px; border:1px solid #bfd0df; }
+.cp43 .media-frame svg { display:block; width:100%; height:auto; }

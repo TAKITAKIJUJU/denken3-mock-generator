@@ -98,6 +98,43 @@ function boundedLoader(env) {
   };
 }
 
+// Server-only pins. No client-selectable version or user-provided asset path.
+// Freeze this map with the release. An absent pin retains the existing review.
+const cp43Approved = new Map();
+export async function cp43Binding(plan,slot) {
+  const bytes=new TextEncoder().encode(JSON.stringify([plan,slot]));
+  return hex(await crypto.subtle.digest("SHA-256",bytes));
+}
+
+export async function cp43Review(env,pins,{auth,row,owner,attempt,result,plan,review}) {
+  if (!pins.size || !auth?.ok || auth.mode!=="owner-personal" ||
+      !owner || owner!==row.owner || !attempt || row.id!==attempt ||
+      row.version<0 || !row.result || JSON.stringify(result)!==row.result ||
+      !Number.isSafeInteger(result?.maximum) || result.maximum!==100 ||
+      !Number.isSafeInteger(result.score) || result.score<0 || result.score>result.maximum ||
+      row.plan!==JSON.stringify(plan)) return;
+  const kind=plan.ownerNatural?"original_mock":plan.archive||plan.edition?.mode==="A"?"past_exam":null;
+  if (!kind) return;
+  await Promise.all(Object.keys(review).map(async slot=>{
+    if(!/^\d{1,2}\.[12]$/.test(slot))return;
+    try {
+      const binding=await cp43Binding(plan,slot);
+      const pin=pins.get(binding);
+      if(!pin || pin.status!=="approved" || pin.kind!==kind || !hash.test(pin.sha256))return;
+      const raw=await objectBytes(env,pin.sha256,524288,"cbt/private-cp43/v1/");
+      const doc=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));
+      if(doc.schema!=="cp43-compiled/1" || doc.binding!==binding || doc.source_kind!==kind ||
+          doc.status!=="approved" || doc.content_id!==pin.id || doc.subject!==pin.subject ||
+          doc.sub_question!==pin.part || doc.revision!==pin.revision ||
+          !doc.content_id.startsWith((kind==="original_mock"?"mock:":"past:")+doc.subject+":") ||
+          !Array.isArray(doc.tabs?.detailed?.blocks)||!Array.isArray(doc.tabs?.fast?.blocks))return;
+      review[slot].cp43=doc.tabs;
+    } catch {
+      // A missing/corrupt private asset must neither reveal a key nor erase v1.
+    }
+  }));
+}
+
 function projection(plan, rows) {
   const twoWayReview=!plan.archive && plan.edition?.mode!=="A" && plan.edition?.mode!=="F" &&
     plan.assembly?.kind!=="weakness_drill" && plan.generated?.mode!=="F";
@@ -946,6 +983,12 @@ async function api(request, env, path, extension, verifyRelease) {
     response.analysisSubject=plan.edition.rules.profile.subject;
   if (result) {
     response.review=completedReview(plan,active(view,selected),keys,answers);
+    if(personal && cp43Approved.size && !retiredScoring){
+      // result was read from the owner row or committed by the guarded write above.
+      await cp43Review(env,cp43Approved,{auth,owner,attempt:doc.id,result,plan,review:response.review,
+        row:{...row,result:row.result??JSON.stringify(result)}});
+      if(checkAdmission)await checkAdmission();
+    }
     if(personal&&release?.pastExplanationSlots&&!retiredScoring){
       const slots=await release.pastExplanationSlots(env,plan,auth,view,keys,selected);
       if(checkAdmission)await checkAdmission();

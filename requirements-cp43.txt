@@ -1,0 +1,2 @@
+# Offline CP43 compiler, after requirements.lock and requirements-v25.lock
+jsonschema==4.26.0
