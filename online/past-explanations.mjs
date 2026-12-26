@@ -3,9 +3,13 @@
 // CP34 only: an exact owner-authorized grant may refer to the immutable CP33
 // draft index without representing it as independent-approved. No generic draft
 // bypass: the ordinary pin path and approval check remain unchanged.
+// CP40: second exact owner-only fixed grant; no reuse of CP34 grant or approval.
 const CP34_OWNER_GRANT_PIN="8c3f691b8aa7f68ff93660fbf2d905461ae21f91453270779f2cdfc54a01dbaf";
 const CP34_DRAFT_PIN="09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51";
 const CP34_EXPECTED_GRANT={"schema":"past-explanations-owner-limited-release/v1","admission":"owner-limited-cp34","draft_index_sha256":"09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51","source_commit":"6b9ea9c225e10c5325dd1acd8905c2307c236584","majors":389,"slots":515,"independent_STEP5B":"HOLD","validity":"CP34-only-20261225"};
+const CP40_OWNER_GRANT_PIN="16167b2156ba172f5e83cf74a45899f4b54fb301def9364ffa26928b5bf20da9";
+const CP40_DRAFT_PIN="b6690ffd9984c79347719a0d5602dad36f5fcad61e46912b931a955c12fb3426";
+const CP40_EXPECTED_GRANT={"schema":"past-explanations-owner-limited-release/v1","admission":"owner-limited-cp40","draft_index_sha256":"b6690ffd9984c79347719a0d5602dad36f5fcad61e46912b931a955c12fb3426","source_audit_sha256":"b4cc0479f4bcc3ef7bd10b88036e7dc08955f981ed3235afcc2460e213a5414e","source_commit":"425e1ce0ed56cadffc619df2c50a92a50e909d6a","old_grant_sha256":"8c3f691b8aa7f68ff93660fbf2d905461ae21f91453270779f2cdfc54a01dbaf","old_draft_index_sha256":"09bcd1ec44badcadd965f02adb0507ff9af8d7d13e100ad64c53a19ba6992d51","preserved_majors":389,"preserved_slots":515,"new_majors":859,"new_slots":997,"majors":1248,"slots":1512,"independent_STEP5B":"HOLD","validity":"CP40-only-20261226"};
 const digest=/^[a-f0-9]{64}$/;
 const prefix="cbt/private-past-explanations/v1/";
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -81,7 +85,8 @@ export function pastExplanationReader(pin){
  if(pin===null||pin===undefined)return null;
  if(!digest.test(pin))throw new RangeError("past-explanation pin");
  const ownerLimitedCP34=pin===CP34_OWNER_GRANT_PIN;
- const admission=ownerLimitedCP34?"candidate-not-admitted":"independent-approved";
+ const ownerLimitedCP40=pin===CP40_OWNER_GRANT_PIN;
+ const admission=(ownerLimitedCP34||ownerLimitedCP40)?"candidate-not-admitted":"independent-approved";
  let remembered=null;
  async function index(bank){
   if(remembered?.bank===bank)return remembered.value;
@@ -89,7 +94,11 @@ export function pastExplanationReader(pin){
    const grant=await read(bank,pin,4096);
    if(!same(grant,CP34_EXPECTED_GRANT))return null;
   }
-  const d=await read(bank,ownerLimitedCP34?CP34_DRAFT_PIN:pin,262144);
+  if(ownerLimitedCP40){
+   const grant=await read(bank,pin,4096);
+   if(!same(grant,CP40_EXPECTED_GRANT))return null;
+  }
+  const d=await read(bank,ownerLimitedCP34?CP34_DRAFT_PIN:ownerLimitedCP40?CP40_DRAFT_PIN:pin,262144);
   if(!exact(d,["schema","admission","papers"])||d.schema!=="past-explanations-index/v1"||d.admission!==admission||!Array.isArray(d.papers)||d.papers.length>105)return null;
   if(d.papers.some(p=>!exact(p,["identity","subject","year","term","slots"])||!["theory","power","law"].includes(p.subject)||!positive(p.year)||!bounded(p.term,12)||!Array.isArray(p.slots)||p.slots.length>30||new Set(p.slots.map(s=>s.slot)).size!==p.slots.length))return null;
   if(new Set(d.papers.map(p=>JSON.stringify([p.subject,p.year,p.term]))).size!==d.papers.length)return null;
