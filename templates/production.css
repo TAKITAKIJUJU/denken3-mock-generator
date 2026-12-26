@@ -134,10 +134,12 @@ main:has(.cp38) .site-head .notice {display:none}
 .cp38-repeat summary {min-height:44px;cursor:pointer;display:flex;align-items:center;font-weight:700;color:#0066cf}
 
 
+.practice-question br[data-exam-sentence-break] {display:none}
 /* Mobile exam prose only. Native MathML retains its prior root font size.
    Relative sizes continue to respect the user's browser font-size setting. */
 @media (max-width: 540px) {
   .practice-question p[data-exam-prose-density="medium"] {font-size:.9375rem;line-height:1.6}
   .practice-question p[data-exam-prose-density="long"] {font-size:.875rem;line-height:1.55}
   .practice-question p[data-exam-prose-density] .source-math math {font-size:1.04rem}
+  .practice-question br[data-exam-sentence-break] {display:inline}
 }

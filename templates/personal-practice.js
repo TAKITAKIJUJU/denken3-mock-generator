@@ -2776,6 +2776,49 @@ function appendExamPrompt(parent, text, runs) {
   }
   if (density >= 230) paragraph.dataset.examProseDensity = "long";
   else if (density >= 135) paragraph.dataset.examProseDensity = "medium";
+  if (paragraph.dataset.examProseDensity) addExamSentenceBreaks(paragraph);
+}
+// Visual breaks at complete Japanese sentences, never inside a formula, quote,
+// existing paragraph break or an opening/closing parenthesis pair.
+function addExamSentenceBreaks(paragraph) {
+  const closing = {"「":"」","『":"』","（":"）","(":")","［":"］","[":"]","【":"】","〈":"〉","《":"》","〔":"〕"};
+  const stack = [];
+  const trackNesting = ch => {
+    if (Object.hasOwn(closing,ch)) stack.push(closing[ch]);
+    else if (stack.at(-1) === ch) stack.pop();
+  };
+  const text = paragraph.textContent || "";
+  let offset = 0;
+  for (const node of [...paragraph.childNodes]) {
+    const value = node.textContent || "";
+    if (node.nodeType !== Node.TEXT_NODE) {
+      // Formula nodes and underlined source text must stay intact. Quotes
+      // spanning underlined text still contribute to the nesting state.
+      if (node.localName === "u") for (const ch of value) trackNesting(ch);
+      offset += value.length;
+      continue;
+    }
+    let start = 0;
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < value.length; i++) {
+      const ch = value[i];
+      trackNesting(ch);
+      if (ch !== "。" || stack.length) continue;
+      const rest = text.slice(offset+i+1);
+      // No terminal break, duplicate existing newline or stranded closing mark.
+      if (!rest.trim() || /^\s*\n/u.test(rest) || /^\s*[」』）)］\]】〉》〕、。]/u.test(rest)) continue;
+      fragment.append(document.createTextNode(value.slice(start,i+1)));
+      const br = document.createElement("br");
+      br.dataset.examSentenceBreak = "";
+      fragment.append(br);
+      start = i+1;
+    }
+    if (start) {
+      fragment.append(document.createTextNode(value.slice(start)));
+      node.replaceWith(fragment);
+    }
+    offset += value.length;
+  }
 }
 function fitWideMath(root) {
   if (!root || typeof root.querySelectorAll !== "function") return;
