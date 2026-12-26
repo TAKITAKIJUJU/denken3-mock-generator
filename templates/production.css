@@ -150,3 +150,6 @@ main:has(.cp38) .site-head .notice {display:none}
   .practice-question p[data-exam-prose-density] .source-math {font-size:1rem}
   .practice-question br[data-exam-sentence-break] {display:inline}
 }
+
+/* Exam blank markers keep the source brackets together and readable. */
+.practice-question .exam-blank-label {display:inline-block;white-space:nowrap;font-weight:700;color:#000;background:#E5F0FC;border-radius:.28em;padding-inline:0;vertical-align:baseline}

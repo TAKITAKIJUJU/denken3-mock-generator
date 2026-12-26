@@ -2777,6 +2777,46 @@ function appendExamPrompt(parent, text, runs) {
   if (density >= 230) paragraph.dataset.examProseDensity = "long";
   else if (density >= 135) paragraph.dataset.examProseDensity = "medium";
   if (paragraph.dataset.examProseDensity) addExamSentenceBreaks(paragraph);
+  markExamBlankLabels(paragraph);
+}
+// Highlight only literal bracketed kana in the exam prose, not formulas,
+// answer choices, review text, or the stored question. Preserve each glyph.
+function markExamBlankLabels(paragraph) {
+  const kana="[アイウエオカキクケコサシスセソタチツテト]";
+  const gap="[ \\t\\u3000]*";
+  const core="[（(]"+gap+kana+gap+"[）)]";
+  const paired=(open,close)=>open+gap+"(?:"+core+"|"+kana+")"+gap+close;
+  const token=new RegExp([paired("\\[","\\]"),paired("［","］"),paired("【","】"),
+    paired("〔","〕"),paired("〈","〉"),paired("《","》"),core].join("|"),"gu");
+  // Text runs can split one label into adjacent nodes. Join only plain text
+  // siblings; leave underlining, MathML and existing visual breaks intact.
+  const mark=host=>{
+    for (let node=host.firstChild;node;node=node.nextSibling) {
+      if (node.nodeType===Node.ELEMENT_NODE&&node.localName==="u") {mark(node);continue;}
+      if (node.nodeType!==Node.TEXT_NODE) continue;
+      let text=node.data, next=node.nextSibling;
+      while(next?.nodeType===Node.TEXT_NODE) {text+=next.data;next=next.nextSibling;}
+      token.lastIndex=0;
+      const matches=[...text.matchAll(token)];
+      if(!matches.length) {node=next?next.previousSibling:host.lastChild;continue;}
+      const frag=document.createDocumentFragment();
+      let start=0;
+      for(const m of matches) {
+        frag.append(document.createTextNode(text.slice(start,m.index)));
+        const label=document.createElement("span");
+        label.className="exam-blank-label";
+        label.textContent=m[0];
+        frag.append(label);
+        start=m.index+m[0].length;
+      }
+      const tail=document.createTextNode(text.slice(start));
+      frag.append(tail);
+      while(node.nextSibling&&node.nextSibling!==next)node.nextSibling.remove();
+      node.replaceWith(frag);
+      node=tail;
+    }
+  };
+  mark(paragraph);
 }
 // Visual breaks at complete Japanese sentences, never inside a formula, quote,
 // existing paragraph break or an opening/closing parenthesis pair.
