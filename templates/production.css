@@ -153,3 +153,8 @@ main:has(.cp38) .site-head .notice {display:none}
 
 /* Exam blank markers keep the source brackets together and readable. */
 .practice-question .exam-blank-label {display:inline-block;white-space:nowrap;font-weight:700;color:#000;background:#E5F0FC;border-radius:.28em;padding-inline:0;vertical-align:baseline}
+
+/* Keep brackets at the edge of inline exam formulas on the same line.
+   Oversized clusters retain a local scroll area without shrinking MathML. */
+.practice-question .exam-inline-brackets {display:inline-block;max-width:100%;white-space:nowrap;vertical-align:baseline}
+.practice-question .exam-inline-brackets.exam-inline-brackets-scroll {display:block;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin}

@@ -2778,6 +2778,44 @@ function appendExamPrompt(parent, text, runs) {
   else if (density >= 135) paragraph.dataset.examProseDensity = "medium";
   if (paragraph.dataset.examProseDensity) addExamSentenceBreaks(paragraph);
   markExamBlankLabels(paragraph);
+  keepExamCompactUnitBrackets(paragraph);
+  keepExamInlineBracketsTogether(paragraph);
+}
+// Keep adjacent opening/closing punctuation attached to native inline math.
+// The stored source, original punctuation and MathML remain byte-for-byte
+// unchanged. Explicit source newlines and block formulas are not grouped.
+function keepExamInlineBracketsTogether(paragraph) {
+  for (const math of [...paragraph.children]) {
+    if ((!math.classList.contains("source-math") && !math.classList.contains("exam-blank-label")) || math.classList.contains("source-math-block")) continue;
+    const left=math.previousSibling,right=math.nextSibling;
+    const open=left?.nodeType===Node.TEXT_NODE?left.data.match(/(?:[（(［\[【〔〈《「『｛{][ \t\u3000]*)+$/u)?.[0]:"";
+    const close=right?.nodeType===Node.TEXT_NODE?right.data.match(/^(?:[ \t\u3000]*[）)］\]】〕〉》」』｝}])+/u)?.[0]:"";
+    if(!open&&!close) continue;
+    const group=document.createElement("span");
+    group.className="exam-inline-brackets";
+    math.before(group);
+    if(open){left.data=left.data.slice(0,-open.length);group.append(document.createTextNode(open));}
+    group.append(math);
+    if(close){right.data=right.data.slice(close.length);group.append(document.createTextNode(close));}
+  }
+}
+// Short measurement units with a source space before the closing bracket
+// (e.g. ［μF/km ］) must not leave that bracket alone on the next line.
+function keepExamCompactUnitBrackets(paragraph) {
+  const unit=/\[[A-Za-z0-9μµΩω°%·・×/\. +−\-]{1,20}[ \t\u3000]+\]|［[A-Za-z0-9μµΩω°%·・×/\. +−\-]{1,20}[ \t\u3000]+］/gu;
+  for(const node of [...paragraph.childNodes]){
+    if(node.nodeType!==Node.TEXT_NODE)continue;
+    unit.lastIndex=0;
+    const matches=[...node.data.matchAll(unit)];
+    if(!matches.length)continue;
+    const frag=document.createDocumentFragment();let start=0;
+    for(const m of matches){
+      frag.append(document.createTextNode(node.data.slice(start,m.index)));
+      const group=document.createElement("span");group.className="exam-inline-brackets";
+      group.textContent=m[0];frag.append(group);start=m.index+m[0].length;
+    }
+    frag.append(document.createTextNode(node.data.slice(start)));node.replaceWith(frag);
+  }
 }
 // Highlight only literal bracketed kana in the exam prose, not formulas,
 // answer choices, review text, or the stored question. Preserve each glyph.
@@ -2865,6 +2903,12 @@ function fitWideMath(root) {
   for (const el of root.querySelectorAll(".source-math")) {
     if (el.classList.contains("source-math-block")) continue;
     el.classList.remove("source-math-scroll");
+    const examGroup=el.parentElement?.classList.contains("exam-inline-brackets") ? el.parentElement : null;
+    if(examGroup){
+      examGroup.classList.remove("exam-inline-brackets-scroll");
+      if(examGroup.scrollWidth>examGroup.clientWidth+1) examGroup.classList.add("exam-inline-brackets-scroll");
+      continue;
+    }
     if (el.closest("table")) continue;
     const host = el.closest("p, .choice-body, li, section, article") || el.parentElement;
     const limit = host ? host.clientWidth : 0;
