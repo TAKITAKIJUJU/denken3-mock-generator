@@ -25,6 +25,13 @@ html,body,main {background:white;color:#000000}
 .imported-review svg{max-width:100%;height:auto}
 .imported-review figure{margin-inline:0}
 
+/* In the unified CBT, reveal the real home title only with its ready,
+   visible shelf. Never paint the legacy introduction during loading,
+   restored exam routes, or a back/forward authorization check. */
+main[data-cbt-unified] > .site-head {display:none}
+main[data-cbt-unified]:not(.is-cbt):has(> #app:not([hidden]) > :is(.cp38,.picker)) > .site-head {display:block}
+main[data-cbt-unified] > .site-head > .notice {display:none}
+
 /* CP38 owner home only: compact health-style system typography and white canvas.
    No external resources, gradients, blur or animation loops. */
 main:has(.cp38):not(.is-cbt) {color:#000;background:#fff}
