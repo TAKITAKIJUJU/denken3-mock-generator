@@ -140,6 +140,6 @@ main:has(.cp38) .site-head .notice {display:none}
 @media (max-width: 540px) {
   .practice-question p[data-exam-prose-density="medium"] {font-size:.9375rem;line-height:1.6}
   .practice-question p[data-exam-prose-density="long"] {font-size:.875rem;line-height:1.55}
-  .practice-question p[data-exam-prose-density] .source-math math {font-size:1.04rem}
+  .practice-question p[data-exam-prose-density] .source-math {font-size:1rem}
   .practice-question br[data-exam-sentence-break] {display:inline}
 }
