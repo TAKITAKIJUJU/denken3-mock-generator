@@ -336,3 +336,11 @@ dialog:not(.cp53-question-list):not(.cp53-exam-menu){border-radius:13px 13px 0 0
 .result-card .result-stats>div+div {border-left:1px solid #dce1e6}
 .result-card .result-stats dt {font-size:.75rem;line-height:1.4}
 .result-card .result-stats dd {font-size:1rem;line-height:1.4;font-weight:740;white-space:nowrap}
+
+/* CP58: selected theory B is the end of the active exam route. */
+.cp53-exam-frame .cbt-footer button.cp58-selected-b-end {background:#c2410c;color:#fff;border-right:0}
+.cp53-exam-frame .cbt-footer button.cp58-selected-b-end .cp53-icon {color:#fff}
+/* CP58: a tinted return button keeps result navigation distinct from the primary action. */
+.result-card>.actions>button:not(.primary):last-child {background:#e6eff9;border-color:#b7cce2;color:#154d83;text-align:center}
+@media(hover:hover){.result-card>.actions>button:not(.primary):last-child:hover{background:#d9e8f7}}
+.result-card>.actions>button:not(.primary):last-child:active {background:#cddff0}

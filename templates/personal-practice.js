@@ -3526,6 +3526,13 @@ function showExamTools() {
   });
 }
 
+// A selected optional theory B question is the end of that exam route.
+function selectedTheoryBEnd() {
+  if (viewMode !== "exam" || !current || current.result) return false;
+  const q = current.view.questions[questionIndex];
+  return Boolean(q?.optional && (q.number === "17" || q.number === "18") && q.number === current.selected);
+}
+
 function renderQuestion() {
   if (!current || viewMode === "result") return;
   examContent.replaceChildren();
@@ -3591,9 +3598,12 @@ function renderQuestion() {
   navigatorBar.prev.disabled = questionIndex === 0;
   const last = questionIndex + 1 === current.view.questions.length;
   navigatorBar.next.disabled = last && Boolean(current.result);
+  const selectedEnd = selectedTheoryBEnd();
+  navigatorBar.next.classList.toggle("cp58-selected-b-end", selectedEnd);
+  const nextText = selectedEnd ? "終了" : last && !current.result ? "終了確認へ" : "次へ";
   const nextLabel = navigatorBar.next.querySelector(".cp53-control-label");
-  if (nextLabel) nextLabel.textContent = last && !current.result ? "終了確認へ" : "次へ";
-  else navigatorBar.next.textContent = last && !current.result ? "終了確認へ" : "次へ";
+  if (nextLabel) examHudLabel(navigatorBar.next, selectedEnd ? "end" : "next", nextText);
+  else navigatorBar.next.textContent = nextText;
   scrollPane.scrollTop = 0;
   focusHeading(heading);
   updateProgress();
@@ -3777,7 +3787,7 @@ function renderFrame(mode) {
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
   const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), mode !== "exam");
   const next = button(footer, "次へ", () => {
-    if (!current.result && questionIndex + 1 === current.view.questions.length) showFinish();
+    if (selectedTheoryBEnd() || (!current.result && questionIndex + 1 === current.view.questions.length)) showFinish();
     else moveTo(questionIndex+1);
   });
   navigatorBar = {prev, list, next};
