@@ -294,3 +294,45 @@ main:not(.is-cbt){max-width:48rem;padding-inline:16px}
 dialog:not(.cp53-question-list):not(.cp53-exam-menu){border-radius:13px 13px 0 0;border-color:#dce1e6;box-shadow:none}
 @media(hover:hover){.cp38-sitting summary:hover,.cp38-original.course-row:hover{background:#f2f5f7}}
 .cp38-sitting summary:active,.cp38-original.course-row:active{background:#edf2f6}
+
+/* CP57: result action hierarchy and selective breathing room. CSS only. */
+.cp38-overview .cp38-hero {padding-top:5px;padding-bottom:14px}
+.cp38-overview .cp38-big {margin:6px 0}
+.cp38-overview .cp38-stats {padding-block:16px}
+.cp38-overview .cp38-stats>div {gap:4px}
+.cp38-overview .cp38-compact-footer {padding-top:12px;padding-bottom:4px}
+.cp38-overview {margin-bottom:18px}
+.cp38-detail .cp38-card {padding-top:20px;padding-bottom:20px;margin-bottom:18px}
+.cp38-detail .cp38-card>h3 {margin-bottom:14px}
+.cp38-detail .cp38-range {gap:3px;background:#eef1f4;border-radius:10px;padding:3px;margin:10px 0 14px}
+.cp38-detail .cp38-range button {border-radius:8px;min-height:44px;background:transparent}
+.cp38-detail .cp38-range button[aria-pressed=true] {background:#fff;color:#17589a}
+.cp38-detail .cp38-range+div>.cp38-muted:first-child {margin:0 0 8px}
+.cp38-detail .cp38-stats {padding-block:15px}
+.cp38-detail .cp38-stats>div {gap:4px}
+.cp38-detail .cp38-chart {margin-block:5px 10px}
+.cp38-detail .cp38-chart+.cp38-muted {margin:0 0 8px}
+.cp38-detail .cp38-line {padding-block:12px}
+.cp38-detail .cp38-bar-row .cp38-line {padding-block:4px}
+.cp38-detail .cp38-line+.cp38-muted {margin-top:12px}
+.cp38-detail .cp38-bar-row {margin-block:14px}
+.cp38-detail .cp38-repeat {margin-top:10px}
+.cp38-list-head {margin-top:20px;margin-bottom:9px}
+.cp38-list-head+.cp38-muted {margin-bottom:8px}
+
+/* Single primary action followed by full-width, aligned secondary menu rows. */
+.result-card>.actions {display:grid;grid-template-columns:minmax(0,1fr);gap:0;margin:18px 0 4px}
+.result-card>.actions>button[hidden] {display:none!important}
+.result-card>.actions>button {min-width:0;width:100%;min-height:48px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.result-card>.actions>button.primary {min-height:53px;margin-bottom:12px;border-radius:9px;box-shadow:none;font-size:1rem;font-weight:730;background:#17589a;border-color:#17589a;color:white}
+.result-card>.actions>button:not(.primary) {display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;padding:11px 12px;border:0;border-bottom:1px solid #dce1e6;border-radius:0;background:#fff;color:#17589a;font-size:.95rem;font-weight:650;box-shadow:none}
+.result-card>.actions>button:not(.primary)::after {content:"";width:7px;height:7px;border-top:1.8px solid #75899a;border-right:1.8px solid #75899a;transform:rotate(45deg);flex:0 0 7px}
+.result-card>.actions>button:not(.primary):last-child {margin-top:6px;border:1px solid #cbd5df;border-radius:9px;color:#17589a}
+@media(hover:hover){.result-card>.actions>button:not(.primary):hover{background:#f3f6f9}}
+.result-card>.actions>button:not(.primary):active{background:#e9f1f8}
+.result-card .result-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding-block:14px}
+.result-card .result-stats>div {display:grid;align-items:start;gap:3px;padding-inline:6px;min-width:0}
+.result-card .result-stats>div:first-child {padding-left:0}
+.result-card .result-stats>div+div {border-left:1px solid #dce1e6}
+.result-card .result-stats dt {font-size:.75rem;line-height:1.4}
+.result-card .result-stats dd {font-size:1rem;line-height:1.4;font-weight:740;white-space:nowrap}
