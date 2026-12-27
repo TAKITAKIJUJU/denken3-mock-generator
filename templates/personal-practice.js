@@ -2877,6 +2877,25 @@ function markExamBlankLabels(paragraph) {
     }
   };
   mark(paragraph);
+  // Imported blanks may be represented as native MathML mtext, or as
+  // adjacent mi/mo tokens. Style only complete kana references, never
+  // mathematical variables, units, or the enclosing expression.
+  const mathLabel = /^[（(][ \t\u3000]*[\p{Script=Katakana}\p{Script=Hiragana}][\u3099\u309A\uFF9E\uFF9F]?[ \t\u3000]*[）)]$/u;
+  const mathToken = node => ["mi","mo","mtext"].includes(node?.localName);
+  for (const math of paragraph.querySelectorAll(".source-math math")) {
+    for (const node of math.querySelectorAll("mtext, mi, mo")) {
+      if (mathLabel.test(node.textContent)) {
+        node.classList.add("exam-math-blank-label");
+        continue;
+      }
+      // Older imports split (kana) into three adjacent leaf tokens.
+      const middle = node.nextElementSibling;
+      const close = middle?.nextElementSibling;
+      if (!/^[（(]$/u.test(node.textContent) || !mathToken(middle) ||
+          !mathToken(close) || !mathLabel.test(node.textContent + middle.textContent + close.textContent)) continue;
+      for (const part of [node,middle,close]) part.classList.add("exam-math-blank-label");
+    }
+  }
 }
 // Visual breaks at complete Japanese sentences, never inside a formula, quote,
 // existing paragraph break or an opening/closing parenthesis pair.
