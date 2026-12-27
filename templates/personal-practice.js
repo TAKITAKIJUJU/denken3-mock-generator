@@ -151,6 +151,55 @@ function button(parent, label, action, primary = false) {
   return node;
 }
 
+// CP53: presentation-only controls. Fixed paths; user data is always textContent.
+function examHudIcon(parent, kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const paths = {
+    menu:["M4 6h16M4 12h16M4 18h16"],
+    prev:["M15 18l-6-6 6-6"], next:["M9 18l6-6-6-6"],
+    list:["M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
+    flag:["M6 21V4M6 5c5-3 7 3 12 0v10c-5 3-7-3-12 0"],
+    save:["M4 3h13l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"],
+    check:["M5 12l4 4L19 6"],
+    end:["M6 21V4M6 5c5-3 7 3 12 0v10c-5 3-7-3-12 0"]
+  };
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", "cp53-icon");
+  for (const d of paths[kind] || []) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  parent.append(svg);
+}
+function examHudLabel(control, kind, label) {
+  control.replaceChildren();
+  examHudIcon(control, kind);
+  const span = element("span", label, control);
+  span.className = "cp53-control-label";
+  return span;
+}
+function updateExamFlag() {
+  const flag = navigatorBar?.flag;
+  if (!flag || viewMode !== "exam" || !current) return;
+  const marked = current.flags?.includes(current.view.questions[questionIndex].number) || false;
+  flag.setAttribute("aria-pressed", String(marked));
+  flag.querySelector(".cp53-control-label").textContent = marked ? "見直し中" : "見直し";
+}
+function toggleExamFlag() {
+  if (!canEdit()) return;
+  const q = current.view.questions[questionIndex];
+  const marks = new Set(current.flags || []);
+  if (marks.has(q.number)) marks.delete(q.number);
+  else marks.add(q.number);
+  current.flags = [...marks];
+  updateExamFlag();
+  queueSave();
+}
+
 function showMessage(text = "") {
   message.textContent = text;
 }
@@ -2232,6 +2281,13 @@ function refreshSaveStatus() {
       ? (saveError ? "端末保存失敗" : current.result ? "オフライン採点済（未同期）" : "オフライン一時保存")
       : authExpired ? "再ログイン要" : expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
     status.dataset.error = String(saveError || expiryBlocked || authExpired);
+    status.dataset.saved = String(status.textContent === "保存済");
+    const menuStatus = document.querySelector("#cp53-menu-save-status");
+    if (menuStatus) {
+      menuStatus.textContent = status.textContent;
+      menuStatus.dataset.error = status.dataset.error;
+      menuStatus.parentElement.dataset.saved = status.dataset.saved;
+    }
   }
   const retry = document.querySelector("#retry-save");
   if (retry) {
@@ -2356,9 +2412,28 @@ function updateProgress() {
   const text = document.querySelector("#unanswered");
   if (!text) return;
   const s = progress();
-  text.textContent = "問 " + (questionIndex + 1) + "/" + current.view.questions.length;
-  element("span", " · 回答 " + s.answered + " / " + s.total + "欄", text).className = "cbt-badge";
-  if (s.unselected) element("span", " · B未選択", text).className = "cbt-badge";
+  text.replaceChildren();
+  element("span", "問 " + (questionIndex + 1) + "/" + current.view.questions.length, text).className = "cbt-badge";
+  element("span", "回答 " + s.answered + "/" + s.total + "欄", text).className = "cbt-badge";
+  if (s.unselected) element("span", "B未選択", text).className = "cbt-badge";
+  const track = document.querySelector(".cp53-progress-track");
+  if (track) {
+    track.setAttribute("aria-label", "回答 " + s.answered + " / " + s.total + "欄");
+    track.setAttribute("aria-valuenow", String(s.answered));
+    track.setAttribute("aria-valuemax", String(Math.max(1, s.total)));
+    const qs = current.view.questions;
+    track.style.gridTemplateColumns = "repeat(" + qs.length + ",minmax(0,1fr))";
+    track.replaceChildren();
+    qs.forEach((q, index) => {
+      const seg = element("span", undefined, track);
+      if (active(q)) {
+        const n = q.parts.filter(p => current.answers[p.slot]).length;
+        if (n && n === q.parts.length) seg.dataset.answered = "all";
+        else if (n) seg.dataset.answered = "partial";
+      }
+      if (index === questionIndex) seg.dataset.current = "true";
+    });
+  }
   for (const badge of document.querySelectorAll("[data-part-slot]")) {
     const currentBlock = current.view.questions[questionIndex];
     badge.textContent = active(currentBlock) ? current.answers[badge.dataset.partSlot] ? "回答済み" : "未回答" : "採点対象外";
@@ -2374,7 +2449,10 @@ function updateCountdown() {
   if (!node || !current || current.result) return;
   const sec = secondsLeft();
   const clock = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
-  if (node.textContent !== "残り " + clock) node.textContent = "残り " + clock;
+  const clockValue = node.querySelector(".cp53-clock-value");
+  if (clockValue) {
+    if (clockValue.textContent !== clock) clockValue.textContent = clock;
+  } else if (node.textContent !== "残り " + clock) node.textContent = "残り " + clock;
   node.dataset.warning = sec <= 60 ? "urgent" : sec <= 300 ? "soon" : "";
   if (!sec && !busy && !expiryBlocked) finish(true);
 }
@@ -2566,7 +2644,18 @@ function showQuestionList(initial = "all") {
   let end = false;
   createDialog(viewMode === "review" ? "復習一覧" : "問題一覧", "sheet", (inner, dialog) => {
     const s = progress();
-    element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問" +
+    const hud = viewMode === "exam" && !current.result;
+    if (hud) {
+      dialog.classList.add("cp53-question-list");
+      const stats = element("div", undefined, inner);
+      stats.className = "cp53-list-stats";
+      for (const [label, value] of [["回答済", s.answered + "/" + s.total + "欄"], ["未回答", s.unanswered + "欄"], ["見直し", s.flags + "問"]]) {
+        const box = element("div", undefined, stats);
+        element("small", label, box);
+        element("strong", value, box);
+      }
+      if (s.unselected) element("p", "選択B未選択 " + s.unselected + "欄", inner).className = "cp53-b-note";
+    } else element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問" +
       (s.unselected ? " · 選択B未選択 " + s.unselected + "欄" : ""), inner);
     const filters = element("div", undefined, inner);
     filters.className = "actions filter-row";
@@ -2583,16 +2672,37 @@ function showQuestionList(initial = "all") {
         if (!jumpFilter(q, selected)) continue;
         const tile = button(list, "", () => {targeted = index; dialog.close();});
         if (index === questionIndex) tile.setAttribute("aria-current", "true");
-        element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
         const marked = current.flags?.includes(q.number) ? " · 見直し" : "";
-        element("small", questionState(q) + marked, tile);
+        if (!hud) {
+          element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
+          element("small", questionState(q) + marked, tile);
+        } else {
+          const state = questionState(q);
+          tile.setAttribute("aria-label", questionName(q) + (index === questionIndex ? "・現在" : "") + " · " + state + marked);
+          element("strong", q.number.replace(/^Q/, ""), tile);
+          if (active(q)) {
+            const values = q.parts.map(p => {
+              const v = String(current.answers[p.slot] ?? "");
+              return /^[1-5]$/.test(v) ? v : v ? "済" : "—";
+            });
+            if (values.some(v => v !== "—")) tile.dataset.answered = "true";
+            if (q.parts.length === 1) element("small", values[0] === "—" ? "—" : "回答 " + values[0], tile);
+            else {
+              q.parts.forEach((part,i) => element("small", (part.number || String(i+1)) + " " + values[i], tile));
+            }
+            if (q.optional) element("small", "B対象", tile).className = "cp53-tile-route";
+          } else element("small", current.selected ? "B対象外" : "B未選択", tile).className = "cp53-tile-route";
+          if (marked) tile.dataset.flagged = "true";
+        }
       }
       if (!list.childElementCount) element("p", "該当する問題はありません。", list);
     }
     for (const [k,text] of choices) controls.set(k, button(filters,text,() => {selected=k; update();}));
     update();
+    if (hud) element("p", "薄青＝回答番号　青枠＝現在　橙角＝見直し", inner).className = "cp53-list-legend";
     if (!current.result) {
-      button(inner, "終了確認へ", () => {end = true; dialog.close();});
+      const endButton = button(inner, "終了確認へ", () => {end = true; dialog.close();});
+      if (hud) endButton.className = "cp53-list-end";
     }
   }, () => {
     if (!current) return false;
@@ -3412,13 +3522,28 @@ function changeRoute(next) {
 function showExamTools() {
   let action = "";
   createDialog("受験メニュー", "sheet", (inner, dialog) => {
+    dialog.classList.add("cp53-exam-menu");
     inner.classList.add("exam-tools");
-    button(inner, "回答を保存", () => {dialog.close(); queueSave();});
-    button(inner, "保存して中断", () => {action="leave"; dialog.close();});
-    button(inner, "終了確認へ", () => {action="submit"; dialog.close();});
+    const state = element("div", undefined, inner);
+    state.className = "cp53-menu-state";
+    examHudIcon(state, "check");
+    const value = element("span", "", state);
+    value.id = "cp53-menu-save-status";
+    value.setAttribute("role", "status");
+    const item = (label, description, icon, handler, danger = false) => {
+      const control = button(inner, "", handler);
+      control.className = "cp53-menu-item" + (danger ? " cp53-danger" : "");
+      examHudIcon(control, icon);
+      const copy = element("span", undefined, control);
+      element("strong", label, copy);
+      element("small", description, copy);
+    };
+    item("回答を保存", "受験を続ける", "save", () => {dialog.close(); queueSave();});
+    item("終了確認へ", "回答を確認してから採点へ進む", "end",
+      () => {action="submit"; dialog.close();}, true);
+    refreshSaveStatus();
   }, () => {
     if (current?.result || viewMode !== "exam") return false;
-    if (action === "leave") {askLeave(); return true;}
     if (action === "submit") {showFinish(); return true;}
     return false;
   });
@@ -3445,20 +3570,7 @@ function renderQuestion() {
   element("p", (q.optional ? "選択B" : q.section === "B" || (!q.section && q.parts.length === 2) ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
   if (!current.result) {
-    const flag = button(title, "見直し", () => {
-      if (!canEdit()) return;
-      const marks = new Set(current.flags || []);
-      if (marks.has(q.number)) marks.delete(q.number);
-      else marks.add(q.number);
-      current.flags = [...marks];
-      flag.setAttribute("aria-pressed", marks.has(q.number));
-      flag.textContent = marks.has(q.number) ? "見直し中" : "見直し";
-      queueSave();
-    });
-    flag.className = "review-flag";
-    flag.setAttribute("aria-label", "見直し");
-    flag.setAttribute("aria-pressed", current.flags?.includes(q.number) || false);
-    flag.textContent = current.flags?.includes(q.number) ? "見直し中" : "見直し";
+    updateExamFlag();
   } else if (current.flags?.includes(q.number)) {
     element("small", "見直し中", title).className = "flag";
   }
@@ -3507,7 +3619,9 @@ function renderQuestion() {
   navigatorBar.prev.disabled = questionIndex === 0;
   const last = questionIndex + 1 === current.view.questions.length;
   navigatorBar.next.disabled = last && Boolean(current.result);
-  navigatorBar.next.textContent = last && !current.result ? "終了確認へ" : "次へ";
+  const nextLabel = navigatorBar.next.querySelector(".cp53-control-label");
+  if (nextLabel) nextLabel.textContent = last && !current.result ? "終了確認へ" : "次へ";
+  else navigatorBar.next.textContent = last && !current.result ? "終了確認へ" : "次へ";
   scrollPane.scrollTop = 0;
   focusHeading(heading);
   updateProgress();
@@ -3636,6 +3750,7 @@ function renderFrame(mode) {
   app.replaceChildren();
   const frame = element("div", undefined, app);
   frame.className = "cbt-frame";
+  if (mode === "exam") frame.classList.add("cp53-exam-frame");
   const header = element("header", undefined, frame);
   header.className = "cbt-head";
   const row = element("div", undefined, header);
@@ -3645,9 +3760,11 @@ function renderFrame(mode) {
   name.className = "cbt-title";
   name.title = modeTitle ? modeTitle+" · "+current.view.label : current.view.label;
   if (mode === "exam") {
-    const clock = element("span", "", row);
+    const clock = element("span", undefined, row);
     clock.id = "remaining";
     clock.setAttribute("role", "timer");
+    element("span", "残り ", clock).className = "cp53-clock-label";
+    element("strong", "", clock).className = "cp53-clock-value";
     const stats = element("div", undefined, header);
     stats.className = "cbt-head-row";
     element("span", "", stats).id = "unanswered";
@@ -3655,6 +3772,10 @@ function renderFrame(mode) {
     const status = element("span", "", stats);
     status.id = "save-status";
     status.setAttribute("role", "status");
+    const track = element("div", undefined, header);
+    track.className = "cp53-progress-track";
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-valuemin", "0");
   } else if (mode === "review") {
     element("div", "", header).id = "review-position";
   }
@@ -3665,7 +3786,9 @@ function renderFrame(mode) {
   footer.setAttribute("aria-label", "受験操作");
   footer.className = "cbt-footer";
   if (mode === "exam") {
-    button(row, "メニュー", showExamTools).className = "exam-menu";
+    const menu = button(row, "メニュー", showExamTools);
+    menu.className = "exam-menu";
+    examHudLabel(menu, "menu", "メニュー");
     const retry = button(row, "再試行", () => {
       if (expiryBlocked) {expiryBlocked = false; finish(true);}
       else queueSave();
@@ -3680,12 +3803,24 @@ function renderFrame(mode) {
     return;
   }
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
-  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), true);
+  const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), mode !== "exam");
+  const flag = mode === "exam" ? button(footer, "見直し", toggleExamFlag) : null;
+  if (flag) {
+    flag.className = "cp53-dock-flag";
+    flag.setAttribute("aria-label", "見直し");
+  }
   const next = button(footer, "次へ", () => {
     if (!current.result && questionIndex + 1 === current.view.questions.length) showFinish();
     else moveTo(questionIndex+1);
   });
-  navigatorBar = {prev, list, next};
+  navigatorBar = {prev, list, next, flag};
+  if (mode === "exam") {
+    examHudLabel(prev, "prev", "前へ");
+    examHudLabel(list, "list", "問題一覧");
+    examHudLabel(flag, "flag", "見直し");
+    examHudLabel(next, "next", "次へ");
+    next.classList.add("primary");
+  }
   if (mode === "review") {
     const tools = element("div", undefined, examContent);
     tools.className = "actions exam-tools";
