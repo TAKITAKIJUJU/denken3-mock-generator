@@ -235,3 +235,62 @@ dialog.cp53-question-list::backdrop,dialog.cp53-exam-menu::backdrop {background:
 .cp53-exam-menu .cp53-menu-item.cp53-danger strong,.cp53-exam-menu .cp53-menu-item.cp53-danger .cp53-icon {color:#a42926}
 @media(max-width:350px) {.cp53-question-list .jump-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;padding:0 10px}.cp53-exam-frame .cbt-title {font-size:.87rem}.cp53-exam-frame .cp53-clock-value {font-size:1.2rem}.cp53-exam-frame #unanswered {font-size:.66rem}}
 @media(max-height:460px) and (orientation:landscape) {.cp53-exam-frame .cbt-head {padding-block:2px}.cp53-exam-frame .cbt-footer button {min-height:44px;gap:1px}.cp53-exam-frame .cbt-footer button .cp53-icon {width:17px;height:17px}}
+
+/* CP55 production UI only. All exam and review behavior remains original. */
+:root {--line:#dce1e6;--blue:#17589a;--navy:#122b41;--canvas:#fff;--ink:#000;--surface:#fff;background:white;color:black;font-variant-numeric:tabular-nums}
+body,main{background:#fff}
+main:not(.is-cbt){max-width:48rem;padding-inline:16px}
+.site-head h1{font-size:1.45rem;letter-spacing:-.035em}
+.site-head{border-bottom:1px solid #dce1e6}
+.cp38{font-size:15px}
+.cp38-nav{gap:3px;margin:12px 0}
+.cp38-segment{border-radius:10px}
+.cp38-segment button{border-radius:8px;min-height:44px;font-size:14px}
+.cp38-subjects{gap:0;border-bottom:1px solid #dce1e6}
+.cp38-subjects button,.cp38-subjects button[aria-pressed=true]{border:none;border-bottom:3px solid transparent;border-radius:0;background:white;font-size:15px;color:#000}
+.cp38-subjects button[aria-pressed=true]{border-bottom-color:#17589a;color:#17589a}
+.cp38-card{background:#fff;border-radius:0;border-bottom:1px solid #dce1e6;padding:15px 0;margin:0 0 14px}
+.cp38-overview{padding-top:7px}
+.cp38-big strong{font-size:43px}
+.cp38-stats{gap:0;padding:13px 0}
+.cp38-stats>div+div{border-left:1px solid #dce1e6;padding-left:14px}
+.cp38-compact-footer{padding-top:7px}
+.cp38-list-head{margin:16px 0 6px}
+.cp38-list-head select{background:#fff;border:1px solid #dce1e6;border-radius:8px}
+.cp38-list.cp39-year-list{gap:0;border-top:1px solid #dce1e6}
+.cp38-sitting{border:0;border-bottom:1px solid #dce1e6;background:white;border-radius:0}
+.cp38-sitting summary{min-height:66px;padding:11px 0;grid-template-columns:11px minmax(0,1fr) 66px 12px;gap:10px}
+.cp38 .cp39-year-status{width:8px;height:8px;font-size:0;background:#8c949b}
+.cp38-sitting[data-score-state=good] .cp39-year-status{background:#14734e}
+.cp38-sitting[data-score-state=warn] .cp39-year-status{background:#a45b00}
+.cp38-sitting[data-score-state=pending] .cp39-year-status{background:#aeb7bf}
+.cp38-sitting-score{justify-items:end}
+.cp38-sitting-score strong{font-size:24px;color:#000;font-weight:760}
+.cp38-sitting-content.course-row{background:#f6f8fa;border-top:0;border-radius:0;padding:14px 11px;margin:0}
+.cp39-year-actions{gap:8px}
+.cp38 .cp39-year-actions button{border-radius:8px}
+.cp38 .cp39-year-actions .primary,.cp38 button.primary{background:#17589a;border-color:#17589a;color:white}
+.cp38 button.cp39-year-review,.cp38 .cp39-year-history .cp38-line button{border:1px solid #ccd4dc;background:white;color:#17589a}
+.cp38 .cp39-year-history .cp38-line button{border:0}
+.cp38-list:not(.cp39-year-list){background:white;border-radius:0;border-top:1px solid #dce1e6}
+.cp38-original.course-row{border:0;border-bottom:1px solid #dce1e6;border-radius:0;margin:0;padding:12px 0}
+.cp38-history{background:white;border:0;border-top:1px solid #dce1e6;border-radius:0;padding:12px 0}
+.cp38 .cp38-good{color:#14734e!important}.cp38 .cp38-warn{color:#a45b00!important}
+.cp38-track>div{background:#17589a}
+.cp38-chart{color:#17589a}
+.cp38 .cp38-line{gap:10px}
+.cp38 button.cp38-disclosure{color:#17589a;border:0}
+.cbt-frame{background:#fff}
+.practice-question{border:0;box-shadow:none;border-radius:0;background:white}
+.practice-question fieldset{border:0;border-top:1px solid #dce1e6;border-radius:0;margin-inline:0;padding-inline:0}
+.practice-question .choice {border-radius:8px;box-shadow:none}
+.practice-question .choice:hover{border-color:#7d97b0}
+.result-card.panel{border:0;box-shadow:none;border-radius:0;background:white}
+.result-card .result-score{font-variant-numeric:tabular-nums;font-size:3rem;font-weight:780;text-align:left;color:#000}
+.result-stats{border-block:1px solid #dce1e6;padding:12px 0}
+.result-stats>div{border:0;border-radius:0;background:#fff}
+.result-card>.actions>button:not(.primary){background:#fff;border:1px solid #ccd4dc;color:#17589a;box-shadow:none}
+.dialog-bar{border-bottom:1px solid #dce1e6}
+dialog:not(.cp53-question-list):not(.cp53-exam-menu){border-radius:13px 13px 0 0;border-color:#dce1e6;box-shadow:none}
+@media(hover:hover){.cp38-sitting summary:hover,.cp38-original.course-row:hover{background:#f2f5f7}}
+.cp38-sitting summary:active,.cp38-original.course-row:active{background:#edf2f6}
