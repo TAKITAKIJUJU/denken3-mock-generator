@@ -2547,11 +2547,17 @@ function jumpFilter(q, filter) {
 }
 
 function questionState(q) {
-  const count = q.parts.filter(p => current.answers[p.slot]).length;
-  const value = count === q.parts.length ? "回答済み" : count ? "一部回答" : "未回答";
   const route = q.optional ? !current.selected ? "選択B未選択" : active(q) ? "選択B・採点対象" : "選択B・対象外" : "";
-  return [value + (q.parts.length > 1 && active(q) ? " " + count + "/" + q.parts.length : ""), route]
-    .filter((text, index) => text && (active(q) || index !== 0)).join(" · ");
+  if (!active(q)) return route;
+  const answer = p => {
+    const value = String(current.answers[p.slot] ?? "");
+    return /^[1-5]$/.test(value) ? value : value ? "回答済み" : "未回答";
+  };
+  const values = q.parts.map(answer);
+  const state = q.parts.length > 1
+    ? q.parts.map((part, i) => (part.number || "小問" + (i + 1)) + " " + values[i]).join(" ／ ")
+    : /^[1-5]$/.test(values[0]) ? "回答 " + values[0] : values[0] || "未回答";
+  return [state, route].filter(Boolean).join(" · ");
 }
 
 function showQuestionList(initial = "all") {
