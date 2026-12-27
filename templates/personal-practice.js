@@ -158,7 +158,6 @@ function examHudIcon(parent, kind) {
     menu:["M4 6h16M4 12h16M4 18h16"],
     prev:["M15 18l-6-6 6-6"], next:["M9 18l6-6-6-6"],
     list:["M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"],
-    flag:["M6 21V4M6 5c5-3 7 3 12 0v10c-5 3-7-3-12 0"],
     save:["M4 3h13l4 4v14H3V3zM7 3v6h10V3M7 21v-8h10v8"],
     check:["M5 12l4 4L19 6"],
     end:["M6 21V4M6 5c5-3 7 3 12 0v10c-5 3-7-3-12 0"]
@@ -182,24 +181,6 @@ function examHudLabel(control, kind, label) {
   span.className = "cp53-control-label";
   return span;
 }
-function updateExamFlag() {
-  const flag = navigatorBar?.flag;
-  if (!flag || viewMode !== "exam" || !current) return;
-  const marked = current.flags?.includes(current.view.questions[questionIndex].number) || false;
-  flag.setAttribute("aria-pressed", String(marked));
-  flag.querySelector(".cp53-control-label").textContent = marked ? "見直し中" : "見直し";
-}
-function toggleExamFlag() {
-  if (!canEdit()) return;
-  const q = current.view.questions[questionIndex];
-  const marks = new Set(current.flags || []);
-  if (marks.has(q.number)) marks.delete(q.number);
-  else marks.add(q.number);
-  current.flags = [...marks];
-  updateExamFlag();
-  queueSave();
-}
-
 function showMessage(text = "") {
   message.textContent = text;
 }
@@ -1152,7 +1133,7 @@ function confirmDiscardPast(item) {
       !Number.isSafeInteger(item.write_version) || !Number.isSafeInteger(item.answeredCount)) return;
   createDialog("この中断記録を破棄しますか", "sheet", (inner, dialog) => {
     element("p", item.label, inner);
-    element("p", "回答済み " + item.answeredCount + "欄。この受験の回答・見直しの印は元に戻せません。他の受験や提出済みの成績は変わりません。", inner);
+    element("p", "回答済み " + item.answeredCount + "欄。この受験の回答は元に戻せません。他の受験や提出済みの成績は変わりません。", inner);
     button(inner, "破棄せず戻る", () => dialog.close(), true);
     const discard = button(inner, "この1件を破棄する", async () => {
       if (!dialog.open || discard.disabled) return;
@@ -2615,7 +2596,6 @@ function moveTo(index) {
 }
 
 function jumpFilter(q, filter) {
-  if (filter === "flag") return current.flags?.includes(q.number);
   if (filter === "unanswered") return active(q) && q.parts.some(p => !current.answers[p.slot]);
   if (filter === "wrong") return active(q) && q.parts.some(p => {
     const review = current.review?.[p.slot];
@@ -2649,18 +2629,18 @@ function showQuestionList(initial = "all") {
       dialog.classList.add("cp53-question-list");
       const stats = element("div", undefined, inner);
       stats.className = "cp53-list-stats";
-      for (const [label, value] of [["回答済", s.answered + "/" + s.total + "欄"], ["未回答", s.unanswered + "欄"], ["見直し", s.flags + "問"]]) {
+      for (const [label, value] of [["回答済", s.answered + "/" + s.total + "欄"], ["未回答", s.unanswered + "欄"]]) {
         const box = element("div", undefined, stats);
         element("small", label, box);
         element("strong", value, box);
       }
       if (s.unselected) element("p", "選択B未選択 " + s.unselected + "欄", inner).className = "cp53-b-note";
-    } else element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問" +
+    } else element("p", "回答 " + s.answered + " / " + s.total + "欄 · 未回答 " + s.unanswered + "欄" +
       (s.unselected ? " · 選択B未選択 " + s.unselected + "欄" : ""), inner);
     const filters = element("div", undefined, inner);
     filters.className = "actions filter-row";
     filters.setAttribute("aria-label", "問題フィルタ");
-    const choices = [["all","全問"],["unanswered","未回答"],["flag","見直し"]];
+    const choices = [["all","全問"],["unanswered","未回答"]];
     if (viewMode === "review") choices.splice(1,0,["wrong","間違い"]);
     const controls = new Map();
     const list = element("div", undefined, inner);
@@ -2672,13 +2652,12 @@ function showQuestionList(initial = "all") {
         if (!jumpFilter(q, selected)) continue;
         const tile = button(list, "", () => {targeted = index; dialog.close();});
         if (index === questionIndex) tile.setAttribute("aria-current", "true");
-        const marked = current.flags?.includes(q.number) ? " · 見直し" : "";
         if (!hud) {
           element("strong", questionName(q) + (index === questionIndex ? "・現在" : ""), tile);
-          element("small", questionState(q) + marked, tile);
+          element("small", questionState(q), tile);
         } else {
           const state = questionState(q);
-          tile.setAttribute("aria-label", questionName(q) + (index === questionIndex ? "・現在" : "") + " · " + state + marked);
+          tile.setAttribute("aria-label", questionName(q) + (index === questionIndex ? "・現在" : "") + " · " + state);
           element("strong", q.number.replace(/^Q/, ""), tile);
           if (active(q)) {
             const values = q.parts.map(p => {
@@ -2692,14 +2671,13 @@ function showQuestionList(initial = "all") {
             }
             if (q.optional) element("small", "B対象", tile).className = "cp53-tile-route";
           } else element("small", current.selected ? "B対象外" : "B未選択", tile).className = "cp53-tile-route";
-          if (marked) tile.dataset.flagged = "true";
         }
       }
       if (!list.childElementCount) element("p", "該当する問題はありません。", list);
     }
     for (const [k,text] of choices) controls.set(k, button(filters,text,() => {selected=k; update();}));
     update();
-    if (hud) element("p", "薄青＝回答番号　青枠＝現在　橙角＝見直し", inner).className = "cp53-list-legend";
+    if (hud) element("p", "薄青＝回答番号　青枠＝現在", inner).className = "cp53-list-legend";
     if (!current.result) {
       const endButton = button(inner, "終了確認へ", () => {end = true; dialog.close();});
       if (hud) endButton.className = "cp53-list-end";
@@ -2719,7 +2697,7 @@ function showFinish() {
   createDialog("受験の終了確認", "sheet", (inner,dialog) => {
     const s = progress();
     element("p", "残り " + formatDuration(secondsLeft()) + " · 回答 " + s.answered + " / " + s.total + "欄", inner);
-    element("p", "未回答 " + s.unanswered + "欄 · 見直し " + s.flags + "問", inner);
+    element("p", "未回答 " + s.unanswered + "欄", inner);
     if (s.unselected) {
       element("p", "選択Bが未選択です。提出前に選んでください。締切時はB選択枠が無得点になります。", inner).className = "route-panel";
     } else {
@@ -2729,7 +2707,6 @@ function showFinish() {
     actions.className = "actions";
     button(actions, "受験を続ける", () => dialog.close());
     if (s.unanswered) button(actions, "未回答へ戻る", () => {reopen = "unanswered"; dialog.close();});
-    if (s.flags) button(actions, "見直しへ戻る", () => {reopen = "flag"; dialog.close();});
     if (s.unselected) button(actions, "選択Bへ移動", () => {choose = true; dialog.close();}, true);
     else button(actions, "提出して採点", () => finish(false), true);
   }, () => {
@@ -3569,11 +3546,6 @@ function renderQuestion() {
   heading.id = "question-heading";
   element("p", (q.optional ? "選択B" : q.section === "B" || (!q.section && q.parts.length === 2) ? "必須B" : "A問題") + " · " +
     q.parts.reduce((n,p) => n + p.points, 0) + "点", caption).className = "question-meta";
-  if (!current.result) {
-    updateExamFlag();
-  } else if (current.flags?.includes(q.number)) {
-    element("small", "見直し中", title).className = "flag";
-  }
   if (q.optional) {
     const box = element("div", undefined, article);
     box.className = "route-panel";
@@ -3804,20 +3776,14 @@ function renderFrame(mode) {
   }
   const prev = button(footer, "前へ", () => moveTo(questionIndex-1));
   const list = button(footer, mode === "review" ? "復習一覧" : "問題一覧", () => showQuestionList(), mode !== "exam");
-  const flag = mode === "exam" ? button(footer, "見直し", toggleExamFlag) : null;
-  if (flag) {
-    flag.className = "cp53-dock-flag";
-    flag.setAttribute("aria-label", "見直し");
-  }
   const next = button(footer, "次へ", () => {
     if (!current.result && questionIndex + 1 === current.view.questions.length) showFinish();
     else moveTo(questionIndex+1);
   });
-  navigatorBar = {prev, list, next, flag};
+  navigatorBar = {prev, list, next};
   if (mode === "exam") {
     examHudLabel(prev, "prev", "前へ");
     examHudLabel(list, "list", "問題一覧");
-    examHudLabel(flag, "flag", "見直し");
     examHudLabel(next, "next", "次へ");
     next.classList.add("primary");
   }
