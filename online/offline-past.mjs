@@ -21,7 +21,7 @@ export async function pastSittingContentSha(record, catalogPin, presentationPin 
   return base;
 }
 
-export async function buildOfflinePastManifest(pastOffers, catalogPin, ownerHex, presentationPin = null) {
+export async function buildOfflinePastManifest(pastOffers, catalogPin, ownerHex, presentationPin = null, displayPin = null) {
   const sittings = [];
   for (const r of pastOffers) {
     if (r?.kind !== "past") continue;
@@ -46,7 +46,7 @@ export async function buildOfflinePastManifest(pastOffers, catalogPin, ownerHex,
   }
   sittings.sort((a, b) => a.index - b.index);
   const manifestVersion = await sha256Hex(
-    sittings.map(s => `${s.index}:${s.contentSha}`).join("|")
+    sittings.map(s => `${s.index}:${s.contentSha}`).join("|")+(displayPin?"|"+displayPin:"")
   );
   return {
     schema: "cp31-offline-past-manifest-v1",
@@ -151,7 +151,12 @@ export function validateOfflineSyncPayload(doc) {
       throw new RangeError("invalid localResult");
     }
   }
-  return {index, contentSha, planNonce, startNonce, answers, selected, flags, localResult: localResult ?? null, offlineAttemptId: offlineAttemptId ?? null, ownerPrefix};
+  const modern = typeof offlineAttemptId==="string"&&offlineAttemptId.startsWith("cp60-");
+  if(modern&&(!Number.isSafeInteger(doc.startedAt)||!Number.isSafeInteger(doc.completedAt)||
+     doc.startedAt>doc.completedAt||typeof doc.expired!=="boolean"))throw RangeError("invalid offline timing");
+  return {index, contentSha, planNonce, startNonce, answers, selected, flags, localResult: localResult ?? null,
+    offlineAttemptId: offlineAttemptId ?? null, ownerPrefix,startedAt:modern?doc.startedAt:null,
+    completedAt:modern?doc.completedAt:null,expired:modern&&doc.expired};
 }
 
 export function serviceWorkerScript(shellVersion) {
@@ -177,7 +182,16 @@ self.addEventListener("activate", event => {
 self.addEventListener("message", event => {
   const msg = event.data;
   if (!msg || typeof msg !== "object") return;
-  if (msg.type === "PURGE_SHELL") {
+  if (msg.type === "PRIME_SHELL") {
+    event.waitUntil((async()=>{
+      try {
+        const res=await fetch("/",{credentials:"same-origin",cache:"no-store"});
+        if(res.ok&&res.headers.get("X-CBT-Offline-Shell")===${JSON.stringify(safeVersion)}&&Number(res.headers.get("X-CBT-Offline-Lease"))*1000>Date.now()){
+          const cache=await caches.open(CACHE_NAME);await cache.put("/",res);
+        }
+      }catch{}
+    })());
+  } else if (msg.type === "PURGE_SHELL") {
     event.waitUntil((async () => {
       const names = await caches.keys();
       await Promise.all(names.filter(n => n.startsWith(CACHE_PREFIX)).map(n => caches.delete(n)));
@@ -228,7 +242,8 @@ self.addEventListener("fetch", event => {
     } catch {
       const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(url.pathname === "/manifest.webmanifest" ? "/manifest.webmanifest" : "/");
-      if (cached) return cached;
+      if (cached && (url.pathname === "/manifest.webmanifest" ||
+          Number(cached.headers.get("X-CBT-Offline-Lease"))*1000>Date.now())) return cached;
       return new Response("オフラインのためページを読み込めません。オンライン状態で一度開いてください。", {
         status: 503,
         headers: {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store"},

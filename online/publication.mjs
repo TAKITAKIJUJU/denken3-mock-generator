@@ -91,5 +91,5 @@ export function publication(records = [], clock = () => new Date(), resumeOnly =
       const afterOfficial=figures&&out!==rows&&records.includes(record)?await figures(env.BANK,record,plan,rows,out):out;
       const display=recreatedVectors&&out!==rows&&records.includes(record)?await recreatedVectors(env.BANK,record,plan,rows,afterOfficial):afterOfficial;
       return out===rows?rows:display.map((q,i)=>q===rows[i]?q:{...q,...pastSourceMetadata(rows[i].stem,record)});
-    },presentationPin,planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
+    },presentationPin,offlineDisplayPin:[presentationPin,explanationPin,officialFigurePin,recreatedVectorPin].join(":"),planPaper,registry:(pin,auth)=>ownerPapers([...resumeOnly,...records],pin,auth)};
 }

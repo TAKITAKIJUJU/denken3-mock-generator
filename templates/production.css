@@ -409,3 +409,5 @@ dialog:not(.cp53-question-list):not(.cp53-exam-menu){border-radius:13px 13px 0 0
 }
 
 .practice-question.cp59-past-figure-layout .cp59-choice-figure-card{display:grid;gap:3px;min-width:0}
+
+#cp60-offline-banner{background:#fff1cb;color:#654100;font-size:12px;font-weight:650;line-height:1.25;text-align:center;padding:4px 8px;flex:none}

@@ -40,6 +40,284 @@ let lastSyncStatus = null;
 let syncQueueFlushing = false;
 const syncQueueKey = "denken3.cbt.syncQueue.v1";
 const studyNav = document.querySelector("#study-nav");
+// CP60: owner-authorized past papers use the same exam shell with a durable
+// local attempt. A grade is synchronized through the pinned CP31 contract.
+const cp60Version = "cp60-auto-v1";
+const cp60DraftKey = "denken3.cbt.cp60Draft.v1.";
+const cp60OwnerKey = "denken3.cbt.cp60Owner.v1";
+let cp60Lease = null, cp60WarmTask = null, cp60ManifestTask = null;
+let cp60Connected = navigator.onLine !== false;
+const cp60ReadsForCache = new Map();
+let cp60CatalogWrite = Promise.resolve();
+const cp60PackTasks = new Map();
+const cp60Banner = element("div", "オフラインモード中");
+cp60Banner.id = "cp60-offline-banner";
+cp60Banner.setAttribute("role","status");
+cp60Banner.hidden = cp60Connected;
+main.prepend(cp60Banner);
+
+function cp60Connection(connected) {
+  cp60Connected = connected;
+  cp60Banner.hidden = connected;
+}
+function cp60ReadLease() {
+  try {return JSON.parse(localStorage.getItem(cp60OwnerKey)||"null");}
+  catch {return null;}
+}
+function cp60Access() {
+  const data=cp60ReadLease();
+  return !offline && !entryScopeLost && entryScope!=="public" &&
+    document.documentElement.dataset.cbtChannel!=="guest" &&
+    data?.version===cp60Version && /^[a-f0-9]{12}$/.test(data.ownerPrefix||"") &&
+    Number.isSafeInteger(data.expires) && Date.now()<data.expires*1000 ? data:null;
+}
+function cp60Invalidate() {
+  cp60Lease=null; offlineManifest=null;cp60ReadsForCache.clear();
+  try {localStorage.removeItem(cp60OwnerKey);} catch {}
+  if(typeof purgeOfflineShellCache==="function")purgeOfflineShellCache().catch(()=>{});
+}
+function cp60StoreLease(data) {
+  if(!/^[a-f0-9]{12}$/.test(data?.ownerPrefix||"")||
+    !Number.isSafeInteger(data?.leaseExpires)||data.leaseExpires*1000<=Date.now()||
+    !Array.isArray(data.sittings)||typeof data.manifestVersion!=="string")throw Error("offline authority");
+  cp60Lease={version:cp60Version,ownerPrefix:data.ownerPrefix,expires:data.leaseExpires,manifestVersion:data.manifestVersion};
+  localStorage.setItem(cp60OwnerKey,JSON.stringify(cp60Lease));
+  offlineManifest=data;
+}
+async function cp60Manifest() {
+  if (!cp60Connected || navigator.onLine===false) return null;
+  if (entryScope!=="entitled" || !personalMode || !canUseOfflinePast()) return null;
+  if(cp60ManifestTask)return cp60ManifestTask;
+  cp60ManifestTask=(async()=>{
+    try{
+      const data=await api("offline-past/manifest");
+      cp60StoreLease(data);
+      for(const [route,entry] of cp60ReadsForCache)await cp60SaveRead(route,entry.data,entry.ownerPrefix);
+      await idbOp("meta","readwrite",s=>s.put({key:"cp60-manifest",...cp60Lease,data}));
+      return data;
+    }finally{cp60ManifestTask=null;}
+  })();
+  return cp60ManifestTask;
+}
+async function cp60ReadManifest() {
+  const a=cp60Access();if(!a)return null;
+  if(offlineManifest?.ownerPrefix===a.ownerPrefix&&offlineManifest.manifestVersion===a.manifestVersion)return offlineManifest;
+  const row=await idbOp("meta","readonly",s=>s.get("cp60-manifest"));
+  if(row?.ownerPrefix!==a.ownerPrefix||row.manifestVersion!==a.manifestVersion||row.version!==cp60Version)return null;
+  offlineManifest=row.data;return row.data;
+}
+function cp60ReadEligible(route,payload) {
+  return payload===undefined && (route==="courses"||/^past-history(?:\?(?:dashboard=1|subject=(?:theory|power|law|all)))?$/.test(route));
+}
+async function cp60SaveRead(route,data,ownerPrefix) {
+  const a=cp60Access();if(!a||a.ownerPrefix!==ownerPrefix||entryScope!=="entitled"||!cp60ReadEligible(route,undefined))return;
+  // Do not cache mock courses, mock history, or owner form packets.
+  if(route==="courses"){
+    if(!data.personal||data.guest)return;
+    data={personal:true,study:false,courses:(data.courses||[]).filter(c=>c.kind==="past"),
+      history:(data.history||[]).filter(h=>h.result&&h.historyKind==="past"),before:null,assembly:null};
+  }
+  const key="cp60-read:"+a.ownerPrefix+":"+route;
+  await idbOp("meta","readwrite",s=>s.put({key,version:cp60Version,ownerPrefix:a.ownerPrefix,data}));
+}
+async function cp60ReadFallback(route) {
+  const a=cp60Access();if(!a)throw Error("offline without owner authorization");
+  let row=await idbOp("meta","readonly",s=>s.get("cp60-read:"+a.ownerPrefix+":"+route));
+  if(!row&&route.startsWith("past-history"))row=await idbOp("meta","readonly",s=>s.get("cp60-read:"+a.ownerPrefix+":past-history?dashboard=1"));
+  if(row?.version!==cp60Version||row.ownerPrefix!==a.ownerPrefix)throw Error("offline data not loaded");
+  entryScope="entitled";
+  return cp60WithLocalHistory(route,row.data,a.ownerPrefix);
+}
+async function cp60GetPack(index,{onlineFirst=false}={}) {
+  if(!Number.isSafeInteger(index))throw Error("invalid offline index");
+  let manifest=await cp60ReadManifest();
+  if(cp60Connected && navigator.onLine!==false && (onlineFirst||!manifest)){
+    try{manifest=await cp60Manifest();}
+    catch(err){if(cp60Connected||!manifest)throw err;} // only transport-loss fallback
+  }
+  const a=cp60Access();
+  const record=manifest?.sittings?.find(r=>r.index===index);
+  if(!a||!record)throw Error("offline edition not loaded");
+  const cached=await getCachedOfflinePack(index);
+  const valid=p=>p?.cp60Version===cp60Version && p.ownerPrefix===a.ownerPrefix &&
+    p.manifestVersion===manifest.manifestVersion && p.contentSha===record.contentSha && p.index===index &&
+    p.view?.questions?.length>0 && p.rubric && /^[a-f0-9]{64}$/.test(p.scoringContentSha||"");
+  if(valid(cached))return cached;
+  if(!cp60Connected||navigator.onLine===false)throw Error("offline edition not loaded");
+  const key=a.ownerPrefix+":"+index+":"+manifest.manifestVersion;
+  if(cp60PackTasks.has(key))return cp60PackTasks.get(key);
+  const task=(async()=>{
+    const pack={...await api("offline-past/pack?index="+index,undefined,{timeoutMs:60000}),cp60Version};
+    // Worker pack is a read endpoint: use GET; no arbitrary route caching.
+    if(!valid(pack)||cp60Access()?.ownerPrefix!==a.ownerPrefix)throw Error("offline pack mismatch");
+    await saveOfflinePack(pack);
+    return pack;
+  })().finally(()=>cp60PackTasks.delete(key));
+  cp60PackTasks.set(key,task);return task;
+}
+async function cp60InstallShell() {
+  if(!cp60Access()||!cp60Connected||navigator.onLine===false||!navigator.serviceWorker)return;
+  try {
+    const reg=await navigator.serviceWorker.register("/cp31-sw.js",{scope:"/"});
+    const ready=reg.active?reg:await navigator.serviceWorker.ready;
+    ready.active?.postMessage({type:"PRIME_SHELL"});
+  } catch {}
+}
+async function cp60Warm() {
+  if(cp60WarmTask||!cp60Connected||navigator.onLine===false||!personalMode||entryScope!=="entitled")return;
+  cp60WarmTask=(async()=>{
+    try {
+      const manifest=await cp60Manifest();if(!manifest)return;
+      cp60InstallShell();
+      // Store the owner catalog and dashboard silently. One low-priority pack
+      // request at a time, never a mock/unapproved edition.
+      for(const r of manifest.sittings){
+        if(!cp60Connected||navigator.onLine===false||!cp60Access()||cp60Access().ownerPrefix!==manifest.ownerPrefix||busy||current)break;
+        try{await cp60GetPack(r.index);}catch(err){if(err?.status===401||err?.status===429||entryScopeLost)break;}
+        await new Promise(resolve=>setTimeout(resolve,800));
+      }
+    }catch{}finally{cp60WarmTask=null;}
+  })();
+  return cp60WarmTask;
+}
+function cp60ReadDrafts(){
+  const map={};try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);
+    if(!key?.startsWith(cp60DraftKey))continue;
+    try{const d=JSON.parse(localStorage.getItem(key));if(d?.offlineAttemptId)map[d.offlineAttemptId]=d;}catch{}
+  }}catch{}return map;
+}
+function cp60DraftRecord(s) {
+  return {id:s.id,offlineAttemptId:s.offlineAttemptId,ownerPrefix:s.offlinePack.ownerPrefix,
+    index:s.offlinePack.index,contentSha:s.offlinePack.contentSha,planNonce:s.planNonce,startNonce:s.startNonce,
+    started:s.started,deadline:s.deadline,answers:{...s.answers},selected:s.selected,flags:[...(s.flags||[])],
+    ...(s.result?{result:s.result,finished:s.finished}:{}),updatedAt:Date.now()};
+}
+function cp60SaveDraft(s) {
+  try {
+    const draft=cp60DraftRecord(s);
+    localStorage.setItem(cp60DraftKey+s.offlineAttemptId,JSON.stringify(draft));return true;
+  } catch {return false;}
+}
+async function cp60Begin(course) {
+  const index=course.courseIndex;
+  const pack=await cp60GetPack(index,{onlineFirst:cp60Connected&&navigator.onLine!==false});
+  const id="cp60-"+makeClientOpId(), started=Date.now();
+  const state={id,offlineAttemptId:id,offlinePack:pack,planNonce:makeClientOpId(),startNonce:makeClientOpId(),
+    view:pack.view,versioned:true,analysisSubject:pack.subject,started,deadline:started+pack.seconds*1000,
+    remaining:pack.seconds,answers:{},flags:[],selected:null,result:null};
+  const stored=await idbOp("meta","readwrite",s=>s.put({key:"cp60-attempt:"+id,version:cp60Version,ownerPrefix:pack.ownerPrefix,pack}));
+  if(stored!=="cp60-attempt:"+id||!cp60SaveDraft(state))throw Object.assign(Error("端末に保存できませんでした。"),{offlinePersistenceError:true});
+  return state;
+}
+function cp60ReviewState(state,result,finished) {
+  const pack=state.offlinePack,review={};
+  for(const p of state.view.questions.filter(q=>!q.optional||q.number===state.selected).flatMap(q=>q.parts)){
+    const base=pack.reviewBySlot?.[p.slot]||{correct:pack.rubric[p.slot]?.correct,answerOnly:true};
+    review[p.slot]={...base,chosen:state.answers[p.slot]};
+  }
+  return {...state,result,finished,remaining:0,review};
+}
+async function cp60Restore(id) {
+  const drafts=cp60ReadDrafts(), draft=drafts[id]||Object.values(drafts).find(d=>d?.syncedId===id),a=cp60Access();
+  if(!draft||!a||draft.ownerPrefix!==a.ownerPrefix)throw Error("offline draft unavailable");
+  const stored=await idbOp("meta","readonly",s=>s.get("cp60-attempt:"+draft.offlineAttemptId));
+  const pack=stored?.pack;
+  if(!pack||stored.version!==cp60Version||stored.ownerPrefix!==a.ownerPrefix||pack.contentSha!==draft.contentSha)throw Error("offline pinned edition unavailable");
+  const state={...draft,id,offlinePack:pack,view:pack.view,versioned:true,analysisSubject:pack.subject,
+    remaining:Math.max(0,Math.ceil((draft.deadline-Date.now())/1000)),result:draft.result||null};
+  return draft.result?cp60ReviewState(state,draft.result,draft.finished):state;
+}
+async function cp60Finalize(s,expired) {
+  const pack=s.offlinePack,finished=Math.min(Date.now(),s.deadline);
+  const localResult=offlineGradeLocal(s.view,pack.rubric,s.answers,s.selected);
+  const state=cp60ReviewState(s,localResult,finished);
+  const pendingRecord={offlineAttemptId:s.offlineAttemptId,ownerPrefix:pack.ownerPrefix,index:pack.index,
+    title:pack.title,contentSha:pack.scoringContentSha,scoringVersion:pack.scoringVersion||"cp31-past-v1",
+    planNonce:s.planNonce,startNonce:s.startNonce,answers:{...s.answers},selected:s.selected,
+    flags:[...(s.flags||[])],localResult,startedAt:Math.floor(s.started/1000),completedAt:Math.floor(finished/1000),
+    expired:expired||finished===s.deadline,status:"pending"};
+  await saveOfflinePendingItem(pendingRecord);
+  if(!cp60SaveDraft(state))throw Object.assign(Error("端末に保存できませんでした。"),{offlinePersistenceError:true});
+  return state;
+}
+function cp60Acknowledge(item,res) {
+  if(!item.offlineAttemptId?.startsWith("cp60-"))return;
+  const map=cp60ReadDrafts();const d=map[item.offlineAttemptId];
+  if(d){map[item.offlineAttemptId]={...d,syncedId:res.id};
+    const old=Object.values(map).filter(v=>v.ownerPrefix===d.ownerPrefix&&v.syncedId&&v.offlineAttemptId!==current?.offlineAttemptId)
+      .sort((a,b)=>b.updatedAt-a.updatedAt).slice(12);
+    for(const v of old){try{localStorage.removeItem(cp60DraftKey+v.offlineAttemptId);}catch{}idbOp("meta","readwrite",s=>s.delete("cp60-attempt:"+v.offlineAttemptId)).catch(()=>{});}
+    try{localStorage.setItem(cp60DraftKey+item.offlineAttemptId,JSON.stringify(map[item.offlineAttemptId]));}catch{}
+  }
+  // Keep exact cached packet for reopening the offline result on this browser.
+  if(current?.offlineAttemptId===item.offlineAttemptId)refreshSaveStatus();
+}
+async function cp60WithLocalHistory(route,data,ownerPrefix) {
+  const completed=Object.values(cp60ReadDrafts()).filter(d=>d?.ownerPrefix===ownerPrefix&&d.result);
+  if(route==="courses"){
+    const history=data.history||[],missing=completed.filter(d=>!history.some(h=>h.id===(d.syncedId||d.offlineAttemptId)));
+    return {...data,history:[...missing.map(d=>({id:d.syncedId||d.offlineAttemptId,label:(data.courses||[]).find(c=>c.courseIndex===d.index)?.label||"過去問",started:d.started/1000,result:d.result,historyKind:"past",available:true})),...history]};
+  }
+  const subjectFilter=route.includes("subject=")?route.split("subject=")[1]:"all";
+  const entries=(data.entries||[]).filter(e=>subjectFilter==="all"||subjectFilter===e.subject);
+  for(const d of completed.filter(d=>!entries.some(e=>e.id===(d.syncedId||d.offlineAttemptId)))){
+    const s=await cp60Restore(d.offlineAttemptId).catch(()=>null);if(!s)continue;
+    const p=s.offlinePack,r=s.result,score=r.score,maximum=r.maximum,finished=Math.floor(d.finished/1000),subject=p.subject;
+    if(!Object.hasOwn({theory:1,power:1,law:1},subject))continue;
+    if(route.includes("subject=")&&!route.endsWith("all")&&!route.endsWith(subject))continue;
+    const correctCount=Object.values(s.review).filter(reviewMatches).length,questionCount=Object.keys(s.review).length+(r.unselected||0),passLine=Math.ceil(maximum*.6);
+    const parts=s.view.questions.flatMap(q=>q.parts.map(part=>{
+      const chosen=s.answers[part.slot]||null,active=!q.optional||q.number===s.selected;
+      return {slot:part.slot,number:q.number,sub:part.number||"",topic:null,section:null,selected:active,chosen,
+        points:part.points,earned:active?(offlineAnswerMatches(p.rubric[part.slot],chosen)?part.points:0):null,
+        status:!active?(s.selected===null?"unselected":"excluded"):!chosen?"unanswered":offlineAnswerMatches(p.rubric[part.slot],chosen)?"correct":"wrong"};
+    }));
+    entries.push({id:d.syncedId||s.id,subject,subjectLabel:{theory:"理論",power:"電力",law:"法規"}[subject],sitting:[subject,p.year,p.term||"annual"].join(":"),
+      year:p.year,term:p.term||"annual",sittingLabel:formatPastSitting(p.year,p.term,p.title),label:p.title,
+      started:Math.floor(d.started/1000),startedIsoJst:formatPastJst(d.started/1000),finished,finishedJst:formatPastJst(finished),
+      score,maximum,correctCount,questionCount,passLine,passed:score>=passLine,
+      accuracyPermille:Math.round(correctCount*1000/Math.max(1,questionCount)),accuracyPercent:Number((correctCount*100/Math.max(1,questionCount)).toFixed(1)),
+      parts,sections:null,scope:p.sourceComplete===true?"full":p.sourceComplete===false?"partial":"unknown",recordType:d.syncedId?"保存済み":"同期待ち"});
+  }
+  entries.sort((a,b)=>b.finished-a.finished);
+  const sittings=deriveSittingsFromEntries(entries);
+  return {...data,entries,sittings,summary:{...(data.summary||{}),totalAttempts:entries.length,
+     passedAttempts:entries.filter(e=>e.passed).length,uniqueSittings:sittings.length,
+     passedSittings:sittings.filter(e=>e.passed).length,bestScore:bestPast(entries)?.score??null,bestMaximum:bestPast(entries)?.maximum??null,
+     latestScore:entries[0]?.score??null}};
+}
+function cp60HideHeld(){
+  entryScopeLost=true;clearInterval(timer);timer=null;current=null;modal?.close();
+  app.replaceChildren();main.classList.remove("is-cbt");if(entryAccess)entryAccess.hidden=true;
+  if(studyNav)studyNav.hidden=true;if(heldView){heldView.hidden=false;focusHeading(heldView);}
+}
+window.addEventListener("storage",event=>{
+  if(event.key!==cp60OwnerKey)return;
+  const a=cp60Access();if(current?.offlinePack&&(!a||a.ownerPrefix!==current.offlinePack.ownerPrefix))cp60HideHeld();
+});
+async function cp60Reconnect() {
+  cp60Connection(navigator.onLine!==false);
+  if(!cp60Connected||offline||entryScopeLost||document.documentElement.dataset.cbtChannel==="guest")return;
+  try {
+    const a=cp60Access();
+    if(!a) {if(!current&&!busy&&!modal?.open)home({syncRoute:false,keepMessage:true});return;}
+    await api("view-scope"); if(entryScope!=="entitled"){cp60Invalidate();return;}
+    const status=await api("sync-status");
+    if(status.currentOwnerPrefix!==a.ownerPrefix){
+      cp60Invalidate();
+      // Old partition is preserved locally, never synced into another.
+      if(current?.offlinePack)cp60HideHeld();
+      else if(!busy&&!modal?.open)home({syncRoute:false,keepMessage:true});
+      return;
+    }
+    lastSyncStatus=status;
+    await flushOfflinePendingQueue({silent:true});
+    retiredOfflinePending=await getAllOfflinePending();
+    if(current?.offlinePack)refreshSaveStatus();
+    if(!current&&!busy&&!modal?.open)home({syncRoute:false,keepMessage:true});
+  }catch{}
+}
+
 
 function canUseOnlineSyncQueue() {
   return !offline && document.documentElement.dataset.cbtChannel !== "guest";
@@ -264,6 +542,8 @@ function focusHeading(heading) {
 
 async function api(route, payload, {timeoutMs} = {}) {
   if (entryScopeLost) throw new Error("view scope changed");
+  const cp60Read=cp60ReadEligible(route,payload);
+  if(cp60Read && navigator.onLine===false && cp60Access()){cp60Connection(false);return cp60ReadFallback(route);}
   if (formalModes) ({route,payload}=formalRequest(route,payload));
   const settings = payload === undefined ? {} : {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
@@ -277,6 +557,10 @@ async function api(route, payload, {timeoutMs} = {}) {
   try {
     response = await fetch("/api/" + route, {...settings, cache: "no-store", ...(controller ? {signal: controller.signal} : {})});
   } catch (err) {
+    if(cp60Access() && (err?.name==="AbortError" || err instanceof TypeError)){
+      cp60Connection(false);
+      if(cp60Read)return cp60ReadFallback(route);
+    }
     if (err && err.name === "AbortError") throw Object.assign(new Error("request timeout"), {timeout: true});
     throw err;
   } finally {
@@ -289,6 +573,7 @@ async function api(route, payload, {timeoutMs} = {}) {
     // session changed. An unmarked success is unsafe on a bound tab.
     if (entryScope && nextScope !== entryScope && (nextScope !== null || response.ok)) {
       entryScopeLost = true;
+      cp60Invalidate();
       clearInterval(timer);
       timer = null;
       current = null;
@@ -303,7 +588,10 @@ async function api(route, payload, {timeoutMs} = {}) {
       }
       throw new Error("view scope changed");
     }
-    if (response.ok && (nextScope === "public" || nextScope === "entitled")) entryScope = nextScope;
+    if (response.ok && (nextScope === "public" || nextScope === "entitled")) {
+      entryScope = nextScope;
+      if(nextScope==="public"&&cp60ReadLease())cp60Invalidate();
+    }
   }
   if (!response.ok) {
     const rejection=await response.json().catch(()=>null);
@@ -315,6 +603,14 @@ async function api(route, payload, {timeoutMs} = {}) {
     throw new Error("mode protocol mismatch");
   const result = await response.json();
   if (entryScopeLost) throw new Error("view scope changed");
+  cp60Connection(true);
+  if(cp60Read&&entryScope==="entitled"){
+    const ownerPrefix=response.headers.get("X-CBT-Offline-Owner");
+    if(/^[a-f0-9]{12}$/.test(ownerPrefix||"")){
+      cp60ReadsForCache.set(route,{data:result,ownerPrefix});
+      cp60SaveRead(route,result,ownerPrefix).catch(()=>{});
+    }
+  }
   return formalModes ? formalResponse(result) : result;
 }
 
@@ -471,6 +767,43 @@ function createDialog(title, style, fill, onClose) {
 
 const pastReviewNotice = "採点・正誤・正答を確認。収録された詳細解説は提出後の復習画面で閲覧できます。";
 
+// CP60: preserve the confirmation sheet until the exam has been received.
+// A network delay must not expose the home or previous-result screen again.
+async function startFromDialog(dialog, control, value, question) {
+  if (!dialog.open || busy || dialog.dataset.startPending === "true") return;
+  const controls = Array.from(dialog.querySelectorAll("button:not([disabled])"));
+  const cancel = event => event.preventDefault();
+  const label = control.textContent;
+  const inner = dialog.querySelector(".dialog-inner");
+  let status = inner.querySelector("[data-start-status]");
+  if (!status) {
+    status = element("p", "", inner);
+    status.dataset.startStatus = "true";
+    status.className = "secondary";
+    status.setAttribute("role", "status");
+  }
+  dialog.dataset.startPending = "true";
+  dialog.setAttribute("aria-busy", "true");
+  dialog.addEventListener("cancel", cancel);
+  controls.forEach(node => {node.disabled = true;});
+  control.textContent = "開始中…";
+  status.textContent = "試験画面を準備しています。";
+  try {
+    await open(value, true, {question, startDialog:dialog});
+  } finally {
+    dialog.removeEventListener("cancel", cancel);
+    dialog.removeAttribute("aria-busy");
+    delete dialog.dataset.startPending;
+    if (dialog.open) {
+      controls.forEach(node => {node.disabled = false;});
+      control.textContent = label;
+      status.textContent = (message.textContent || "受験を開始できませんでした。通信状態を確認して再試行してください。")
+        + (startRequest ? " 開始済みの場合は再送で同じ受験を開きます。" : "");
+      control.focus({preventScroll:true});
+    }
+  }
+}
+
 function startConfirmation(value, {question = null} = {}) {
   if (busy) return;
   const fixed = typeof value === "number" ? courseList[value] : null;
@@ -492,11 +825,8 @@ function startConfirmation(value, {question = null} = {}) {
       ? "本人専用の学習教材です。法規は表示された基準日を確認してください。"
       : "動作検証専用です。学習用の承認はありません。") : document.querySelector('link[rel="manifest"]')
       ? "AI生成の学習用問題です。" : "本人専用のAI生成練習です。正式承認前の教材です。", inner).className = "secondary";
-    button(inner, "開始する", () => {
-      if (!dialog.open) return;
-      dialog.close();
-      open(value, true, {question});
-    }, true).autofocus = true;
+    const start = button(inner, "開始する", () => startFromDialog(dialog, start, value, question), true);
+    start.autofocus = true;
   });
 }
 
@@ -1559,8 +1889,12 @@ async function flushOfflinePendingQueue({silent = true} = {}) {
           localResult: item.localResult,
           offlineAttemptId: item.offlineAttemptId,
           ownerPrefix: item.ownerPrefix,
+          ...(item.offlineAttemptId?.startsWith("cp60-")?{
+            startedAt:item.startedAt,completedAt:item.completedAt,expired:item.expired===true
+          }:{})
         });
-        if (res?.synced === true) {
+        if (res?.synced === true && res.scoreMatch !== false) {
+          cp60Acknowledge(item,res);
           await removeOfflinePendingItem(item.offlineAttemptId);
           synced++;
           authExpired = false;
@@ -1596,7 +1930,7 @@ function renderSyncBanners(container) {
   if (!container || !canUseOnlineSyncQueue()) return;
   container.replaceChildren();
   const queued = Object.values(readSyncQueue());
-  const offlinePending = retiredOfflinePending;
+  const offlinePending = retiredOfflinePending.filter(x=>!x.offlineAttemptId?.startsWith("cp60-")||x.status==="conflict"||x.status==="auth_expired");
   if (offlinePending.length) {
     const conflicts = offlinePending.filter(x => x.status === "conflict");
     const authWait = offlinePending.some(x => x.status === "auth_expired") || authExpired;
@@ -1721,7 +2055,7 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       });
       subjects = offline.assembly?.subjects;
     } else {
-      if (canUseOnlineSyncQueue() && Object.keys(readSyncQueue()).length) {
+      if (cp60Connected && canUseOnlineSyncQueue() && Object.keys(readSyncQueue()).length) {
         await flushSyncQueue({silent: false});
       }
       loaded = await api("courses");
@@ -1740,9 +2074,9 @@ async function home({syncRoute = true, keepMessage = false} = {}) {
       before = loaded.before;
     }
     if (!offline && personalMode && document.documentElement.dataset.cbtChannel !== "guest") {
-      retireOfflineServiceWorker();
+      if(cp60Connected&&navigator.onLine!==false)cp60Warm();
       retiredOfflinePending = await getAllOfflinePending();
-      if (retiredOfflinePending.length && navigator.onLine !== false) {
+      if (retiredOfflinePending.length && cp60Connected && navigator.onLine !== false) {
         await flushOfflinePendingQueue({silent: false});
         retiredOfflinePending = await getAllOfflinePending();
       }
@@ -2132,7 +2466,7 @@ function assemblyPanel(parent, subjects) {
   button(settings, "編成へ", () => startConfirmation({subject:subject.value, mode:mode.value, size:Number(size.value)}), true);
 }
 
-async function open(value, start, {restoreRoute = false, question = null, pastListReview = false} = {}) {
+async function open(value, start, {restoreRoute = false, question = null, pastListReview = false, startDialog = null} = {}) {
   if (busy) return;
   busy = true;
   saveError = false;
@@ -2167,7 +2501,22 @@ async function open(value, start, {restoreRoute = false, question = null, pastLi
         storeLocal(value);
       }
       state = localSession(value, true);
+    } else if (!start && typeof value==="string" &&
+        (value.startsWith("cp60-")||(!cp60Connected&&Object.values(cp60ReadDrafts()).some(d=>d?.syncedId===value)))) {
+      state=await cp60Restore(value);
     } else if (start) {
+      if(!startRequest&&personalMode&&entryScope==="entitled"&&typeof value==="number"&&
+        courseList[value]?.kind==="past"&&Number.isSafeInteger(courseList[value].courseIndex)){
+        // Offline-first only before any server attempt mutation. Existing
+        // pending server start requests retain their original idempotency nonce.
+        try{state=await cp60Begin(courseList[value]);}
+        catch(error){
+          if(!cp60Connected||navigator.onLine===false||entryScopeLost||[401,403,409].includes(error?.status))throw error;
+          // Cache/storage failure while connected must not block normal CBT.
+          showMessage("端末への教材保存ができないため、通常のオンライン受験を開始します。通信断時は結果確認に制限があります。");
+        }
+      }
+      if(!state){
       const selection = typeof value === "object" ? value : {index: value};
       const course=Number.isInteger(selection.index)?courseList[selection.index]:null;
       const form=course?.ownerNaturalForm??course?.ownerPracticeForm;
@@ -2205,6 +2554,7 @@ async function open(value, start, {restoreRoute = false, question = null, pastLi
         return;
       }
       state.deadline = requestStarted + state.remaining * 1000;
+      }
     } else {
       const receivedAt = Date.now();
       state = await api("session", {id: value});
@@ -2218,7 +2568,7 @@ async function open(value, start, {restoreRoute = false, question = null, pastLi
     }
     directPastReview = pastListReview === true;
     current = state;
-    if (!state.result && !offline && typeof startActivity === "function") startActivity(state);
+    if (!state.result && !offline && !state.offlinePack && typeof startActivity === "function") startActivity(state);
     if (!state.result && offline && !storageReadable) saveError = true;
     if (!restoreRoute) setRoute(state.id);
     const remembered = rememberedIndex(state.id);
@@ -2231,9 +2581,14 @@ async function open(value, start, {restoreRoute = false, question = null, pastLi
       }
     }
     if (directPastReview) questionIndex = 0;
+    if (start && startDialog?.open) startDialog.close();
     renderFrame(state.result ? (directPastReview ? "review" : "result") : "exam");
   } catch (e) {
     if (restoreRoute) await home();
+    if(start&&!entryScopeLost&&personalMode&&courseList[value]?.kind==="past"&&(!cp60Connected||navigator.onLine===false)){
+      showMessage("この年度の教材はまだ端末に取得できていません。通信が戻ってから開始してください。");
+      return;
+    }
     if(start&&["c_set_started","supply_retired"].includes(e?.reasonCode)){
       startRequest=null;
       showMessage(e.reasonCode==="c_set_started"?
@@ -2242,11 +2597,11 @@ async function open(value, start, {restoreRoute = false, question = null, pastLi
       return;
     }
     showMessage("受験を開始または再開できませんでした。通信状態と教材の利用可否を確認してください。");
-    if (study && start && (value?.planId || (typeof value === "number" && courseList[value]?.versioned))) {
+    if (study && start && !startDialog?.open && !entryScopeLost && (value?.planId || (typeof value === "number" && courseList[value]?.versioned))) {
       // A lost response must replay the same plan and nonce, never start a second attempt.
       createDialog("受験状態を確認", "sheet", (inner, dialog) => {
         element("p", "開始済みの場合は時間が進んでいます。再送で同じ受験を開きます。", inner);
-        button(inner, "開始を再送", () => {dialog.close(); open(value, true, {question});}, true);
+        const retry = button(inner, "開始を再送", () => startFromDialog(dialog, retry, value, question), true);
       });
     }
   } finally {
@@ -2259,7 +2614,7 @@ function refreshSaveStatus() {
   const status = document.querySelector("#save-status");
   if (status) {
     status.textContent = current?.offlinePack
-      ? (saveError ? "端末保存失敗" : current.result ? "オフライン採点済（未同期）" : "オフライン一時保存")
+      ? (saveError ? "端末保存失敗" : current.result && !cp60ReadDrafts()[current.offlineAttemptId]?.syncedId ? "端末保存済・同期待ち" : "保存済")
       : authExpired ? "再ログイン要" : expiryBlocked ? "結果未取得" : saving ? "保存中" : saveError ? "未保存" : "保存済";
     status.dataset.error = String(saveError || expiryBlocked || authExpired);
     status.dataset.saved = String(status.textContent === "保存済");
@@ -2304,18 +2659,8 @@ function queueSave({finalizing = false} = {}) {
   const s = current;
   if (!s) return;
   if (s.offlinePack) {
-    try {
-      localStorage.setItem(OFFLINE_DRAFT_KEY, JSON.stringify({
-        offlineAttemptId: s.offlineAttemptId,
-        index: s.offlinePack.index,
-        contentSha: s.offlinePack.contentSha,
-        answers: {...s.answers},
-        selected: s.selected,
-        flags: [...(s.flags || [])],
-        updatedAt: Date.now(),
-      }));
-      saveError=false;
-    } catch {saveError=true;showMessage("端末に回答を保存できません。画面を閉じず、空き容量を確保して保存を再試行してください。");}
+    saveError=!cp60SaveDraft(s);
+    if(saveError)showMessage("端末に回答を保存できません。画面を閉じず、空き容量を確保して保存を再試行してください。");
     refreshSaveStatus();
     return;
   }
@@ -2456,39 +2801,11 @@ async function finish(expired) {
     await pending;
     const s = current;
     if (s.offlinePack) {
-      const pack = s.offlinePack;
-      const localResult = offlineGradeLocal(s.view, pack.rubric, s.answers, s.selected);
-      const chosenParts = s.view.questions.filter(q => !q.optional || q.number === s.selected).flatMap(q => q.parts);
-      const review = {};
-      for (const p of chosenParts) {
-        const base = pack.reviewBySlot?.[p.slot] || {correct: pack.rubric[p.slot]?.correct, answerOnly: true};
-        review[p.slot] = {...base, chosen: s.answers[p.slot]};
-      }
-      const pendingRecord = {
-        offlineAttemptId: s.offlineAttemptId,
-        ownerPrefix: pack.ownerPrefix || lastSyncStatus?.currentOwnerPrefix || "",
-        index: pack.index,
-        title: pack.title,
-        contentSha: pack.contentSha,
-        scoringVersion: pack.scoringVersion || "cp31-past-v1",
-        planNonce: s.planNonce,
-        startNonce: s.startNonce,
-        answers: {...s.answers},
-        selected: s.selected,
-        flags: [...(s.flags || [])],
-        localResult,
-        completedAt: Math.floor(Date.now() / 1000),
-        status: "pending",
-      };
-      await saveOfflinePendingItem(pendingRecord);
-      try { localStorage.removeItem(OFFLINE_DRAFT_KEY); } catch {}
-      current = {...s, result: localResult, review, remaining: 0};
-      saveError = false;
+      current=await cp60Finalize(s,expired);
+      saveError=false;
       renderFrame("result");
-      showMessage("オフライン採点完了（未同期）：結果は端末に保存されました。通信復帰後に自動・手動で同期されます。");
-      if (navigator.onLine !== false) {
-        flushOfflinePendingQueue({silent: false}).catch(() => {});
-      }
+      if(cp60Connected&&navigator.onLine!==false)
+        flushOfflinePendingQueue({silent:true}).catch(()=>{});
       return;
     }
     if (!expired && !offline && typeof activitySample === "function")
@@ -3884,6 +4201,10 @@ window.addEventListener("beforeunload", event => {
 });
 window.addEventListener("popstate", event => {
   if (modal?.open) {
+    if (modal.dataset.startPending === "true") {
+      setRoute(current?.id || null);
+      return;
+    }
     modal.close();
     if (current) setRoute(current.id);
     return;
@@ -3912,6 +4233,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("online", () => {
+  cp60Connection(true);
+  if(current?.offlinePack||(!current&&cp60Access())){cp60Reconnect();return;}
   if (offline || entryScopeLost) return;
   if (current && !current.offlinePack && !current.result && saveError && !saving && !authExpired) {
     queueSave();
@@ -3935,6 +4258,11 @@ if (unifiedEntry) {
       });
   });
 }
+window.addEventListener("offline",()=>cp60Connection(false));
+setInterval(()=>{
+  if(!offline&&!entryScopeLost&&navigator.onLine!==false&&cp60Access()&&(!cp60Connected||Object.keys(readOfflinePendingMirror()).length))
+    cp60Reconnect();
+},15000);
 if (offline) loadLocal();
 const resumeRoute = window.history.state?.practice;
 if (resumeRoute) {
