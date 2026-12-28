@@ -2780,6 +2780,68 @@ function wrapMedia(content, parent, name) {
   button(frame, "拡大", () => zoomMedia(content, name)).setAttribute("aria-label", name + "を拡大");
 }
 
+// CP59 applies only to original question figures in the past-paper course.
+function cp59PastQuestion() {
+  return courseList.some(c => c.kind === "past" && c.label === current?.view?.label);
+}
+
+function cp59TextCount(svg) {
+  return Array.from(svg.querySelectorAll("text")).filter(t => (t.textContent || "").trim()).length;
+}
+
+function cp59ProfileStem(wrapper) {
+  const svg = wrapper.firstElementChild;
+  if (svg?.localName === "svg") {
+    const vb = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+    if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 260 && cp59TextCount(svg) >= 12) {
+      svg.dataset.figProfile = "dense-tall";
+      if (vb[2] <= 220 && vb[3] / vb[2] >= 1.3)
+        svg.style.setProperty("--svg-cap", Math.max(Math.round(vb[2] * 1.5), 240) + "px");
+    } else svg.dataset.figProfile = "standard";
+    return;
+  }
+  const img = wrapper.firstElementChild;
+  if (img?.localName !== "img") return;
+  const classify = () => {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h) return;
+    img.dataset.figProfile = w <= 360 && h <= 360 ? "img-compact" :
+      h / w >= 1.25 && h >= 1000 ? "img-tall" : "img-standard";
+  };
+  if (img.complete) classify();
+  else img.addEventListener("load", classify, {once: true});
+}
+
+function cp59EnableChoiceZoom(choices) {
+  // Complete five-figure groups only: never emphasize a subset of answer choices.
+  if (choices.classList.contains("choice-list-compact")) return;
+  const labels = Array.from(choices.children);
+  if (labels.length !== 5 || labels.some(label => !label.matches("label.choice"))) return;
+  const figs = labels.map(label => label.querySelector("figure:has(> svg, > img)"));
+  if (figs.some(fig => !fig) || !figs.some(fig => {
+    const svg = fig.querySelector("svg");
+    return svg && cp59TextCount(svg) >= 12;
+  })) return;
+  for (const [i, label] of labels.entries()) {
+    const fig = figs[i];
+    // A sibling button, not nested inside a radio label: no accidental selection or invalid markup.
+    const card = element("div");
+    card.className = "cp59-choice-figure-card";
+    label.before(card);
+    card.append(label);
+    const zoom = element("button", "拡大", card);
+    zoom.type = "button";
+    zoom.className = "choice-fig-zoom-btn";
+    const name = "選択肢" + (i + 1) + "の図";
+    zoom.setAttribute("aria-label", name + "を拡大");
+    zoom.addEventListener("click", ev => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      zoomMedia(fig, name);
+    });
+  }
+}
+
 function safeMarkup(text, parent, name = "") {
   if (!text) return;
   if (/^https:\/\/www\.shiken\.or\.jp\/chief\/upload\/\d{8}_ch_third_q0[124]\.pdf#page=[1-9]\d?$/.test(text)) {
@@ -2805,6 +2867,7 @@ function safeMarkup(text, parent, name = "") {
       }
     }
   }
+  if (name === "問題図" && cp59PastQuestion()) cp59ProfileStem(wrapper);
   if (name) wrapMedia(wrapper, parent, name);
   else parent.append(wrapper);
 }
@@ -3145,6 +3208,7 @@ function answerControls(p, target, enabled, comboTable = null) {
       queueSave();
     });
   }
+  if (cp59PastQuestion()) cp59EnableChoiceZoom(choices);
   if (comboTable && enabled) {
     for (const row of comboTable.querySelectorAll("tbody tr")) {
       row.addEventListener("click", () => {
@@ -3546,6 +3610,7 @@ function renderQuestion() {
   }
   const article = element("article", undefined, examContent);
   article.className = "practice-question";
+  if (cp59PastQuestion()) article.classList.add("cp59-past-figure-layout");
   const title = element("div", undefined, article);
   title.className = "question-head";
   const caption = element("div", undefined, title);
